@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {localPublishers,openMessageBank} from './local-publishers.mjs';
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'content-connectors-'));fs.mkdirSync(path.join(root,'data'));
+const bank=openMessageBank(root);let draft=bank.create();
+draft=bank.save({id:draft.id,revision:draft.revision,recipient:'10000000000@c.us',message:'Synthetic fixture only.'});
+assert.throws(()=>bank.save({id:draft.id,revision:1,recipient:'10000000000@c.us',message:'Stale'}),/changed/);
+const env={POSTIZ_BASE_URL:'http://127.0.0.1:5000/api',POSTIZ_API_KEY:'fixture',OPENWA_BASE_URL:'http://127.0.0.1:2785',OPENWA_API_KEY:'fixture',OPENWA_VARIANT:'gateway',OPENWA_SESSION_ID:'fixture',CONTENT_OS_WA_SEND:'1'};
+let writes=0,lose=false;const calls=[];
+const fetcher=async(url,opts)=>{
+ calls.push([url,opts.method]);
+ if(url.endsWith('/integrations'))return Response.json([{id:'fake',name:'Synthetic',identifier:'linkedin',disabled:false}]);
+ if(opts.method==='GET')return Response.json({status:'ready'});
+ writes++;assert.equal(opts.method,'POST');assert.ok(opts.headers['idempotency-key']);assert.equal(JSON.parse(opts.body).chatId,draft.recipient);if(lose)throw Error('mock connection loss');return Response.json({messageId:'fixture-receipt'},{status:201});
+};
+const local=localPublishers({env,fetcher});
+assert.equal((await local.postizStatus()).state,'connected');assert.equal((await local.waStatus()).state,'ready');assert.equal(writes,0);
+const id=bank.begin(draft);assert.throws(()=>bank.begin(draft),/already exists/);
+const r=await local.sendApproved({recipient:draft.recipient,message:draft.message,id});assert.equal(r.state,'accepted');bank.finish(id,r);assert.equal(bank.list()[0].dispatch,'accepted');
+assert.throws(()=>bank.save({...draft,message:'changed'}),/sending record/);
+const disabled=localPublishers({env:{...env,OPENWA_BASE_URL:'https://example.com'},fetcher});assert.equal((await disabled.waStatus()).configured,false);assert.equal(writes,1);
+const d2=bank.save({...bank.create(),recipient:draft.recipient,message:'Different fixture'}),id2=bank.begin(d2);lose=true;const u=await local.sendApproved({recipient:d2.recipient,message:d2.message,id:id2});assert.equal(u.state,'uncertain');bank.finish(id2,u);assert.throws(()=>bank.begin(d2),/already exists/);
+bank.close();console.log('PASS: local-only configuration, Postiz mock channel discovery, WhatsApp readiness, one-recipient receipt, durable duplicate guard, stale revisions, uncertain send lock; no live service called.');

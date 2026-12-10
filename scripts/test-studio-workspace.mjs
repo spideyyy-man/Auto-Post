@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import {studioServer} from './studio-workspace-server.mjs';
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'studio-test-'));
+fs.mkdirSync(path.join(root,'data'));
+const gallery=new DatabaseSync(path.join(root,'data','linkedin.sqlite'));
+gallery.exec("CREATE TABLE gallery_posts(id TEXT PRIMARY KEY,platform TEXT,title TEXT,body TEXT,revision INTEGER,state TEXT,linked_key TEXT,updated TEXT); INSERT INTO gallery_posts VALUES('g1','linkedin','private title','private body',1,'ready',NULL,'2026-12-01');");
+let app;
+try{
+ app=studioServer(root,{port:0,now:()=>1800000000000});
+ const addr=await app.listen(),base='http://127.0.0.1:'+addr.port;
+ const page=await fetch(base),html=await page.text();
+ assert.equal(page.status,200);assert(html.includes('const STUDIO_TOKEN='));
+ const token=JSON.parse(html.match(/const STUDIO_TOKEN=("[a-f0-9]+");/)[1]);
+ assert(!html.includes('private title'));assert(!html.includes('private body'));
+ assert(!html.includes('let state;try{'));new vm.Script(html.split('<script>')[1].split('</script>')[0]);
+ const headers={'x-studio-token':token};
+ const get=async()=>{const r=await fetch(base+'/api/workspace',{headers});assert.equal(r.status,200);return r.json()};
+ let state=await get();assert.equal(state.state.library[0].id,'gallery:g1');assert(!JSON.stringify(state).includes('private title'));assert(!JSON.stringify(state).includes('private body'));
+ assert.equal((await fetch(base+'/api/workspace')).status,403);
+ async function cmd(op,code=200,version=state.version,origin=base){
+  const r=await fetch(base+'/api/workspace',{method:'POST',headers:{...headers,'content-type':'application/json',origin},body:JSON.stringify({op,version})});
+  const data=await r.json();assert.equal(r.status,code,JSON.stringify(data));if(code===200)state=data;return data;
+ }
+ await cmd({type:'account',platform:'LinkedIn',label:'A'});
+ await cmd({type:'account',platform:'YouTube',label:'B'});
+ await cmd({type:'reference',label:'Reference'});
+ const [a,b]=state.state.accounts;
+ const ref=state.state.library.find(x=>x.id.startsWith('gallery:'));
+ const op={type:'plan',mode:'shared',when:'later',approval:true,at:1800003600000,targets:[a,b].map(x=>({account:x.id,reference:ref.id,revision:ref.revision}))};
+ await cmd(op,403,state.version,'http://example.invalid');
+ await cmd(op,409,state.version-1);
+ await cmd(op);const p=state.state.plans[0];assert.equal(p.status,'review');assert.equal(p.targets.length,2);assert.equal(state.state.notifications.length,1);
+ await cmd(op,409);
+ gallery.exec("UPDATE gallery_posts SET revision=2 WHERE id='g1'");
+ state=await get();assert(state.state.plans[0].stale);
+ await cmd({type:'approve',id:p.id},409);
+ await cmd({type:'cancel',id:p.id});
+ const custom={type:'plan',mode:'individual',when:'now',approval:true,targets:[{account:a.id,reference:'gallery:g1',revision:2},{account:b.id,reference:state.state.library.find(x=>!x.id.startsWith('gallery:')).id,revision:1}]};
+ await cmd(custom);
+ await cmd({type:'approve',id:state.state.plans[1].id});
+ assert.equal(state.state.plans[1].status,'approved');
+ assert.equal(state.publishing,false);
+ await cmd({type:'approve',id:state.state.plans[1].id},409);
+ await cmd({type:'enable',id:a.id,value:false});
+ assert(state.state.plans[1].stale);
+ assert.equal(gallery.prepare("SELECT revision FROM gallery_posts WHERE id='g1'").get().revision,2);
+ await new Promise(r=>app.server.close(r));app=null;
+ app=studioServer(root,{port:0});const fresh=await app.listen();const url='http://127.0.0.1:'+fresh.port;
+ const t=JSON.parse((await (await fetch(url)).text()).match(/const STUDIO_TOKEN=("[a-f0-9]+");/)[1]);
+ const persisted=await (await fetch(url+'/api/workspace',{headers:{'x-studio-token':t}})).json();
+ assert.equal(persisted.state.plans.length,2);assert.equal(persisted.state.accounts.length,2);
+ console.log('PASS: isolated HTTP server, token/origin protection, optimistic revision conflicts, anonymous real gallery reference, shared/custom destination planning, local approvals, stale reference rejection, persistence. No publishing.');
+}finally{if(app)await new Promise(r=>app.server.close(r));gallery.close();fs.rmSync(root,{recursive:true,force:true})}

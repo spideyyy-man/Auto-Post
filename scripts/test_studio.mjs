@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {openStudio,checkDraft,scanProjects} from './studio-core.mjs';
+import {execFileSync} from 'node:child_process';
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'linkedin-studio-'));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let unblock;let calls=0;let visionCalls=0;
+const writer=async({provider,context,event})=>{calls++;if(context==='hold')await new Promise(r=>unblock=r);if(context==='fail')throw Error('fixture failure');event('generation',provider+' success');return {provider,text:'A factual fixture draft.'};};
+const vision=async()=>{visionCalls++;return {model:'fixture',text:'A sample image.',reviewRequired:true};};
+const st=openStudio(root,{writer,vision});
+const finish=async id=>{for(let i=0;i<300;i++){const j=st.get(id);if(!['queued','running'].includes(j.state))return j;await sleep(20);}throw Error('Job timed out');};
+try{
+ const j=st.submit('write',{provider:'ollama',context:'hold'});assert.equal(j.state,'running');
+ const q=st.submit('write',{provider:'ollama',context:'queued'});assert.equal(q.state,'queued');assert.equal(st.cancel(q.id).state,'cancelled');
+ assert.throws(()=>st.cancel(j.id),/queued/);unblock();assert.equal((await finish(j.id)).state,'succeeded');
+ st.healthEvent('generation-failed','agy: account credits exhausted (429)');
+ const auto=st.submit('write',{provider:'auto',context:'test fallback'});assert.equal((await finish(auto.id)).result.provider,'ollama');
+ const bad=st.submit('write',{provider:'ollama',context:'fail'});assert.equal((await finish(bad.id)).state,'failed');
+ const png=path.join(root,'image.png');fs.writeFileSync(png,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9ZkAAAAASUVORK5CYII=','base64'));
+ for(let i=0;i<2;i++){const im=st.submit('vision',{file:png});assert.equal((await finish(im.id)).result.text,'A sample image.');}assert.equal(visionCalls,1);
+ st.version('1a','draft','version one');st.version('1a','draft','version one');st.version('1a','draft','version two');assert.equal(st.versions('1a').length,2);assert.equal(st.versions('1a')[0].body,'version two');
+ const snap=await st.snapshot();assert.equal(snap.integrity,'ok');assert.ok(snap.bytes>0);
+ const db=new DatabaseSync(path.join(root,'data','linkedin.sqlite'));db.prepare("INSERT INTO studio_jobs(id,kind,state,request,created,owner) VALUES('dead','write','running','{}',?,99999999)").run(new Date().toISOString());db.close();
+ const restarted=openStudio(root,{writer,vision});assert.equal(restarted.get('dead').state,'interrupted');assert.equal(restarted.get(auto.id).state,'succeeded');assert.equal(restarted.overview().backups.length,1);
+ assert.ok(checkDraft('guaranteed 100% secure').some(w=>w.level==='warning'));assert.ok(checkDraft('').some(w=>w.level==='error'));
+ const repo=path.join(root,'Software Development','fixture');fs.mkdirSync(repo,{recursive:true});execFileSync('git',['init','-q',repo]);execFileSync('git',['-C',repo,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','--allow-empty','-qm','Fixture']);
+ const list=scanProjects([{Project:'Fixture',Folder:'Software Development/fixture',Status:'ready','Last commit':'2000-01-01'},{Project:'Blocked',Folder:'Software Development/fixture',Status:'blocked'}],root);assert.equal(list.length,1);assert.equal(list[0].changed,true);
+ console.log('PASS: queue order, queued cancellation, failure handling, persisted provider fallback, image cache, revisions, verified backup, interrupted recovery, quality rules and curated Git scan.');
+ console.log('Isolated fixture: '+root);
+}finally{}

@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Content OS · Studio experience</title>
+<style>
+:root{color-scheme:light;--bg:#f7f7f3;--panel:#fff;--panel2:#f0f1ec;--line:#e3e5de;--muted:#666f68;--text:#202823;--accent:#245f53;--danger:#955521;--ease:cubic-bezier(.2,.75,.25,1);font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-size:14px;line-height:1.55}button,input,select,textarea{font:inherit;color:inherit}button,input,select,textarea{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:11px 14px}button{cursor:pointer;min-height:42px;transition:background-color 150ms,border-color 150ms,transform 160ms var(--ease)}button:hover{background:var(--panel2);border-color:#bac3b9}button:active:not(:disabled){transform:scale(.98)}button:disabled{opacity:.5;cursor:not-allowed}button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:650}button.primary:hover{background:#184b40}button.flat,button.link{background:transparent}button.link{color:var(--accent);border:0;padding:8px 4px}a{color:var(--accent)}h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,4.6vw,52px);line-height:1.1;font-weight:550;letter-spacing:-.045em}h2{font-size:21px;font-weight:650;letter-spacing:-.02em}h3{font-size:15px;font-weight:650}small,.muted{color:var(--muted)}label{display:grid;gap:7px;color:var(--muted);font-size:13px}input,select,textarea{width:100%;min-width:0}input[type=checkbox],input[type=radio]{width:auto;accent-color:var(--accent)}:focus-visible{outline:3px solid #2b7667;outline-offset:3px}
+.shell{display:grid;grid-template-columns:246px minmax(0,1fr);min-height:100vh} .shell>aside{position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;padding:25px 17px 18px;border-right:1px solid var(--line);background:#f1f2ed;gap:6px}.brand{display:flex;align-items:center;gap:11px;padding:7px 11px 25px;font-size:19px;font-weight:700;letter-spacing:-.04em}.brandmark{display:grid;place-items:center;width:33px;height:33px;background:#21584c;color:#fff;border-radius:11px;font-size:22px}.nav{border:0;background:transparent;display:flex;align-items:center;gap:13px;justify-content:flex-start;text-align:left;color:var(--muted);padding:12px 13px;width:100%;border-radius:11px}.nav.active{color:var(--accent);background:#dfe9df;font-weight:650}.nav svg{width:19px;height:19px;flex:none}.nav em{font-style:normal}.nav-group{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:13px 13px 3px}.bottom{margin-top:auto;border-top:1px solid var(--line);padding:15px 10px}.bottom small{display:block;margin-top:4px}.localdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#527f5f;margin-right:7px}
+main{width:100%;min-width:0;max-width:1460px;margin:0 auto;padding:33px clamp(22px,4vw,70px) 70px}.top{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:28px}.top .eyebrow{font-size:11px;letter-spacing:.12em;text-transform:uppercase;font-weight:650;color:var(--muted);margin-bottom:12px}.top p{margin-top:10px;font-size:15px}.top .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.iconbutton{display:flex;align-items:center;justify-content:center;gap:7px;min-width:44px}.iconbutton svg{width:19px;height:19px}.notice{padding:10px 0 20px;color:var(--muted);font-size:12px;display:flex;align-items:center;gap:7px}.notice::before{content:'';width:6px;height:6px;background:#7a8277;border-radius:50%;flex:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px}.two{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(260px,1fr);gap:24px}.card{border:1px solid var(--line);background:var(--panel);padding:22px;border-radius:22px;min-width:0}.card h2{margin-bottom:12px}.card+.card.stack{margin-top:20px}.row{display:flex;align-items:center;gap:11px;flex-wrap:wrap}.between{justify-content:space-between}.stack{display:grid;gap:15px}.kpi{font-size:32px;line-height:1.15;font-weight:580;letter-spacing:-.04em;margin:8px 0;font-variant-numeric:tabular-nums}.tag{display:inline-flex;align-items:center;font-size:11px;padding:4px 9px;border-radius:20px;background:var(--panel2);color:var(--muted)}.tag.good{color:#28634c;background:#e7f0e7}.tag.warn{color:var(--danger);background:#f8ebde}.choice{display:flex;align-items:center;gap:12px;padding:14px;border:1px solid var(--line);border-radius:14px;cursor:pointer;background:var(--panel);color:var(--text)}.choice:has(input:checked){border-color:#6c9c89;background:#eaf1eb}.icon{display:grid;place-items:center;width:39px;height:39px;border-radius:13px;background:#e9ede6;font-size:13px;font-weight:750;color:#31584b;flex-shrink:0}.empty{border:1px dashed #dce1d6;border-radius:15px;text-align:center;padding:30px 16px;color:var(--muted);background:#fafbf8}.divider{height:1px;background:var(--line);margin:15px 0}.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.toolbar select{width:auto;max-width:100%}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:14px 12px;border-bottom:1px solid var(--line)}th{font-size:12px;color:var(--muted);font-weight:600}.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.day{min-height:100px;overflow:hidden;background:#fafbf8;border:1px solid var(--line);border-radius:11px;padding:9px}.day.today{border-color:#568873}.day button{font-size:11px;padding:5px;min-height:28px;margin-top:5px;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.weekday{text-align:center;color:var(--muted);font-size:11px;padding:6px}.chart{height:190px;display:grid;place-items:center;background:repeating-linear-gradient(to top,transparent 0,transparent 44px,var(--line) 45px,transparent 46px);color:var(--muted)}.hidden{display:none!important}#toast{position:fixed;bottom:22px;right:22px;max-width:min(360px,90vw);background:#234f45;color:#fff;border-radius:14px;padding:15px 20px;z-index:20;box-shadow:0 12px 35px #12291c20}#toast:not([hidden]){animation:appear 180ms var(--ease)}
+.hero{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(200px,.6fr);gap:20px;align-items:center;padding:clamp(26px,5vw,58px);background:#e7eee4;border:1px solid #dce5d9;border-radius:30px;overflow:hidden}.hero h2{font-size:clamp(26px,4vw,43px);font-weight:550;line-height:1.14;letter-spacing:-.035em;max-width:520px}.hero p{max-width:440px;margin:16px 0 24px;color:#506459}.hero-art{position:relative;display:grid;place-items:center;min-height:180px}.hero-art .orbit{position:absolute;inset:12%;border:1px solid #9db5a0;border-radius:50%;transform:rotate(-18deg)}.hero-art .sheet{width:124px;min-height:138px;display:grid;place-content:center;gap:9px;padding:22px;background:#fbfdf9;border:1px solid #c4d3c1;border-radius:23px;transform:rotate(-8deg);box-shadow:10px 15px 0 #d4e1d3}.hero-art .sheet i{display:block;height:6px;background:#c3d3c4;border-radius:5px;width:76px}.hero-art .sheet i:nth-child(2){width:52px}.hero-art .sheet .mark{font-size:33px;color:#356858;margin-bottom:3px}.hero-art .chip{position:absolute;border:1px solid #cfdbcd;background:#fff;border-radius:15px;padding:10px 14px;font-size:12px;font-weight:600;box-shadow:0 5px 18px #1635240b}.hero-art .chip.one{right:2%;top:15%}.hero-art .chip.review{left:2%;bottom:13%}.section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:30px 0 13px}.journey{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.journey button{min-height:154px;border-radius:22px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;padding:22px;text-align:left;gap:12px}.journey .route-icon{color:var(--accent);width:25px;height:25px}.journey h3{font-size:17px}.journey p{color:var(--muted);font-size:13px;margin-top:3px}.summary-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:24px 0}.summary-strip>div{padding:19px 16px;border-right:1px solid var(--line)}.summary-strip>div:last-child{border:0}.summary-strip strong{display:block;font-size:26px;font-weight:600;letter-spacing:-.03em}
+.composer-shell{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(245px,.9fr);gap:24px;align-items:start}.stage{padding:28px;border-radius:24px;background:var(--panel);border:1px solid var(--line);min-height:310px}.stage h2{font-size:25px;font-weight:580;letter-spacing:-.035em;margin:0 0 9px}.stage p.muted{margin-bottom:20px}.stepper{display:flex;gap:6px;align-items:center;margin:0 0 22px}.stepper button{flex:1;background:transparent;border-color:transparent;display:flex;align-items:center;gap:8px;justify-content:flex-start;font-size:13px;padding:10px;white-space:nowrap;color:var(--muted)}.stepper button[aria-current=step]{background:#e5eee5;color:#245f53;border-color:#d6e1d5;font-weight:650}.stepper button span{display:grid;place-items:center;border-radius:50%;background:#e4e8df;width:24px;height:24px;flex:none;font-size:11px}.stage-actions{display:flex;justify-content:space-between;gap:10px;margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}.summary{position:sticky;top:24px;background:#f0f2ec;border-radius:24px;padding:22px;border:1px solid #e0e5dc}.summary h2{font-size:17px}.summary-list{display:grid;gap:10px;margin:15px 0}.summary-item{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px}.seg{display:flex;gap:5px;background:#f0f1ed;border-radius:14px;padding:5px;margin-bottom:18px}.seg button{flex:1;background:transparent;border-color:transparent;font-size:13px}.seg button.selected{background:#fff;border-color:#dee2d9;box-shadow:0 1px 3px #0000000a}.connection-list{display:grid;gap:9px}.connection-row{display:flex;align-items:center;gap:12px;padding:15px;background:var(--panel);border:1px solid var(--line);border-radius:15px}.connection-row>div{flex:1;min-width:0}.catalog{margin-top:16px;padding-top:18px;border-top:1px solid var(--line)}.catalog summary{cursor:pointer;font-weight:600;color:var(--accent);padding:10px 0}.catalog-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:9px;margin:12px 0}.catalog-grid .connection-row{padding:10px}.catalog-grid button{white-space:nowrap;padding:9px 11px;font-size:12px}
+dialog{width:min(520px,calc(100vw - 32px));max-height:85dvh;overflow:auto;border:1px solid var(--line);border-radius:23px;background:var(--panel);color:var(--text);padding:26px;box-shadow:0 20px 90px #142c2029}dialog::backdrop{background:#20362e38}dialog[open]{animation:appear 200ms var(--ease)}dialog h2{margin-bottom:9px}dialog p{margin-bottom:18px}dialog form{display:grid;gap:15px}.command-list{display:grid;gap:6px}.command-list button{text-align:left;display:flex;align-items:center;gap:12px}.command-list svg{width:20px;height:20px;color:var(--accent)}
+@keyframes appear{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}#view.route-in{animation:appear 220ms var(--ease)}.stage-in{animation:appear 180ms var(--ease)}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media(max-width:1050px){.shell{grid-template-columns:76px 1fr} .shell>aside{padding:20px 9px}.brand{padding:0 9px 18px}.brand b,.nav em,.nav-group,.bottom{display:none}.nav{justify-content:center;padding:12px}.two,.composer-shell{grid-template-columns:1fr}.summary{position:static}.journey{grid-template-columns:1fr 1fr 1fr}}@media(max-width:680px){.shell{display:block} .shell>aside{position:sticky;top:0;height:auto;flex-direction:row;overflow:auto;z-index:5;padding:8px;gap:4px;border:0;border-bottom:1px solid var(--line)}.brand{display:none}.nav{min-width:46px;flex:1;padding:10px}.top{align-items:flex-start;flex-wrap:wrap;margin-bottom:15px}.top h1{font-size:34px}main{padding:22px 16px 42px}.hero{grid-template-columns:1fr;padding:25px}.hero-art{min-height:145px;max-width:290px;margin:auto;width:100%}.journey{grid-template-columns:1fr}.journey button{min-height:110px}.summary-strip{grid-template-columns:1fr 1fr}.summary-strip>div:nth-child(2){border:0}.stepper button{font-size:11px;padding:8px;gap:4px}.stepper button span{width:20px;height:20px}.stage{padding:19px}.calendar{gap:3px}.day{min-height:65px;padding:4px}.connection-row{flex-wrap:wrap}.card{padding:16px;border-radius:18px}}
+.summary{height:auto;display:block;position:sticky;top:24px;gap:0}@media(max-width:1050px){.summary{position:static}}
+/* Studio typography v3: system-native type, relative sizing, clear reading hierarchy. */
+:root{
+  --font-text:"Segoe UI Variable Text","Segoe UI",-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+  --font-display:"Segoe UI Variable Display","Segoe UI",-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+  --muted:#58645e;
+  font-family:var(--font-text);
+  font-size:100%;
+  font-optical-sizing:auto;
+}
+body{font-size:1rem;line-height:1.6;font-weight:400;letter-spacing:normal}
+button,input,select,textarea{font-family:inherit;font-size:1rem;line-height:1.45;font-weight:500;letter-spacing:normal}
+button.primary,.nav.active,.choice strong{font-weight:600}
+h1,h2,h3,.hero h2,.stage h2,.kpi,.summary-strip strong{font-family:var(--font-display);font-optical-sizing:auto}
+h1{font-size:clamp(2rem,4.3vw,3.125rem);line-height:1.14;font-weight:600;letter-spacing:-.025em;text-wrap:balance}
+h2{font-size:1.375rem;line-height:1.3;font-weight:600;letter-spacing:-.012em}
+h3{font-size:1.0625rem;line-height:1.4;font-weight:600;letter-spacing:normal}
+.hero h2{font-size:clamp(1.875rem,3.7vw,2.625rem);line-height:1.18;font-weight:600;letter-spacing:-.022em;text-wrap:balance}
+.stage h2{font-size:1.625rem;line-height:1.26;font-weight:600;letter-spacing:-.015em;text-wrap:balance}
+.top p,.hero p,.stage p.muted{font-size:1rem;line-height:1.65}
+.brand{font-size:1.25rem;font-weight:650;letter-spacing:-.018em}
+.nav{font-size:.9375rem;font-weight:500;line-height:1.45}
+.nav-group,.top .eyebrow,.hero .eyebrow{font-size:.75rem;font-weight:600;letter-spacing:.075em;line-height:1.45;text-transform:none}
+small,.notice,label,.journey p,.summary-item{font-size:.875rem;line-height:1.55}
+small{font-weight:400}
+label{font-weight:500}
+.choice{font-size:.9375rem;line-height:1.5;font-weight:500}
+.tag{font-size:.8125rem;font-weight:500;line-height:1.4}
+.kpi{font-size:2rem;font-weight:600;line-height:1.2;letter-spacing:-.015em;font-variant-numeric:tabular-nums}
+.summary-strip strong{font-size:1.75rem;font-weight:600;letter-spacing:-.012em;font-variant-numeric:tabular-nums}
+.summary h2,.journey h3{font-size:1.125rem;line-height:1.35;font-weight:600}
+.stepper button,.seg button{font-size:.875rem;line-height:1.4;font-weight:500}
+.stepper button span,.weekday{font-size:.75rem;font-weight:600}
+.catalog-grid button,.hero-art .chip,.day button,kbd{font-size:.8125rem;line-height:1.4}
+th{font-size:.875rem;font-weight:600;line-height:1.45}
+td{font-size:.9375rem;line-height:1.5}
+td,.day,.kpi{font-variant-numeric:tabular-nums}
+.empty,.chart,#toast{font-size:.9375rem;line-height:1.6}
+@media(max-width:680px){
+  .top h1{font-size:2rem;line-height:1.15}
+  .stage h2{font-size:1.5rem}
+  .stepper button{font-size:.75rem;line-height:1.4}
+  .day button{font-size:.75rem}
+}
+
+/* Studio spacing v3 */
+:root{--space-1:.25rem;--space-2:.5rem;--space-3:.75rem;--space-4:1rem;--space-5:1.25rem;--space-6:1.5rem;--space-8:2rem;--space-10:2.5rem;--space-12:3rem;--space-16:4rem;--page-gutter:clamp(1.5rem,3.5vw,3.5rem);--section-gap:var(--space-8);--panel-gap:var(--space-5);--panel-padding:var(--space-6)}
+.shell{grid-template-columns:15.375rem minmax(0,1fr);align-items:start}
+.shell>aside{padding:var(--space-6) var(--space-4) var(--space-4);gap:var(--space-1);overflow-y:auto;overflow-x:hidden}
+.brand{padding:var(--space-2) var(--space-3) var(--space-6);gap:var(--space-3)}
+.nav{min-height:2.75rem;padding:var(--space-3);gap:var(--space-3)}
+.nav-group{padding:var(--space-5) var(--space-3) var(--space-2)}
+.bottom{padding:var(--space-4) var(--space-3)}
+main{align-self:start;max-width:90rem;margin:0 auto;padding:var(--space-10) var(--page-gutter) var(--space-16)}
+.top{align-items:flex-start;flex-wrap:wrap;gap:var(--space-5);margin-bottom:var(--space-4)}
+.top>div:first-child{min-width:0;flex:1 1 18rem}
+.top .actions{flex:0 1 auto;gap:var(--space-2);align-self:center}
+.top .eyebrow{margin-bottom:var(--space-2)}
+.top p{margin-top:var(--space-3);max-width:44rem}
+.notice{padding:var(--space-2) 0 var(--space-6);gap:var(--space-2)}
+#view,#view>section,#view>div{min-width:0}
+#view>div[style*="margin-top:14px"],#view>div[style*="margin-top:16px"]{margin-top:var(--section-gap)!important}
+.grid{gap:var(--panel-gap)}
+.two{grid-template-columns:minmax(0,1.5fr) minmax(16rem,1fr);gap:var(--space-6);align-items:start}
+.card{padding:var(--panel-padding)}
+.card h2{margin-bottom:var(--space-3)}
+.card+.card.stack{margin-top:var(--section-gap)}
+.card>.row.between:first-child{gap:var(--space-3);align-items:center}
+.card>.row.between:first-child>h2{margin-bottom:0}
+.card>.row.between:first-child+.muted{margin-top:var(--space-3)}
+.card>p.muted{max-width:44rem}
+.card>.card.stack{padding:var(--space-4);margin-top:var(--space-4);gap:var(--space-3)}
+.row{gap:var(--space-3)}.stack{gap:var(--space-4)}.divider{margin:var(--space-4) 0}
+button,input,select,textarea{min-height:2.75rem;padding:var(--space-3) var(--space-4)}
+input[type=checkbox],input[type=radio]{min-height:0;padding:0}
+button.link{min-height:2.75rem;padding:var(--space-2)}
+label{gap:var(--space-2)}
+.choice{gap:var(--space-3);padding:var(--space-4);min-height:3.25rem}
+.choice>span{min-width:0;overflow-wrap:anywhere}
+.empty{padding:var(--space-8) var(--space-5)}
+.hero{padding:clamp(2rem,4.2vw,3.5rem);gap:var(--space-8);grid-template-columns:minmax(0,1.35fr) minmax(12rem,.65fr);align-items:center}
+.hero h2{max-width:34rem}.hero p{margin:var(--space-4) 0 var(--space-6);max-width:30rem}
+.hero .row{gap:var(--space-3)}.hero-art{min-width:0}
+.section-heading{margin:var(--section-gap) 0 var(--space-4);gap:var(--space-4);flex-wrap:wrap}
+.journey{gap:var(--panel-gap)}
+.journey button{padding:var(--space-5);min-height:10rem;gap:var(--space-4)}
+.journey p{margin-top:var(--space-2)}
+.summary-strip{margin:var(--section-gap) 0;align-items:stretch}
+.summary-strip>div{min-width:0;padding:var(--space-5) var(--space-4)}
+.summary-strip strong{margin-top:var(--space-2)}
+.composer-shell{grid-template-columns:minmax(0,1fr) minmax(15rem,19rem);gap:var(--space-6);align-items:start}
+.stage{min-width:0;min-height:20rem;padding:clamp(1.5rem,3vw,2rem)}
+.stage h2{margin-bottom:var(--space-2)}.stage p.muted{margin-bottom:var(--space-6)}
+.stage .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:var(--space-3)}
+.stepper{gap:var(--space-2);margin-bottom:var(--space-6)}
+.stepper button{padding:var(--space-3);gap:var(--space-2);min-width:0;white-space:normal}
+.stepper button span{flex-shrink:0}
+.stage-actions{margin-top:var(--space-8);padding-top:var(--space-5);gap:var(--space-3)}
+.summary{min-width:0;padding:var(--space-5);top:var(--space-6)}
+.summary-list{gap:var(--space-3);margin:var(--space-4) 0}
+.summary-item{align-items:flex-start;gap:var(--space-3)}
+.summary-item>span:first-child{min-width:0;overflow-wrap:anywhere}
+.summary-item>strong,.summary-item>.tag{flex-shrink:0}
+.seg{gap:var(--space-1);padding:var(--space-1);margin-bottom:var(--space-5)}
+.seg button{min-width:0;padding:var(--space-2) var(--space-3);white-space:normal}
+.connection-list{gap:var(--space-3)}
+.connection-row{padding:var(--space-4);gap:var(--space-3);align-items:center}
+.connection-row>div{overflow-wrap:anywhere}
+.connection-row .choice{padding:var(--space-2) var(--space-3);min-height:2.75rem}
+.catalog{margin-top:var(--space-6);padding-top:var(--space-4)}
+.catalog summary{padding:var(--space-3) 0}
+.catalog-grid{gap:var(--space-3);margin:var(--space-4) 0}
+.catalog-grid .connection-row{padding:var(--space-3)}
+.catalog-grid button{padding:var(--space-2) var(--space-3)}
+.toolbar{gap:var(--space-2)}.toolbar select{max-width:100%}
+th,td{padding:var(--space-3) var(--space-4)}
+.calendar{gap:var(--space-2)}
+.calendar .day{min-height:6.5rem;padding:var(--space-3)}
+.calendar .day button{min-height:1.75rem;padding:var(--space-1);margin-top:var(--space-2)}
+.chart{margin-top:var(--space-3)}
+dialog{padding:var(--space-8)}dialog h2{margin-bottom:var(--space-2)}dialog p{margin-bottom:var(--space-5)}dialog form{gap:var(--space-4)}.command-list{gap:var(--space-2)}
+@media(min-width:1051px) and (max-width:1320px){.composer-shell{grid-template-columns:minmax(0,1fr) minmax(13rem,15rem);gap:var(--space-4)}.two{grid-template-columns:minmax(0,1fr) minmax(14rem,.85fr);gap:var(--space-4)}.hero{gap:var(--space-5)}}
+@media(max-width:1050px){:root{--page-gutter:clamp(1rem,3vw,2rem);--section-gap:var(--space-6);--panel-gap:var(--space-4);--panel-padding:var(--space-5)}.shell{grid-template-columns:4.75rem minmax(0,1fr)}.shell>aside{padding:var(--space-5) var(--space-2)}.brand{padding:0 var(--space-2) var(--space-4)}main{padding-top:var(--space-8)}.two,.composer-shell{grid-template-columns:minmax(0,1fr);gap:var(--space-5)}.summary{position:static}.hero{gap:var(--space-5)}}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}.hero-art{min-height:9rem;max-width:18rem;width:100%;margin:0 auto}.journey{grid-template-columns:minmax(0,1fr)}.journey button{min-height:7rem;padding:var(--space-4);gap:var(--space-3)}.summary-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.summary-strip>div:nth-child(2){border-right:0}.summary-strip>div:nth-child(-n+2){border-bottom:1px solid var(--line)}}
+@media(max-width:680px){:root{--page-gutter:var(--space-4);--section-gap:var(--space-6);--panel-gap:var(--space-3);--panel-padding:var(--space-4)}.shell{display:block}.shell>aside{height:auto;padding:var(--space-2);overflow-x:auto;overflow-y:hidden;gap:var(--space-1)}.nav{min-width:2.75rem;padding:var(--space-3)}main{padding:var(--space-6) var(--page-gutter) var(--space-10)}.top{gap:var(--space-3)}.top>div:first-child{flex-basis:100%}.top .actions{gap:var(--space-2);width:100%}.hero{padding:var(--space-5)}.hero p{margin:var(--space-3) 0 var(--space-5)}.stage{padding:var(--space-4);min-height:0}.stepper{gap:var(--space-1);margin-bottom:var(--space-4)}.stepper button{padding:var(--space-2);gap:var(--space-1)}.stage-actions{margin-top:var(--space-6);padding-top:var(--space-4)}.summary{padding:var(--space-4)}.calendar{gap:var(--space-1)}.calendar .day{min-height:3.75rem;padding:var(--space-1)}.calendar .day button{padding:var(--space-1);margin-top:var(--space-1)}.connection-row{padding:var(--space-3)}.empty{padding:var(--space-6) var(--space-4)}dialog{padding:var(--space-5)}}
+
+/* Studio components v3 */
+/* Component roles: surface, action, selection, status and focus. */
+:root{
+  --radius-control:12px;--radius-card:20px;--radius-feature:28px;--radius-pill:999px;
+  --component-border:#dce1d9;--control-border:#9da99e;
+  --surface-raised:#ffffff;--surface-subtle:#f1f3ee;
+  --action-primary:#245f53;--action-hover:#194b40;--action-active:#123e34;
+  --action-soft:#e6eee6;--action-soft-hover:#dae7dc;--selected-border:#527f6b;
+  --focus-ring:#286b5b;--disabled-bg:#edf0eb;--disabled-text:#5d675f;
+  --status-neutral-bg:#eef1eb;--status-neutral-text:#505c53;
+  --status-positive-bg:#e3efe5;--status-positive-text:#24583e;
+  --status-warning-bg:#f8ebde;--status-warning-text:#8a481e;
+  --status-error-bg:#fae8e5;--status-error-text:#963c32;
+  --shadow-dialog:0 16px 56px #142c2029;
+}
+/* Clear action hierarchy. Primary actions are filled; alternatives are quiet. */
+button,input,select,textarea{border-radius:var(--radius-control);border-color:var(--control-border);background:var(--surface-raised)}
+button{color:var(--text);background:var(--surface-raised);border-color:var(--component-border)}
+button:hover:not(:disabled){background:var(--surface-subtle);border-color:var(--control-border)}
+button:active:not(:disabled){background:var(--action-soft-hover)}
+button.primary{background:var(--action-primary);border-color:var(--action-primary);color:#fff}
+button.primary:hover:not(:disabled){background:var(--action-hover);border-color:var(--action-hover)}
+button.primary:active:not(:disabled){background:var(--action-active);border-color:var(--action-active)}
+button.flat,button.link{background:transparent;border-color:transparent;color:var(--action-primary)}
+button.flat:hover:not(:disabled),button.link:hover:not(:disabled){background:var(--action-soft);border-color:transparent}
+button.iconbutton{background:var(--surface-raised);border-color:var(--component-border)}
+button:disabled,button.primary:disabled,button.flat:disabled,button.link:disabled{background:var(--disabled-bg);color:var(--disabled-text);border-color:var(--component-border);opacity:1}
+button[data-act="cancel"],button[data-act="changes"]{color:var(--text);border-color:var(--component-border)}
+button[data-act="cancel"]:hover:not(:disabled){color:var(--status-error-text);background:var(--status-error-bg);border-color:#d3aaa3}
+button[data-act="changes"]:hover:not(:disabled){color:var(--status-warning-text);background:var(--status-warning-bg);border-color:#d8baa1}
+:focus-visible{outline:3px solid var(--focus-ring);outline-offset:3px}
+input:focus,select:focus,textarea:focus{border-color:var(--focus-ring)}
+input::placeholder,textarea::placeholder{color:#5d675f;opacity:1}
+input:disabled,select:disabled,textarea:disabled{background:var(--disabled-bg);color:var(--disabled-text);opacity:1}
+input[type=checkbox],input[type=radio]{accent-color:var(--action-primary)}
+input[aria-invalid="true"],select[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:var(--status-error-text)}
+/* Cards remain calm; nested elements use a flatter, secondary surface. */
+.card,.stage,.summary{border-radius:var(--radius-card);border-color:var(--component-border)}
+.card,.stage{background:var(--surface-raised);box-shadow:none}
+.summary{background:var(--surface-subtle);box-shadow:none}
+.card>.card.stack,.connection-row{border-radius:var(--radius-control);border-color:var(--component-border);box-shadow:none}
+.card>.card.stack{background:var(--surface-subtle)}
+.hero{border-radius:var(--radius-feature)}
+.journey button{border-radius:var(--radius-card);background:var(--surface-raised);border-color:var(--component-border)}
+.journey button:hover:not(:disabled){background:var(--action-soft);border-color:var(--selected-border)}
+.empty{border-radius:var(--radius-control);background:#fafbf8;border-color:#cbd4c9;color:var(--muted)}
+.divider{background:var(--component-border)}
+/* Selection is signalled by border, surface AND the existing checked control. */
+.choice{background:var(--surface-raised);border-radius:var(--radius-control);border-color:var(--control-border)}
+.choice:hover{border-color:var(--selected-border);background:#f7faf6}
+.choice:has(input:checked){border-color:var(--selected-border);background:var(--action-soft)}
+.choice:has(input:focus-visible){outline:3px solid var(--focus-ring);outline-offset:2px}
+.choice:has(input:disabled){background:var(--disabled-bg);color:var(--disabled-text);cursor:not-allowed}
+.seg{background:var(--surface-subtle);border-radius:var(--radius-control)}
+.seg button{background:transparent;border-color:transparent;border-radius:var(--radius-control)}
+.seg button.selected,.seg button[aria-pressed="true"]{background:var(--surface-raised);border-color:var(--selected-border);box-shadow:none;color:var(--action-primary)}
+.seg button:not(.selected):hover:not(:disabled){background:var(--action-soft)}
+.nav{border-radius:var(--radius-control);border-color:transparent;background:transparent}
+.nav:hover:not(:disabled){background:var(--action-soft);border-color:transparent}
+.nav.active,.nav[aria-current="page"]{background:var(--action-soft-hover);color:var(--action-primary)}
+.stepper button{border-radius:var(--radius-control);background:transparent;border-color:transparent}
+.stepper button[aria-current="step"]{background:var(--action-soft);border-color:var(--selected-border);color:var(--action-primary)}
+.stepper button:disabled{background:transparent;color:var(--disabled-text);border-color:transparent}
+.stepper button span{background:var(--status-neutral-bg);color:var(--status-neutral-text)}
+.stepper button[aria-current="step"] span{background:var(--action-primary);color:#fff}
+/* Icons and labels are consistently secondary; state is never color-only. */
+.icon{border-radius:var(--radius-control);background:var(--action-soft);color:var(--action-primary)}
+.nav svg,.command-list svg,.iconbutton svg{stroke-width:1.7}
+.tag{border-radius:var(--radius-pill);background:var(--status-neutral-bg);color:var(--status-neutral-text)}
+.tag.good{background:var(--status-positive-bg);color:var(--status-positive-text)}
+.tag.warn{background:var(--status-warning-bg);color:var(--status-warning-text)}
+.tag.error{background:var(--status-error-bg);color:var(--status-error-text)}
+.tag.neutral{background:var(--status-neutral-bg);color:var(--status-neutral-text)}
+.day{border-radius:var(--radius-control);border-color:var(--component-border);background:#fafbf8}
+.day.today{border-color:var(--selected-border);background:var(--action-soft)}
+.calendar .day button{border-radius:8px;border-color:var(--component-border)}
+.calendar .day button:hover:not(:disabled){border-color:var(--selected-border)}
+th,td{border-color:var(--component-border)}
+/* Dialogs and feedback share the same surface language. */
+dialog{border-radius:var(--radius-card);border-color:var(--component-border);background:var(--surface-raised);box-shadow:var(--shadow-dialog)}
+dialog::backdrop{background:#20362e45}
+#toast{border-radius:var(--radius-control);background:var(--action-primary);color:#fff}
+.command-list button{border-radius:var(--radius-control);border-color:var(--component-border)}
+@media(forced-colors:active){
+  button.primary,.nav.active,.choice:has(input:checked),.seg button.selected,.stepper button[aria-current="step"]{border:2px solid Highlight}
+  :focus-visible{outline:3px solid Highlight}
+}
+
+/* Studio motion v3 */
+:root{
+  --motion-fast:140ms;
+  --motion-standard:220ms;
+  --motion-emphasis:380ms;
+  --motion-illustration:520ms;
+  --motion-ease-enter:cubic-bezier(.16,1,.3,1);
+  --motion-ease-standard:cubic-bezier(.2,.75,.25,1);
+}
+/* Decorative home illustration: a short visual story, not a continuous loop.
+   The document arrives first; the two planning chips follow.
+   The final poses match the existing static artwork exactly. */
+@keyframes studio-orbit-enter{
+  from{opacity:0}
+  to{opacity:1}
+}
+@keyframes studio-sheet-enter{
+  from{opacity:0;transform:translateY(9px) rotate(-4deg)}
+  to{opacity:1;transform:translateY(0) rotate(-8deg)}
+}
+@keyframes studio-chip-right{
+  from{opacity:0;transform:translateX(8px)}
+  to{opacity:1;transform:translateX(0)}
+}
+@keyframes studio-chip-left{
+  from{opacity:0;transform:translateX(-8px)}
+  to{opacity:1;transform:translateX(0)}
+}
+@media(prefers-reduced-motion:no-preference){
+  .hero-art.motion-intro .orbit{
+    animation:studio-orbit-enter var(--motion-emphasis) var(--motion-ease-standard) both;
+  }
+  .hero-art.motion-intro .sheet{
+    animation:studio-sheet-enter var(--motion-illustration) var(--motion-ease-enter) both;
+  }
+  .hero-art.motion-intro .chip.one{
+    animation:studio-chip-right var(--motion-emphasis) var(--motion-ease-enter) 100ms both;
+  }
+  .hero-art.motion-intro .chip.review{
+    animation:studio-chip-left var(--motion-emphasis) var(--motion-ease-enter) 160ms both;
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  .hero-art.motion-intro .orbit,.hero-art.motion-intro .sheet,.hero-art.motion-intro .chip{
+    animation:none!important;
+  }
+}
+
+/* Studio transitions v3 */
+/* Animate only the newly entered page or step. No hidden, blocking exit states. */
+@keyframes studio-route-enter{
+  from{opacity:.65;transform:translateY(5px)}
+  to{opacity:1;transform:translateY(0)}
+}
+@keyframes studio-step-forward{
+  from{opacity:.7;transform:translateX(7px)}
+  to{opacity:1;transform:translateX(0)}
+}
+@keyframes studio-step-back{
+  from{opacity:.7;transform:translateX(-7px)}
+  to{opacity:1;transform:translateX(0)}
+}
+@keyframes studio-panel-enter{
+  from{opacity:.8;transform:translateY(4px)}
+  to{opacity:1;transform:translateY(0)}
+}
+@media(prefers-reduced-motion:no-preference){
+  #view.route-in{animation:studio-route-enter var(--motion-standard) var(--motion-ease-enter) both}
+  .stage.stage-forward{animation:studio-step-forward var(--motion-standard) var(--motion-ease-enter) both}
+  .stage.stage-back{animation:studio-step-back var(--motion-standard) var(--motion-ease-enter) both}
+  dialog[open]{animation:studio-panel-enter var(--motion-standard) var(--motion-ease-enter) both}
+}
+@media(prefers-reduced-motion:reduce){
+  #view.route-in,.stage.stage-forward,.stage.stage-back,dialog[open]{animation:none!important}
+}
+
+/* Studio scroll v3 */
+/* Content remains visible before observation and without JavaScript.
+   A small entrance accent plays only on a section's first intersection. */
+@keyframes studio-section-reveal{
+  from{opacity:.88;transform:translateY(7px)}
+  to{opacity:1;transform:translateY(0)}
+}
+@media(prefers-reduced-motion:no-preference){
+  [data-reveal].section-reveal{animation:studio-section-reveal var(--motion-emphasis) var(--motion-ease-enter) both}
+  [data-reveal].section-reveal:focus-within{animation:none}
+}
+@media(prefers-reduced-motion:reduce){
+  [data-reveal].section-reveal{animation:none!important}
+}
+
+/* Studio micro v3 */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+#studio-operation:not(:empty){color:var(--muted);font-size:.875rem;margin-bottom:var(--space-3)}
+#studio-operation:empty{display:none}
+[aria-busy="true"]{cursor:progress}
+@keyframes studio-toast-enter{
+  from{opacity:.8;transform:translateY(5px)}
+  to{opacity:1;transform:translateY(0)}
+}
+@media(prefers-reduced-motion:no-preference){
+  button{transition:background-color var(--motion-fast),border-color var(--motion-fast),color var(--motion-fast),transform var(--motion-fast) var(--motion-ease-standard)}
+  button:active:not(:disabled){transform:scale(.985)}
+  .choice,input,select,textarea{transition:background-color var(--motion-fast),border-color var(--motion-fast)}
+  #toast:not([hidden]){animation:studio-toast-enter var(--motion-standard) var(--motion-ease-enter) both}
+}
+@media(prefers-reduced-motion:reduce){
+  button:active:not(:disabled){transform:none}
+  #toast{animation:none!important}
+}
+
+/* Studio responsive v3 */
+main{width:100%;min-width:0}
+.top .actions,.toolbar,.stage-actions,.summary-item,.connection-row{min-width:0}
+.top .actions{flex-wrap:wrap}
+.card,.stage,.summary,.hero,.journey,.grid,.two,.composer-shell{min-width:0}
+.card h2,.card h3,.connection-row strong,.connection-row small,.summary-item span,.hero h2{overflow-wrap:anywhere}
+.card>.row.between>div:first-child{min-width:0}
+.catalog-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))}
+.catalog-grid .connection-row>div{min-width:0}
+.toolbar select{min-width:0;max-width:100%;text-overflow:ellipsis}
+.tablewrap,.calendar-scroll{max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain}
+.calendar-scroll{padding:4px;margin:0 -4px}
+.calendar-scroll:focus-visible,.tablewrap:focus-visible{outline-offset:-2px}
+.calendar .day{min-width:0}
+.calendar .day button{min-height:44px}
+.calendar-hint{display:none}
+dialog{max-width:min(36rem,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);overflow:auto}
+#toast{max-width:min(25rem,calc(100vw - 2rem));right:1rem;bottom:max(1rem,env(safe-area-inset-bottom))}
+@media (min-width:681px) and (max-width:1050px){
+ .shell{grid-template-columns:7rem minmax(0,1fr)}
+ .shell>aside{padding:var(--space-4) var(--space-2)}
+ .brand{justify-content:center;padding:0 0 var(--space-4)}
+ .nav{flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:4px;min-height:60px;padding:8px 4px}
+ .nav em{display:block;font-size:.75rem;line-height:1.3;overflow-wrap:anywhere}
+ .nav svg{width:20px;height:20px}
+ .stepper button{min-width:0;white-space:normal}
+}
+@media(max-width:900px){
+ .calendar{min-width:35rem}
+ .calendar-hint{display:block;margin:var(--space-3) 0 0}
+}
+@media(max-width:680px){
+ .shell>aside{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;gap:4px;overflow:visible;padding:8px;z-index:auto}
+ .nav{width:100%;min-width:0;min-height:60px;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:4px;padding:8px 3px}
+ .nav em{display:block;font-size:.75rem;line-height:1.3;overflow-wrap:anywhere}
+ .nav svg{width:20px;height:20px}
+ .top .actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+ .top .actions #create{grid-column:1/-1}
+ .top .actions kbd{display:none}
+ .top .actions button{min-width:0;white-space:normal}
+ .hero-art{max-width:100%;overflow:hidden}
+ .hero .row>button{flex:1 1 10rem;min-width:0}
+ .journey button{min-width:0;text-align:left}
+ .journey button>div{min-width:0;overflow-wrap:anywhere}
+ .summary-strip>div{min-width:0;overflow-wrap:anywhere}
+ .stepper{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .stepper button{flex-direction:column;justify-content:center;align-items:center;text-align:center;min-width:0;min-height:64px;line-height:1.3;white-space:normal;padding:8px 3px}
+ .stage-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+ .stage-actions button:first-child{grid-column:1/-1;text-align:left;justify-self:start}
+ .stage-actions button{white-space:normal;min-width:0}
+ .seg button{min-width:0;overflow-wrap:anywhere}
+ .toolbar{width:100%}
+ .toolbar select{flex:1 1 10rem;width:100%}
+ .connection-row{flex-wrap:wrap}
+ .connection-row>div{flex:1 1 8rem}
+ .connection-row .choice{flex:0 0 auto}
+ .card>.row.between>h2{min-width:0}
+ .calendar .day{min-height:5rem}
+ .calendar .day button{min-height:44px}
+ dialog{width:calc(100vw - 2rem)}
+}
+@media(max-width:360px){
+ :root{--page-gutter:12px}
+ .shell>aside{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .hero{padding:16px}
+ .summary-strip>div{padding:12px}
+ .stage-actions button{padding-inline:8px}
+}
+@media(max-height:500px) and (min-width:681px){
+ .shell>aside{height:100dvh;overflow-y:auto}
+ .summary{position:static}
+}
+
+/* Studio final visual audit */
+.hero-art .chip{display:inline-flex;align-items:center;white-space:nowrap;width:max-content;max-width:100%}
+.hero-art .chip.review{left:2%;bottom:13%}
+</style></head><body><div class="shell"><aside><div class="brand"><span class="brandmark">◈</span><b>Content OS</b></div><div id="nav" style="display:contents"></div><div class="bottom"><strong><span class="localdot"></span>Local workspace</strong><small>Local planning only</small></div></aside><main><div class="top"><div><div class="eyebrow">Content OS Studio</div><h1 id="heading" tabindex="-1"></h1><p class="muted" id="subtitle"></p></div><div class="actions"><button id="command" class="iconbutton" aria-label="Find a page">Search <kbd>Ctrl K</kbd></button><button id="bell" class="iconbutton" aria-label="Review notifications">Inbox <span class="tag" id="bellcount">0</span></button><button class="primary" id="create">＋ Create post</button></div></div><div class="notice">Design preview · No live accounts or publishing.</div><div id="studio-operation" role="status" aria-live="polite" aria-atomic="true"></div><div id="view"></div></main></div><div id="toast" hidden aria-hidden="true"></div><div id="studio-feedback" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div><dialog id="workspace-dialog" aria-labelledby="dialog-title"><div id="dialog-content"></div></dialog>
+<script>
+'use strict';
+const platforms=['LinkedIn','YouTube','Instagram','Facebook','Threads','X','TikTok','Pinterest','Reddit','Discord','Slack','Telegram','Bluesky','Mastodon','Twitch','Kick','Google Business Profile','Dribbble','Lemmy','Farcaster','Nostr','VK','Medium','Dev.to','Hashnode','WordPress','Listmonk','Moltbook','Whop','Skool','MeWe','Tumblr','LinkedIn Page','Instagram Standalone','TikTok Business'];
+const pages=[['Overview','▦','Create, schedule and review posts in one place.'],['Library','▤','Choose and reuse content references.'],['Create Post','＋','Choose accounts, content and a time.'],['Calendar','▥','See planned posts by account and date.'],['Analytics','▥','Explore performance by platform and account.'],['Approvals','✓','Review and approve planned posts.'],['Settings','⚙','Manage accounts and publishing preferences.']];
+const names={'Overview':'Home','Library':'Library','Create Post':'Create post','Calendar':'Calendar','Analytics':'Analytics','Approvals':'Approvals','Settings':'Settings'};
+const glyphs={Overview:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',Library:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="m4 15 5-5 4 4 2-2 5 5"/><circle cx="15" cy="8" r="1"/>','Create Post':'<path d="M12 5v14M5 12h14"/>',Calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4"/>',Analytics:'<path d="M4 20V4m0 16h16M8 15l4-5 4 2 4-6"/>',Approvals:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="m8 13 3 3 5-6M9 4V2h6v2"/>',Settings:'<path d="M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2m3 5a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2"/>'};
+const glyph=p=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+(glyphs[p]||glyphs.Overview)+'</svg>';
+const key='content-os-design-experience-v2';
+const fresh=()=>({accounts:[],library:[],plans:[],prefs:{approval:true,notifications:true,timezone:'Asia/Kolkata'},notifications:[]});
+let state;try{state=JSON.parse(localStorage.getItem(key))||fresh();if(!Array.isArray(state.accounts)||!Array.isArray(state.plans)||!Array.isArray(state.library)||!Array.isArray(state.notifications)||!state.prefs)state=fresh()}catch{state=fresh()}
+// Studio navigation v3
+let step=0, lastPage='', lastStage=-1, dialogContext=null;
+let focusedPlanId=null;
+const routeNames={'Overview':'home','Library':'library','Create Post':'create','Calendar':'calendar','Analytics':'analytics','Approvals':'approvals','Settings':'settings'};
+function routeFromHash(hash){const slug=String(hash||'').replace(/^#/,'');return Object.keys(routeNames).find(p=>routeNames[p]===slug)||'Overview'}
+function updateRoute(p){if(typeof window==='undefined'||!window.history||!window.location)return;const hash='#'+routeNames[p];if(window.location.hash!==hash)window.history.pushState(null,'',hash)}
+function focusHeading(){const h=$('heading');if(h&&typeof h.focus==='function')h.focus({preventScroll:true});if(typeof window!=='undefined'&&typeof window.scrollTo==='function')window.scrollTo(0,0)}
+function captureFocus(){if(typeof document==='undefined'||!document.activeElement)return null;const el=document.activeElement;if(el.id)return {id:el.id};const keys=['target','reference','enable','step','mode','act','page','commandPage'];for(const k of keys){if(el.dataset&&el.dataset[k]!==undefined)return {key:k,value:el.dataset[k],plan:el.dataset.id||''}}return null}
+function restoreFocus(f){if(!f)return;let el=f.id?$(f.id):Array.from(document.querySelectorAll('button,input,select,textarea')).find(x=>x.dataset&&x.dataset[f.key]===f.value&&(x.dataset.id||'')===f.plan);if(el&&!el.disabled&&typeof el.focus==='function')el.focus({preventScroll:true})}
+function showPlan(id){if(!state.plans.some(p=>p.id===id&&p.status!=='cancelled'))return notify('This plan is no longer available.');focusedPlanId=id;goto('Approvals',{keepPlan:true});const el=$('focused-plan');if(el&&typeof el.focus==='function')el.focus({preventScroll:true});if(el&&typeof el.scrollIntoView==='function')el.scrollIntoView({block:'nearest'})}
+function startFresh(reference=''){draft=null;goto('Create Post');if(reference){draft.shared=reference;render()}}
+function requestFresh(reference=''){if(!draft||(!draft.targets.length&&!draft.shared&&!Object.keys(draft.individual).length&&!draft.time)){startFresh(reference);return}dialogContext={kind:'replace-draft',reference};$('dialog-content').innerHTML='<h2 id="dialog-title">Start a new post?</h2><p class="muted">Your current unsaved composition will be discarded. Saved plans are not affected.</p><div class="row between"><button type="button" data-dialog-close>Keep working</button><button type="button" class="primary" data-act="confirm-fresh">Start new post</button></div>';$('workspace-dialog').showModal()}
+function useReference(id){const r=state.library.find(x=>x.id===id);if(!r||r.eligible===false)return notify('Choose a current reference marked ready.');if(!draft){startFresh(id);return}if(draft.mode==='shared'&&(!draft.shared||draft.shared===id)){draft.shared=id;goto('Create Post');render();return}requestFresh(id)}let page='Overview',filterPlatform='all',filterAccount='all',month=new Date(),draft=null,toastTimer;
+const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x])),uid=()=>crypto.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2),save=()=>{try{localStorage.setItem(key,JSON.stringify(state));return true}catch{notify('Storage is unavailable. Changes last only until you close this page.');return false}},notify=t=>{$('toast').textContent=t;$('toast').hidden=false;$('studio-feedback').textContent=t;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,6500)},fmt=d=>new Date(d).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:state.prefs.timezone}),acct=id=>state.accounts.find(a=>a.id===id),accountName=id=>{const a=acct(id);return a?a.platform+' · '+a.label:'Removed account'},initial=s=>s==='YouTube'?'YT':s==='LinkedIn'?'in':s==='Instagram'?'IG':s.slice(0,2).toUpperCase(),icon=p=>'<span class="icon">'+esc(initial(p))+'</span>';
+const activeAccounts=()=>state.accounts.filter(a=>a.enabled);
+const statusLabel=s=>({draft:'Draft',review:'Awaiting approval',planned:'Planned',approved:'Approved',changes:'Changes requested',cancelled:'Cancelled'}[s]||s);
+function pushNotice(text,plan){if(state.prefs.notifications)state.notifications.unshift({id:uid(),text,plan,at:Date.now(),read:false})}
+function goto(p,{history=true,keepPlan=false}={}){if(!Object.hasOwn(routeNames,p))return;const changed=page!==p;page=p;if(p==='Approvals'&&!keepPlan)focusedPlanId=null;if(p==='Create Post'&&!draft){step=0;draft={mode:'shared',targets:[],shared:'',individual:{},when:'later',time:'',approval:state.prefs.approval}}if(history)updateRoute(p);render();if(changed)focusHeading()}
+let transitionGeneration=0;
+function reduceMotion(){return typeof window!=='undefined'&&typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches}
+let revealObserver=null,revealGeneration=0,revealSeen=new Set();
+function refreshSectionReveals(routeChanged){
+  const generation=++revealGeneration;
+  if(revealObserver){revealObserver.disconnect();revealObserver=null}
+  if(routeChanged)revealSeen=new Set();
+  if(reduceMotion()||typeof IntersectionObserver!=='function')return;
+  const view=$('view');
+  if(!view||typeof view.querySelectorAll!=='function')return;
+  const candidates=Array.from(view.querySelectorAll('[data-reveal]')).filter(el=>!revealSeen.has(el.dataset.reveal));
+  if(!candidates.length)return;
+  revealObserver=new IntersectionObserver(entries=>{
+    if(generation!==revealGeneration||reduceMotion())return;
+    for(const entry of entries){
+      if(!entry.isIntersecting)continue;
+      const el=entry.target,key=el.dataset.reveal;
+      if(!key||revealSeen.has(key))continue;
+      revealSeen.add(key);
+      revealObserver?.unobserve(el);
+      // Do not move a section that contains the user's active control.
+      if(!el.contains?.(document.activeElement))el.classList.add('section-reveal');
+    }
+  },{root:null,threshold:.12});
+  for(const el of candidates)revealObserver.observe(el);
+}
+function render(){const changed=page!==lastPage,focus=changed?null:captureFocus();$('create').textContent=draft?'Resume post':'＋ Create post';$('heading').textContent=names[page];$('subtitle').textContent=pages.find(p=>p[0]===page)[2];$('nav').innerHTML=pages.map(([n],i)=>(i===0?'<div class="nav-group">Workspace</div>':i===5?'<div class="nav-group">Manage</div>':'')+'<button class="nav '+(page===n?'active':'')+'" data-page="'+esc(n)+'" aria-label="'+esc(names[n])+'" '+(page===n?'aria-current="page"':'')+'>'+glyph(n)+'<em>'+esc(names[n])+'</em></button>').join('');$('bellcount').textContent=state.notifications.filter(n=>!n.read).length;const views={'Overview':overview,'Library':library,'Create Post':composer,'Calendar':calendar,'Analytics':analytics,'Approvals':approvals,'Settings':settings};$('view').innerHTML=(draft&&page!=='Create Post'?'<div class="row between" style="margin-bottom:var(--space-4)"><span class="muted">You have an unfinished post.</span><button class="flat" data-page="Create Post">Resume post →</button></div>':'')+views[page]();const view=$('view'),generation=++transitionGeneration;if(view.classList)view.classList.remove('route-in');if(changed){lastPage=page;if(view.classList&&!reduceMotion())requestAnimationFrame(()=>{if(generation===transitionGeneration)view.classList.add('route-in')})}else{restoreFocus(focus)}refreshSectionReveals(changed)}
+const empty=t=>'<div class="empty">'+esc(t)+'</div>',kpi=(l,v,s)=>'<div class="card"><small>'+esc(l)+'</small><div class="kpi">'+esc(v)+'</div><small>'+esc(s)+'</small></div>';
+function overview(){const has=activeAccounts().length>0,waiting=state.plans.filter(p=>p.status==='review').length;return '<section class="hero"><div><div class="eyebrow" style="font-size:.75rem;letter-spacing:.075em;font-weight:600;color:#506459;margin-bottom:12px">Your workspace</div><h2>'+ (has?'Create once. Plan for every account.':'Set up your workspace.')+'</h2><p>'+(has?'Use one post or adapt it for each account. Plan everything together.':'Add the accounts you want to plan for. Connect them when publishing is available.')+'</p><div class="row"><button class="primary" data-page="'+(has?'Create Post':'Settings')+'">'+(has?'Create a post':'Add accounts')+' →</button><button class="flat" data-page="'+(has?'Calendar':'Library')+'">'+(has?'Open calendar':'Open library')+'</button></div></div><div class="hero-art'+(lastPage!=='Overview'?' motion-intro':'')+'" aria-hidden="true"><div class="orbit"></div><div class="sheet"><span class="mark">✧</span><i></i><i></i><i></i></div><span class="chip one">Create</span><span class="chip review">Plan · Review</span></div></section><div class="section-heading"><h2>What would you like to do?</h2></div><div class="journey" data-reveal="home-actions">'+[['Create Post','Create a post','Choose content and accounts.'],['Calendar','Schedule posts','Choose a date and time for your posts.'],['Analytics','View analytics','Explore performance by account.']].map(([p,n,d])=>'<button data-page="'+p+'"><span class="route-icon">'+glyph(p)+'</span><div><h3>'+n+'</h3><p>'+d+'</p></div><small>Open →</small></button>').join('')+'</div><div class="summary-strip" data-reveal="home-summary"><div><small>Platforms</small><strong>'+new Set(activeAccounts().map(a=>a.platform)).size+'</strong></div><div><small>Planning accounts</small><strong>'+activeAccounts().length+'</strong></div><div><small>Plans awaiting approval</small><strong>'+waiting+'</strong></div><div><small>Planned account posts</small><strong>'+state.plans.filter(p=>['planned','approved'].includes(p.status)).reduce((n,p)=>n+p.targets.length,0)+'</strong></div></div><div class="section-heading"><h2>Up next</h2><button data-page="'+(waiting?'Approvals':'Calendar')+'" class="link">'+(waiting?'Review posts':'Open calendar')+' →</button></div><div class="card" data-reveal="home-up-next">'+(waiting?'<p><strong>'+waiting+(waiting===1?' plan':' plans')+' awaiting your review.</strong></p><p class="muted">Review the selected accounts, content and time before approving.</p>':planTable(state.plans.filter(p=>!['draft','cancelled'].includes(p.status))))+'</div>'}
+function library(){return '<div class="card"><div class="row between"><h2>Content library</h2><button data-act="add-reference" class="primary">＋ Add reference</button></div><p class="muted">Use anonymous references to plan posts without showing their content.</p><div class="divider"></div>'+(state.library.length?'<div class="grid">'+state.library.map(p=>'<div class="card"><div class="empty">Content reference</div><h3 style="margin-top:12px">'+esc(p.label)+'</h3><small>'+esc(p.type)+'</small><div class="row" style="margin-top:12px"><button data-act="use-reference" data-id="'+esc(p.id)+'">Use for a post</button></div></div>').join('')+'</div>':empty('No references yet. Add one to start planning.'))+'</div>'}
+function opts(value){return '<option value="">Select a content reference</option>'+state.library.map(p=>'<option value="'+esc(p.id)+'" '+(p.id===value?'selected':'')+'>'+esc(p.label)+' · '+esc(p.type)+'</option>').join('')}
+function composer(){const d=draft;d.targets=d.targets.filter(id=>acct(id)?.enabled);if(step>0&&!d.targets.length)step=0;else if(step>1&&d.targets.some(id=>!state.library.some(r=>r.id===(d.mode==='shared'?d.shared:d.individual[id])&&r.eligible!==false)))step=1;const selected=d.targets;const progress=['Accounts','Content','Schedule'];const selectedRows=selected.map(id=>'<div class="summary-item"><span>'+esc(accountName(id))+'</span><span class="tag">'+(d.mode==='shared'?'Shared':'Custom')+'</span></div>').join('');let content='';
+if(step===0)content='<h2>Choose accounts</h2><p class="muted">Select one or more accounts. Each selected account is listed separately.</p><div class="grid">'+(activeAccounts().length?activeAccounts().map(a=>'<label class="choice"><input type="checkbox" data-target="'+esc(a.id)+'" '+(selected.includes(a.id)?'checked':'')+'>'+icon(a.platform)+'<span><strong>'+esc(a.platform)+'</strong><br><small>'+esc(a.label)+'</small></span></label>').join(''):empty('No accounts available for planning. Add or enable an account in Settings.'))+'</div><div class="row" style="margin-top:14px"><button data-act="all-targets" '+(!activeAccounts().length?'disabled':'')+'>Select all</button><button data-page="Settings" class="flat">Manage accounts</button></div>';
+if(step===1)content='<h2>Choose content</h2><p class="muted">Use one reference for all selected accounts, or choose a different one for each.</p><div class="seg"><button data-mode="shared" class="'+(d.mode==='shared'?'selected':'')+'" aria-pressed="'+(d.mode==='shared')+'">Same for all</button><button data-mode="individual" class="'+(d.mode==='individual'?'selected':'')+'" aria-pressed="'+(d.mode==='individual')+'">Choose per account</button></div><div class="stack">'+(d.mode==='shared'?'<label>Content reference for all accounts<select id="shared">'+opts(d.shared)+'</select></label>':selected.map(id=>'<label>'+esc(accountName(id))+'<select data-reference="'+esc(id)+'">'+opts(d.individual[id])+'</select></label>').join(''))+'<button data-act="add-reference" class="flat">＋ Add a reference</button><small>Content is hidden. Only anonymous references are shown.</small></div>';
+if(step===2)content='<h2>Set a time and approval</h2><p class="muted">Choose a planned publishing time, or save a draft.</p><div class="stack"><label>Scheduling<select id="when"><option value="draft" '+(d.when==='draft'?'selected':'')+'>Save draft</option><option value="later" '+(d.when==='later'?'selected':'')+'>Schedule for later</option><option value="now" '+(d.when==='now'?'selected':'')+'>Plan for now</option></select></label>'+(d.when==='later'?'<label>Date and time (IST)<input type="datetime-local" id="time" value="'+esc(d.time)+'"></label>':'')+'<label class="choice"><input type="checkbox" id="approval" '+(d.approval?'checked':'')+'>Require approval</label><small>Approval requests appear in your inbox. Publishing is disabled.</small></div>';
+const stageClass=page===lastPage&&lastStage>=0&&lastStage!==step&&!reduceMotion()?(step>lastStage?' stage-forward':' stage-back'):'';lastStage=step;return '<nav class="stepper" aria-label="Compose steps">'+progress.map((n,i)=>'<button data-step="'+i+'" '+(i===step?'aria-current="step"':'')+' '+(i>step?'disabled':'')+'><span>'+ (i<step?'✓':i+1)+'</span>'+n+'</button>').join('')+'</nav><div class="composer-shell"><section class="stage'+stageClass+'">'+content+'<div class="stage-actions"><button data-act="new-composition" class="flat">Start over</button><button data-step="'+(step-1)+'" '+(step===0?'disabled':'')+'>← Back</button>'+(step<2?'<button class="primary" data-step="next">Continue →</button>':'<button class="primary" data-act="save-plan">'+(d.when==='draft'?'Save draft':d.approval?'Request approval':'Save plan')+'</button>')+'</div></section><aside class="summary" aria-label="Post summary"><h2>Post summary</h2><div class="kpi">'+selected.length+'</div><small>Selected accounts</small><div class="divider"></div><div class="summary-list">'+(selectedRows||'<small>Select an account to begin.</small>')+'</div><div class="divider"></div><div class="summary-item"><span>Content</span><strong>'+ (d.mode==='shared'?'Shared':'Custom')+'</strong></div><div class="summary-item"><span>Approval</span><strong id="approval-summary">'+ (d.approval?'Required':'Optional')+'</strong></div><p class="muted" style="font-size:.875rem;margin-top:15px">Planning only. Publishing is disabled.</p></aside></div>'}
+function planTable(plans){return plans.length?'<div class="tablewrap" role="region" aria-label="Planned destinations" tabindex="0"><table><thead><tr><th>Destination</th><th>Reference</th><th>Schedule</th><th>Status</th></tr></thead><tbody>'+plans.flatMap(p=>p.targets.map(t=>'<tr><td>'+esc(accountName(t.account))+'</td><td>'+esc(state.library.find(l=>l.id===t.reference)?.label||'Reference')+'</td><td>'+esc(p.at?fmt(p.at):'No time set')+'</td><td><span class="tag '+(p.stale||p.status==='review'||p.status==='changes'?'warn':p.status==='approved'?'good':'neutral')+'">'+esc(statusLabel(p.status))+'</span></td></tr>')).join('')+'</tbody></table></div>':empty('No posts planned yet.')}
+function filters(){const as=activeAccounts(),ps=[...new Set(as.map(a=>a.platform))];if(filterPlatform!=='all'&&!ps.includes(filterPlatform))filterPlatform='all';if(filterAccount!=='all'&&!as.some(a=>a.id===filterAccount&&(filterPlatform==='all'||a.platform===filterPlatform)))filterAccount='all';return '<div class="toolbar"><select id="filter-platform" aria-label="Platform"><option value="all">All platforms</option>'+ps.map(p=>'<option '+(p===filterPlatform?'selected':'')+'>'+esc(p)+'</option>').join('')+'</select><select id="filter-account" aria-label="Account"><option value="all">All accounts</option>'+as.filter(a=>filterPlatform==='all'||a.platform===filterPlatform).map(a=>'<option value="'+esc(a.id)+'" '+(a.id===filterAccount?'selected':'')+'>'+esc(a.label+' · '+a.platform)+'</option>').join('')+'</select></div>'}
+function normalizeScope(){const as=activeAccounts();if(filterPlatform!=='all'&&!as.some(a=>a.platform===filterPlatform))filterPlatform='all';if(filterAccount!=='all'&&!as.some(a=>a.id===filterAccount&&(filterPlatform==='all'||a.platform===filterPlatform)))filterAccount='all'}
+function normalizeScope(){const as=activeAccounts();if(filterPlatform!=='all'&&!as.some(a=>a.platform===filterPlatform))filterPlatform='all';if(filterAccount!=='all'&&!as.some(a=>a.id===filterAccount&&(filterPlatform==='all'||a.platform===filterPlatform)))filterAccount='all'}
+function normalizeScope(){const as=activeAccounts();if(filterPlatform!=='all'&&!as.some(a=>a.platform===filterPlatform))filterPlatform='all';if(filterAccount!=='all'&&!as.some(a=>a.id===filterAccount&&(filterPlatform==='all'||a.platform===filterPlatform)))filterAccount='all'}
+function matches(t){const a=acct(t.account);return !!a?.enabled&&(filterPlatform==='all'||a.platform===filterPlatform)&&(filterAccount==='all'||t.account===filterAccount)}
+function filteredPlans(){normalizeScope();return state.plans.map(p=>({...p,targets:p.targets.filter(matches)})).filter(p=>p.targets.length)}
+function calendar(){const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate(),p=filteredPlans().filter(p=>p.at&&p.status!=='cancelled'&&p.status!=='draft'),today=new Date();const dateKey=d=>{const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:state.prefs.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(d).map(x=>[x.type,x.value]));return parts.year+'-'+parts.month+'-'+parts.day};return '<div class="card"><div class="row between"><h2>'+month.toLocaleDateString('en-IN',{month:'long',year:'numeric'})+'</h2><div class="toolbar"><button data-act="prev-month" aria-label="Previous month" title="Previous month">‹</button><button data-act="today-month">Today</button><button data-act="next-month" aria-label="Next month" title="Next month">›</button></div></div>'+filters()+'<p class="muted calendar-hint">Scroll the calendar sideways to see all days.</p><div class="calendar-scroll" role="region" aria-label="Monthly calendar" tabindex="0"><div class="calendar" style="margin-top:12px">'+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>'<div class="weekday">'+x+'</div>').join('')+Array.from({length:first},()=>'<div></div>').join('')+Array.from({length:days},(_,i)=>{const d=i+1,k=y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');return '<div class="day '+(k===dateKey(today)?'today':'')+'">'+d+p.filter(p=>p.at&&dateKey(new Date(p.at))===k&&p.status!=='cancelled').map(p=>'<button data-act="open-plan" data-id="'+esc(p.id)+'" title="'+esc(statusLabel(p.status))+'">'+esc(p.targets.length+' account'+(p.targets.length>1?'s':''))+'</button>').join('')+'</div>'}).join('')+'</div></div></div><div class="card stack"><h2>Planned posts</h2>'+planTable(p.filter(x=>dateKey(new Date(x.at)).startsWith(y+'-'+String(m+1).padStart(2,'0')+'-')))+'</div>'}
+const metricSets={YouTube:['Views','Watch time','Subscribers','Average view duration','Impressions','Click-through rate'],LinkedIn:['Impressions','Reactions','Comments','Shares','Clicks','Engagement rate'],Instagram:['Reach','Impressions','Likes','Comments','Saves','Shares'],Facebook:['Reach','Impressions','Reactions','Comments','Shares','Link clicks'],X:['Impressions','Likes','Replies','Reposts','Clicks','Engagement rate'],Threads:['Views','Likes','Replies','Reposts','Quotes','Followers']};
+function analytics(){normalizeScope();const as=activeAccounts().filter(a=>(filterPlatform==='all'||a.platform===filterPlatform)&&(filterAccount==='all'||a.id===filterAccount)),metrics=filterPlatform==='all'?['Published posts','Impressions / views','Engagements','Audience change']:(metricSets[{'LinkedIn Page':'LinkedIn','Instagram Standalone':'Instagram','TikTok Business':'TikTok'}[filterPlatform]||filterPlatform]||['Published posts','Reach / views','Interactions','Audience change']);return '<div class="card"><div class="row between"><h2>Account analytics</h2>'+filters()+'</div><p class="muted">Choose a platform or account. A dash means data is unavailable, not zero.</p></div><div class="grid" data-reveal="analytics-metrics" style="margin-top:14px">'+metrics.map(m=>kpi(m,'—','No data yet')).join('')+'</div><div class="two" data-reveal="analytics-detail" style="margin-top:14px"><div class="card"><h2>Performance over time</h2><div class="chart">No analytics data yet</div></div><div class="card"><h2>By account</h2>'+(as.length?as.map(a=>'<div class="row" style="margin:12px 0">'+icon(a.platform)+'<div style="flex:1">'+esc(a.label)+'<br><small>'+esc(a.platform)+'</small></div><span class="tag">Not connected</span></div>').join(''):empty('Add an account to see available reports.'))+'</div></div><div class="card stack" data-reveal="analytics-posts"><h2>Post performance</h2>'+empty('Post metrics will appear when an account is connected and data is available.')+'</div>'}
+function approvals(){const all=state.plans.filter(p=>p.status!=='cancelled'),items=(focusedPlanId?all.filter(p=>p.id===focusedPlanId):all).sort((a,b)=>Number(b.status==='review')-Number(a.status==='review')||b.created-a.created);return '<div class="two"><div class="card"><div class="row between"><h2>'+(focusedPlanId?'Selected plan':'Posts to review')+'</h2>'+(focusedPlanId?'<button class="flat" data-act="all-plans">All plans</button>':'')+'</div>'+(items.length?items.map(p=>'<div class="card stack" '+(focusedPlanId===p.id?'id="focused-plan" tabindex="-1"':'')+'><div class="row between"><strong>'+p.targets.length+(p.targets.length===1?' account':' accounts')+'</strong><span class="tag '+(p.stale||p.status==='review'||p.status==='changes'?'warn':p.status==='approved'?'good':'neutral')+'">'+esc(statusLabel(p.status))+'</span></div><small>'+esc(p.at?fmt(p.at):'No time set')+'</small>'+p.targets.map(t=>'<div class="row between"><span>'+esc(accountName(t.account))+'</span><small>'+esc(state.library.find(r=>r.id===t.reference)?.label||'Reference')+'</small></div>').join('')+'<div class="row">'+(p.status==='review'?'<button '+(p.stale?'disabled title="Content or account changed. Create a new plan." ':'')+'class="primary" data-act="approve" data-id="'+esc(p.id)+'">Approve plan</button><button data-act="changes" data-id="'+esc(p.id)+'">Request changes</button>':'')+'<button data-act="cancel" data-id="'+esc(p.id)+'">Cancel plan</button></div></div>').join(''):empty('No posts to review.'))+'</div><div class="card"><div class="row between"><h2>Notifications</h2><button data-act="read-notifications">Mark all as read</button></div>'+(state.notifications.length?state.notifications.map(n=>'<div class="card stack"><span class="tag">'+(n.read?'Read':'New')+'</span><span>'+esc(n.text)+'</span><small>'+esc(fmt(n.at))+'</small></div>').join(''):empty('No notifications yet.'))+'</div></div>'}
+function settings(){const active=state.accounts;return '<div class="two"><section class="card"><div class="row between"><div><h2>Planning accounts</h2><p class="muted">Plan separately for each account. Adding an account here does not connect it.</p></div><button class="primary" data-act="browse-platforms">＋ Add account</button></div><div class="connection-list" style="margin-top:20px">'+(active.length?active.map(a=>'<div class="connection-row">'+icon(a.platform)+'<div><strong>'+esc(a.platform)+'</strong><br><small>'+esc(a.label)+' · Not connected</small></div><label class="choice"><input type="checkbox" data-enable="'+esc(a.id)+'" '+(a.enabled?'checked':'')+'>Enabled</label></div>').join(''):empty('Add an account to start planning. Live account connections are not available yet.'))+'</div><details class="catalog" id="catalog"><summary>Browse platforms</summary><input id="platform-search" placeholder="Search platforms" aria-label="Search platforms"><div class="catalog-grid" id="platform-cards">'+platforms.map(p=>'<div class="connection-row platform-card" data-platform="'+esc(p.toLowerCase())+'">'+icon(p)+'<div><strong>'+esc(p)+'</strong></div><button data-act="add-account" data-platform-name="'+esc(p)+'">Add</button></div>').join('')+'</div><small>Account setup is for planning only. Live connections are not available yet.</small></details></section><section class="card" style="align-self:start"><h2>Publishing preferences</h2><div class="stack"><label class="choice"><input type="checkbox" id="pref-approval" '+(state.prefs.approval?'checked':'')+'>Require approval by default</label><label class="choice"><input type="checkbox" id="pref-notifications" '+(state.prefs.notifications?'checked':'')+'>Approval notifications</label><div class="divider"></div><small>Time zone</small><strong>Asia/Kolkata · IST</strong><small>Applies to new plans.</small></div></section></div>'}
+function createReference(){openEntry('reference','Add a content reference','Enter a short label. Your post content stays hidden.','Reference '+(state.library.length+1))}
+function savePlan(){const d=draft;if(!d.targets.length)return notify('Select at least one enabled account.');if(d.targets.some(id=>!acct(id)?.enabled))return notify('An account is disabled. Choose another account.');const targets=d.targets.map(account=>({account,reference:d.mode==='shared'?d.shared:d.individual[account]}));if(targets.some(t=>!state.library.some(r=>r.id===t.reference)))return notify('Choose a content reference for each account.');let at=null;if(d.when==='later'){at=Date.parse(d.time+'+05:30');if(!Number.isFinite(at)||at<=Date.now())return notify('Choose a future date and time (IST).')}if(d.when==='now')at=Date.now();const p={id:uid(),mode:d.mode,targets,at,when:d.when,approval:d.approval,status:d.when==='draft'?'draft':d.approval?'review':'planned',created:Date.now()};state.plans.push(p);if(p.status==='review')pushNotice('Approval requested for '+targets.length+(targets.length===1?' account.':' accounts.'),p.id);save();draft=null;goto(p.status==='review'?'Approvals':p.status==='draft'?'Overview':'Calendar');notify('Plan saved. Nothing has been published.')}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.id==='create'){goto('Create Post');return}if(b.id==='bell'){goto('Approvals');return}if(b.dataset.page){goto(b.dataset.page);return}if(b.dataset.mode){draft.mode=b.dataset.mode;render();return}const a=b.dataset.act,id=b.dataset.id;if(a==='add-reference')return createReference();if(a==='use-reference'){useReference(id);return}if(a==='add-account'){const p=b.dataset.platformName,n=state.accounts.filter(a=>a.platform===p).length+1;openEntry('account','Add '+p+' account for planning','Enter a name for planning. This does not connect your account.',p+' '+n,p);return}if(a==='all-targets'){draft.targets=activeAccounts().map(a=>a.id);render();return}if(a==='save-plan')return savePlan();if(a==='prev-month'||a==='next-month'){month=new Date(month.getFullYear(),month.getMonth()+(a==='prev-month'?-1:1),1);render();return}if(a==='today-month'){month=new Date();render();return}if(a==='read-notifications'){state.notifications.forEach(n=>n.read=true);save();render();return}const p=state.plans.find(x=>x.id===id);if(!p)return;if(a==='approve'&&p.status==='review'){if(p.targets.some(t=>!acct(t.account)?.enabled))return notify('An account is disabled. Review your plan.');if(p.when==='later'&&p.at&&p.at<Date.now())return notify('The planned time has passed. Create a new plan.');p.status='approved';pushNotice('Plan approved. Publishing is disabled.',p.id)}else if(a==='changes'&&p.status==='review'){p.status='changes';pushNotice('Changes requested.',p.id)}else if(a==='cancel'){p.status='cancelled'}else return;save();render()});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset.target){draft.targets=t.checked?[...new Set([...draft.targets,t.dataset.target])]:draft.targets.filter(x=>x!==t.dataset.target);render()}else if(t.dataset.reference){if(draft){draft.individual[t.dataset.reference]=t.value;render()}}else if(t.id==='shared'){if(draft){draft.shared=t.value;render()}}else if(t.id==='when'){draft.when=t.value;render()}else if(t.id==='time'){if(draft){draft.time=t.value;render()}}else if(t.id==='approval'){draft.approval=t.checked;render()}else if(t.dataset.enable){const a=acct(t.dataset.enable);if(a){a.enabled=t.checked;save();render()}}else if(t.id==='filter-platform'){filterPlatform=t.value;filterAccount='all';render()}else if(t.id==='filter-account'){filterAccount=t.value;render()}else if(t.id==='pref-approval'||t.id==='pref-notifications'){state.prefs[t.id==='pref-approval'?'approval':'notifications']=t.checked;save();render()}});
+document.addEventListener('input',e=>{if(e.target.id==='platform-search'){const s=e.target.value.toLowerCase();document.querySelectorAll('.platform-card').forEach(el=>el.classList.toggle('hidden',!el.dataset.platform.includes(s)))}});
+
+function stageValid(){
+ if(step===0&&!draft.targets.length){notify('Choose at least one account.');return false}
+ if(step===1){const refs=draft.targets.map(id=>draft.mode==='shared'?draft.shared:draft.individual[id]);if(!refs.length||refs.some(id=>!state.library.some(r=>r.id===id&&r.eligible!==false))){notify('Choose content for each account.');return false}}
+ return true
+}
+function advanceStep(value){if(!draft)return false;if(value==='next'){if(!stageValid())return false;step=Math.min(2,step+1)}else{const n=Number(value);if(!Number.isInteger(n)||n<0||n>step)return false;step=n}render();const h=document.querySelector?.('.stage h2');if(h&&typeof h.focus==='function'){h.setAttribute('tabindex','-1');h.focus({preventScroll:true})}return true}
+function addEntry(kind,label,platform){const text=String(label||'').trim();if(!text)return false;if(kind==='reference'){const ref={id:uid(),label:text.slice(0,100),type:'Placeholder'};state.library.push(ref);if(draft&&page==='Create Post'&&draft.mode==='shared')draft.shared=ref.id}else if(kind==='account'&&platforms.includes(platform)){state.accounts.push({id:uid(),platform,label:text.slice(0,80),enabled:true})}else return false;save();render();return true}
+function openEntry(kind,title,desc,initial,platform){dialogContext={kind,platform};$('dialog-content').innerHTML='<form id="entry-form"><h2 id="dialog-title">'+esc(title)+'</h2><p class="muted">'+esc(desc)+'</p><label>Name<input id="entry-name" required maxlength="100" value="'+esc(initial)+'"></label><div class="row between"><button type="button" data-dialog-close>Cancel</button><button type="submit" class="primary">Add</button></div></form>';$('workspace-dialog').showModal();$('entry-name').focus();$('entry-name').select()}
+function openSearch(){dialogContext=null;$('dialog-content').innerHTML='<h2 id="dialog-title">Find a page</h2><p class="muted">Search or choose a page.</p><input id="command-search" placeholder="Find a page" aria-label="Find a page"><div class="command-list" style="margin-top:12px">'+pages.map(([p])=>'<button data-command-page="'+esc(p)+'">'+glyph(p)+esc(names[p])+'</button>').join('')+'</div>';$('workspace-dialog').showModal();$('command-search').focus()}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.act==='new-composition'){requestFresh();return}if(b.dataset.act==='confirm-fresh'){const ref=dialogContext?.reference||'';$('workspace-dialog').close();dialogContext=null;startFresh(ref);return}if(b.dataset.act==='open-plan'){showPlan(b.dataset.id);return}if(b.dataset.act==='all-plans'){focusedPlanId=null;render();return}if(b.dataset.step!==undefined){advanceStep(b.dataset.step);return}if(b.id==='command'){openSearch();return}if(b.dataset.dialogClose!==undefined){$('workspace-dialog').close();return}if(b.dataset.commandPage){$('workspace-dialog').close();goto(b.dataset.commandPage);return}if(b.dataset.act==='browse-platforms'){const d=$('catalog');d.open=true;$('platform-search').focus();return}});
+document.addEventListener('submit',e=>{if(e.target.id!=='entry-form')return;e.preventDefault();if(dialogContext&&addEntry(dialogContext.kind,$('entry-name').value,dialogContext.platform)){$('workspace-dialog').close();notify('Added to your workspace.')}});
+document.addEventListener('input',e=>{if(e.target.id==='command-search'){const q=e.target.value.toLowerCase();document.querySelectorAll('[data-command-page]').forEach(b=>b.classList.toggle('hidden',!names[b.dataset.commandPage].toLowerCase().includes(q)))}});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target?.id==='command-search'){const first=Array.from(document.querySelectorAll('[data-command-page]')).find(b=>!b.classList.contains('hidden'));if(first){e.preventDefault();first.click()}return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(!$('workspace-dialog').open)openSearch()}});
+
+if(typeof window!=='undefined'&&window.location){window.addEventListener('popstate',()=>goto(routeFromHash(window.location.hash),{history:false}));window.addEventListener('hashchange',()=>{const next=routeFromHash(window.location.hash);if(next!==page)goto(next,{history:false})});goto(routeFromHash(window.location.hash),{history:false})}else render();
+</script></body></html>
