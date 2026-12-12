@@ -20,7 +20,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: spideyyy-man/postiz-lite-build
-          ref: 1008951f0c247a06787edfebc883d57f2d7859bf
+          ref: 1417a40950d9a051ff9371ebfdcd4a13ae3c5493
           path: postiz-harness
           sparse-checkout: var/content-os-lite/cloud-headless-check.py
           sparse-checkout-cone-mode: false
