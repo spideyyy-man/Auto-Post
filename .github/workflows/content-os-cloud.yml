@@ -1,0 +1,33 @@
+name: Content OS synthetic acceptance
+on:
+  push:
+    branches: [content-os-cloud-acceptance]
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/content-os-cloud.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check connector and fixture syntax
+        run: |
+          node --check scripts/local-publishers.mjs
+          node --check scripts/test_cloud_connector_http.mjs
+      - name: Synthetic connector and duplicate prevention
+        run: node scripts/test_local_publishers.mjs
+      - name: Loopback HTTP integration
+        run: node scripts/test_cloud_connector_http.mjs
+      - name: Mock scheduling provider
+        run: node scripts/test_publisher.mjs
+      - name: AutoPost persistence and idempotency
+        run: node scripts/test_autopost_core.mjs
