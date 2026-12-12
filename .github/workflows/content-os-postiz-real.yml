@@ -1,0 +1,47 @@
+name: Content OS actual Postiz connector acceptance
+on:
+  push:
+    branches: [content-os-cloud-acceptance]
+    paths:
+      - '.github/workflows/content-os-postiz-real.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+jobs:
+  isolated-connector:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch pinned Postiz acceptance harness
+        uses: actions/checkout@v4
+        with:
+          repository: spideyyy-man/postiz-lite-build
+          ref: 1008951f0c247a06787edfebc883d57f2d7859bf
+          path: postiz-harness
+          sparse-checkout: var/content-os-lite/cloud-headless-check.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Validate harness syntax
+        run: python3 -m py_compile postiz-harness/var/content-os-lite/cloud-headless-check.py
+      - name: Read pinned image from registry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Execute actual connector against isolated optimized Postiz
+        env:
+          LITE_BENCH_PROFILE: node-memory-384-disk-pg
+          LITE_BENCH_CONNECTOR_PATH: ${{ github.workspace }}/scripts/local-publishers.mjs
+        run: python3 postiz-harness/var/content-os-lite/cloud-headless-check.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-postiz-connector-acceptance
+          path: lite-v4-headless-results.json
+          retention-days: 7
+      - name: Clear registry login
+        if: always()
+        run: docker logout ghcr.io
