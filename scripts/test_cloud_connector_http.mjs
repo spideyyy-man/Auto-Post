@@ -38,6 +38,14 @@ try{
   mode='redirect';assert.equal((await client.postizStatus()).state,'unverified');
   assert.equal(requests.some(r=>r.path==='/unexpected'),false);
   mode='not-ready';assert.equal((await client.waStatus()).state,'not-ready');
+  assert.equal(p.deployment,'custom-local');assert.equal(p.endpoint,base+'/api');
+  const forbiddenFetch=async()=>{throw Error('Network must not be called without credentials')};
+  for(const [port,kind] of [[4017,'lite'],[4007,'legacy']]){
+    const result=await localPublishers({env:{POSTIZ_BASE_URL:'http://127.0.0.1:'+port+'/api'},fetcher:forbiddenFetch}).postizStatus();
+    assert.equal(result.deployment,kind);assert.equal(result.configured,false);assert.equal(result.publishing,false);
+  }
+  const invalid=await localPublishers({env:{POSTIZ_BASE_URL:'https://example.invalid/api',POSTIZ_API_KEY:'fixture'},fetcher:forbiddenFetch}).postizStatus();
+  assert.equal(invalid.deployment,null);assert.equal(invalid.endpoint,null);assert.equal(invalid.configured,false);
   const count=requests.length;
   const missing=localPublishers({env:{...env,POSTIZ_API_KEY:'',OPENWA_API_KEY:''}});
   assert.equal((await missing.postizStatus()).configured,false);
