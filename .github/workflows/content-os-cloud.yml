@@ -11,7 +11,7 @@ permissions:
 jobs:
   acceptance:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,3 +31,9 @@ jobs:
         run: node scripts/test_publisher.mjs
       - name: AutoPost persistence and idempotency
         run: node scripts/test_autopost_core.mjs
+      - name: Dashboard offline approval and provider rehearsal
+        timeout-minutes: 5
+        run: node scripts/test_gallery.mjs
+      - name: Scheduler persistence and interrupted dispatch recovery
+        timeout-minutes: 3
+        run: node scripts/test_scheduler.mjs
