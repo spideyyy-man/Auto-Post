@@ -126,7 +126,7 @@ function platformDashboardView(home){
   body.replaceChildren(h('div',{class:'os-grid'},...rows.map(p=>{
    const ratio=p.drafts?Math.round(p.ready*100/p.drafts):0;
    return h('article',{class:'card'},h('div',{class:'os-platform-title'},h('h3',{},p.label),osStatus(p.connection)),
-    h('div',{class:'os-stat-line'},h('div',{},h('strong',{},p.drafts),'Library drafts'),h('div',{},h('strong',{},p.ready),'Ready'),h('div',{},h('strong',{},p.accounts.length),'Channels')),
+    h('div',{class:'os-stat-line'},h('div',{},h('strong',{},p.drafts),p.id==='whatsapp'?'Message drafts':'Library drafts'),h('div',{},h('strong',{},p.ready),'Ready'),h('div',{},h('strong',{},p.accounts.length),'Channels')),
     h('div',{class:'os-progress',role:'progressbar','aria-label':p.label+' draft readiness','aria-valuemin':0,'aria-valuemax':100,'aria-valuenow':ratio},h('span',{style:'width:'+ratio+'%'})),h('p',{class:'why'},ratio+'% ready · '+p.media+' with media · '+p.previews+' local previews'),
     p.editorial===null?h('p',{class:'why'},'Editorial score: not enough content'):h('p',{},'Editorial checklist: '+p.editorial+'/100'),
     p.measurement?.available?h('p',{},'Historical impression estimate: '+p.measurement.estimate.toLocaleString()+' ('+p.measurement.n+' measured posts)'):h('p',{class:'why'},p.measurement?'Historical measurement sample: '+p.measurement.n:'Live performance: not connected'),
@@ -194,6 +194,14 @@ function serviceAdminView(){
  async function refresh(){
   try{
    const s=await api('/api/admin/services'),wa=s.openwa,p=s.postiz;
+   if(s.packaged){
+    const lite=s.postizLite;
+    body.replaceChildren(h('div',{class:'os-grid'},
+     h('div',{class:'card'},h('div',{class:'os-platform-title'},h('h3',{},'Postiz Lite'),osStatus(lite.reachable?'ready':'unverified')),h('p',{},lite.reachable?'The local API is responding.':'The local API is not responding yet.'),h('a',{href:'http://127.0.0.1:4017/',target:'_blank',rel:'noopener noreferrer'},'Open Postiz Lite')),
+     h('div',{class:'card'},h('div',{class:'os-platform-title'},h('h3',{},'OpenWA'),osStatus(wa.readiness)),h('p',{},'WhatsApp session readiness'),h('a',{href:'http://127.0.0.1:8080/dashboard/',target:'_blank',rel:'noopener noreferrer'},'Open WhatsApp dashboard')),
+     h('div',{class:'card'},h('h3',{},'Installation'),h('p',{},'All services are managed by the product launcher. Use Docker Desktop or Docker Compose to restart them without deleting volumes.'),h('button',{onclick:()=>osGo('accounts')},'Manage account connections'))));
+    return;
+   }
    const btn=(service,action,label,disabled=false)=>h('button',{disabled:disabled||!!s.busy||busy,onclick:()=>void act(service,action)},label);
    body.replaceChildren(
     h('div',{class:'card'},h('h3',{},'System resources'),h('p',{},s.memoryMB+' MiB available RAM'),h('p',{class:'why'},'Start guard: OpenWA requires 1,400 MiB free; Postiz requires 4,096 MiB free. Docker installation requires Windows approval. Existing apps will not be stopped automatically.')),
@@ -255,6 +263,9 @@ function postizWorkspaceView(){
    panel.replaceChildren(h('h3',{},'Local review history'),h('p',{class:'why'},'Source changes invalidate a preview. Archive obsolete previews and prepare a new one. Nothing here is queued for publishing.'),...data.previews.map(p=>h('div',{class:'card'},h('div',{class:'row'},h('span',{class:'tag'},platformLabel(p.payload.platform)),h('span',{class:'chip'},p.state==='archived'?'Archived':p.stale?'Stale source':'Offline preview')),h('h3',{},p.payload.title),h('p',{class:'why'},p.slot.slice(0,16).replace('T',' ')+' IST · '+(p.channel?.label||'Local channel')+' · revision '+p.revision),h('p',{class:'gallery-preview'},p.payload.body),...p.payload.assets.map(a=>h('div',{class:'gallery-media-row'},assetPreview(a),h('span',{},a.name))),p.state==='preview'?h('button',{onclick:()=>{if(window.confirm('Archive this local preview?'))void mutate('archive',{id:p.id})}},'Archive preview'):'')),data.previews.length?'':h('p',{class:'why'},'No preview history yet.'));return;
   }
   const lite=svc.postizLite||{},legacy=svc.postiz||{};
+  if(svc.packaged){
+   panel.replaceChildren(h('div',{class:'card'},h('div',{class:'os-platform-title'},h('h3',{},'Postiz Lite'),osStatus(conn.state)),h('p',{},lite.reachable?'Publishing engine is reachable.':'Publishing engine is starting or unavailable.'),h('p',{class:'why'},conn.channels.length+' discovered channels. Local planning is enabled; live Content OS dispatch remains disabled.'),h('div',{class:'row'},h('button',{class:'send',onclick:()=>osGo('accounts')},'Set up account connection'),h('a',{href:'http://127.0.0.1:4017/',target:'_blank',rel:'noopener noreferrer'},'Open Postiz Lite'),h('a',{href:'http://127.0.0.1:4017/api/docs',target:'_blank',rel:'noopener noreferrer'},'API documentation'))));return;
+  }
   const deployment=conn.deployment==='lite'?'Postiz Lite (4017)':conn.deployment==='legacy'?'Legacy Postiz (4007)':conn.deployment==='custom-local'?'Custom loopback endpoint':'Not configured';
   panel.replaceChildren(
    h('div',{class:'card'},h('h3',{},'Configured API connection'),h('p',{},deployment),h('p',{class:'why'},conn.endpoint||'Configure the local API endpoint explicitly.'),...[[conn.configured,'API configuration present'],[conn.state==='connected','Authenticated channel-list request'],[conn.state==='connected'&&conn.channels.some(c=>!c.disabled),'At least one enabled channel discovered'],[false,'Live publishing adapter verified']].map(([ok,label])=>h('p',{class:ok?'why':'muted'},(ok?'Verified: ':'Pending: ')+label)),h('p',{class:'why'},'Authentication success with an empty channel list does not establish publishing readiness. Credentials remain local.')),
