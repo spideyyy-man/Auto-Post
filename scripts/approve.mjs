@@ -283,7 +283,10 @@ async function handle(req, res) {
   const json = (code, data) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
   if (req.headers.host !== `127.0.0.1:${PORT}`) return json(403, { error: 'wrong host' }); // blocks DNS rebinding
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
-  if (CONTAINER_PREVIEW && (url.pathname.startsWith('/oauth/') || url.pathname.startsWith('/api/remote/') || (req.method !== 'GET' && (/^\/api\/(admin\/action|accounts\/|whatsapp\/(prepare|confirm)|batch\/|schedule\/(wake|verify)|jobs\/(write|vision)|source\/inspect|operations\/run|studio\/scan|generate|draft|edit|prepare-send|send)(\/|$)/.test(url.pathname))))) return json(409,{error:'This Docker preview supports local planning only. Live publishing, external AI and host service controls are not enabled.'});
+  if (CONTAINER_PREVIEW) {
+    const offline = /^\/api\/(gallery\/(upload|create|save|meta|remember|variant|export|duplicate|restore|assign)|intelligence\/review|provider-control\/(prepare|confirm|simulate|recover|resolve|revoke|release-plan)|provider-lab\/(campaign|rehearse|inventory)|postiz-workspace\/(channel|preview|archive)|whatsapp\/(create|save)|memory\/(save|remove|search)|operations\/(settings|ack|preference|backup|verify-backup)|schedule\/(settings|cancel)|studio\/backup|source\/upload|upload|quality|new|plan|lock|remove-media|restore-version|save|skip|undo)$/;
+    if (url.pathname.startsWith('/oauth/') || url.pathname.startsWith('/api/remote/') || (req.method !== 'GET' && !offline.test(url.pathname))) return json(409,{error:'This Docker preview supports local planning only. Live publishing, external AI and host service controls are not enabled.'});
+  }
   if (url.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (req.method === 'GET' && url.pathname === '/') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'self'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" });
