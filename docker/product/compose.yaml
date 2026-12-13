@@ -1,0 +1,147 @@
+name: content-os-product
+x-postiz-env: &postiz-env
+  DATABASE_URL: postgresql://lite_app:${POSTIZ_DB_PASSWORD:?required}@postgres:5432/lite_postiz
+  JWT_SECRET: ${POSTIZ_JWT_SECRET:?required}
+  MAIN_URL: http://127.0.0.1:4017
+  FRONTEND_URL: http://127.0.0.1:4017
+  NEXT_PUBLIC_BACKEND_URL: http://127.0.0.1:4017/api
+  BACKEND_INTERNAL_URL: http://localhost:3000
+  REDIS_URL: redis://redis:6379
+  TEMPORAL_ADDRESS: temporal:7233
+  TEMPORAL_NAMESPACE: default
+  IS_GENERAL: "true"
+  DISABLE_REGISTRATION: "false"
+  STORAGE_PROVIDER: local
+  UPLOAD_DIRECTORY: /uploads
+  NEXT_PUBLIC_UPLOAD_DIRECTORY: /uploads
+  CONTENT_OS_LITE: "true"
+  CONTENT_OS_LITE_RUNTIME: "true"
+  CONTENT_OS_LITE_SCHEMA_READY: "true"
+  CONTENT_OS_LITE_MODE: full
+  CONTENT_OS_LITE_QUEUES: all
+  CONTENT_OS_LITE_ACTIVITY_CAP: "4"
+  CONTENT_OS_LITE_MCP: "off"
+  CONTENT_OS_LITE_QUEUE_HEALTH: "true"
+services:
+  workspace:
+    image: ${CONTENT_OS_IMAGE:-ghcr.io/spideyyy-man/content-os-workspace:preview-0.1}
+    init: true
+    restart: unless-stopped
+    ports: ["127.0.0.1:4517:4517"]
+    environment:
+      CONTENT_OS_CONTAINER_PREVIEW: "1"
+      CONTENT_OS_PRODUCT_STACK: "1"
+      POSTIZ_BASE_URL: http://postiz:5000/api
+      POSTIZ_API_KEY: ${POSTIZ_API_KEY:-}
+      OPENWA_BASE_URL: http://openwa:8080
+      OPENWA_VARIANT: easy-api
+      OPENWA_API_KEY: ${WA_API_KEY:?required}
+      CONTENT_OS_WA_SEND: "0"
+    volumes: ["workspace-data:/app/state"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  postgres:
+    image: docker.io/library/postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: lite_admin
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?required}
+      POSTIZ_DB_PASSWORD: ${POSTIZ_DB_PASSWORD:?required}
+      TEMPORAL_DB_PASSWORD: ${TEMPORAL_DB_PASSWORD:?required}
+    command: ["postgres","-c","shared_buffers=32MB"]
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./init-postgres.sh:/docker-entrypoint-initdb.d/10-content-os.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U lite_admin -d postgres && test -f /var/lib/postgresql/data/content-os-initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  redis:
+    image: docker.io/library/redis:7.2@sha256:8ee762cfc4d740ebe5f1371b108487a129cf5fd68b40156d183fc17f0ae512dc
+    restart: unless-stopped
+    command: ["redis-server","--appendonly","yes","--maxmemory-policy","noeviction"]
+    volumes: ["redis-data:/data"]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  temporal:
+    image: docker.io/temporalio/auto-setup:1.28.1@sha256:607d68caa111338d754771efb876c92dfcdae06d056e4530bb31cd0f37406e6a
+    restart: unless-stopped
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_SEEDS: postgres
+      POSTGRES_USER: lite_temporal
+      POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:?required}
+      DBNAME: lite_temporal
+      VISIBILITY_DBNAME: lite_visibility
+      SKIP_DB_CREATE: "true"
+      ENABLE_ES: "false"
+      DEFAULT_NAMESPACE: default
+      SKIP_ADD_CUSTOM_SEARCH_ATTRIBUTES: "true"
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CLI_ADDRESS: temporal:7233
+    healthcheck:
+      test: ["CMD-SHELL","temporal operator namespace describe --namespace default --address temporal:7233 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 40
+  temporal-init:
+    image: docker.io/temporalio/auto-setup:1.28.1@sha256:607d68caa111338d754771efb876c92dfcdae06d056e4530bb31cd0f37406e6a
+    depends_on:
+      temporal: {condition: service_healthy}
+    entrypoint: ["/bin/sh","/bootstrap/init-temporal.sh"]
+    volumes: ["./init-temporal.sh:/bootstrap/init-temporal.sh:ro"]
+    restart: "no"
+  postiz-schema:
+    image: ghcr.io/spideyyy-man/postiz-lite-build@sha256:6284d27788b500b11fd406ee70a14dff2b1cf4828487c54f6313542c9402b396
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment: *postiz-env
+    entrypoint: ["node","/bootstrap/init-schema.cjs"]
+    volumes: ["./init-schema.cjs:/bootstrap/init-schema.cjs:ro","schema-state:/schema-state"]
+    restart: "no"
+  postiz:
+    image: ghcr.io/spideyyy-man/postiz-lite-build@sha256:6284d27788b500b11fd406ee70a14dff2b1cf4828487c54f6313542c9402b396
+    init: true
+    restart: unless-stopped
+    depends_on:
+      redis: {condition: service_healthy}
+      temporal-init: {condition: service_completed_successfully}
+      postiz-schema: {condition: service_completed_successfully}
+    environment: *postiz-env
+    ports: ["127.0.0.1:4017:5000"]
+    volumes: ["postiz-uploads:/uploads"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:5000/api/docs-json').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+  openwa:
+    image: ${OPENWA_IMAGE:-openwa/wa-automate:latest@sha256:d31f5a8f59c4890a302294e9834a25f217a973d80339896ef74cf3d35d903cb3}
+    init: true
+    restart: unless-stopped
+    shm_size: 1gb
+    environment:
+      W_A_V: "5.13.0"
+      WA_SESSION_ID: content-os
+      WA_HOST: 0.0.0.0
+      WA_PORT: "8080"
+      WA_API_KEY: ${WA_API_KEY:?required}
+      WA_SESSION_DATA_PATH: /sessions
+      WA_USER_DATA_DIR: /sessions/content-os
+      WA_DISABLE_SPINS: "true"
+    volumes: ["wa-sessions:/sessions"]
+    ports: ["127.0.0.1:8080:8080"]
+volumes:
+  workspace-data:
+  pg-data:
+  redis-data:
+  schema-state:
+  postiz-uploads:
+  wa-sessions:
