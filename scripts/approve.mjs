@@ -20,6 +20,7 @@ import {localPublishers,openMessageBank} from './local-publishers.mjs';
 import {productConnections} from './product-connections.mjs';
 import {platformOverview} from './platform-overview.mjs';
 import {openWaRules} from './wa-rules.mjs';
+import {waAccounts} from './wa-accounts.mjs';
 import {existingOpenWAEnv,serviceAdmin} from './service-admin.mjs';
 import {exportGallery} from './offline-export.mjs';
 import {openPostizWorkspace} from './postiz-workspace.mjs';
@@ -326,7 +327,7 @@ async function handle(req, res) {
   if(req.method==='GET'&&url.pathname==='/api/postiz-workspace')return json(200,{...postizWorkspace().overview(),connection:await connections.client().postizStatus(),service:await services.status()});
   if(req.method==='GET'&&url.pathname==='/api/local-publishers')return json(200,{postiz:await connections.client().postizStatus(),whatsapp:await local.waStatus(),product:connections.enabled});
   if(req.method==='GET'&&url.pathname==='/api/platform-overview'){const client=connections.client();const [p,w]=await Promise.all([client.postizStatus(),client.waStatus()]);return json(200,{platforms:platformOverview({drafts:gallery().list(),history:brain().history,channels:p.channels,whatsapp:w,messages:messageBank().list(),previews:postizWorkspace().overview().previews}),source:'Latest 200 local gallery drafts; provider channels when authorized. Live performance is not imported.'});}
-  if(req.method==='GET'&&url.pathname==='/api/whatsapp/rules')return json(200,{rules:waRules().list(),mode:'simulation',sending:false});
+  if(req.method==='GET'&&url.pathname==='/api/whatsapp/rules')return json(200,{rules:waRules().list(),accounts:await waAccounts(),mode:'simulation',sending:false});
   if(req.method==='GET'&&url.pathname==='/api/whatsapp/drafts')return json(200,{drafts:messageBank().list()});
   if(req.method==='GET'&&url.pathname==='/api/accounts')return json(200,{youtube:youtube.status(),linkedin:{platform:'linkedin',configured:publisherConfigured(),mode:publisherMode(),remote:remoteEnabled()}});
   if(req.method==='POST'&&url.pathname==='/api/gallery/upload'){
