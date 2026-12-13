@@ -41,7 +41,7 @@ const OUTBOX = path.join(LI, 'data', 'outbox');
 const PORT = 4517;
 const CONTAINER_PREVIEW = process.env.CONTENT_OS_CONTAINER_PREVIEW === '1';
 let _gallery;const gallery=()=>_gallery??=openGallery(LI);
-const youtube=youtubeAccounts(PORT),connections=productConnections(LI,{env:existingOpenWAEnv()}),local=connections.client(),services=serviceAdmin();
+const youtube=youtubeAccounts(PORT),connections=productConnections(LI,{env:existingOpenWAEnv()}),local=localPublishers({env:existingOpenWAEnv()}),services=serviceAdmin();
 let _messageBank;const messageBank=()=>_messageBank??=openMessageBank(LI);
 let _core;
 const core=()=>_core??=openCore(LI);
@@ -323,7 +323,7 @@ async function handle(req, res) {
   if(req.method==='GET'&&url.pathname==='/api/provider-lab')return json(200,providerLab().overview());
   if(req.method==='GET'&&url.pathname==='/api/postiz-workspace')return json(200,{...postizWorkspace().overview(),connection:await connections.client().postizStatus(),service:await services.status()});
   if(req.method==='GET'&&url.pathname==='/api/local-publishers')return json(200,{postiz:await connections.client().postizStatus(),whatsapp:await local.waStatus(),product:connections.enabled});
-  if(req.method==='GET'&&url.pathname==='/api/platform-overview'){const client=connections.client();const [p,w]=await Promise.all([client.postizStatus(),client.waStatus()]);return json(200,{platforms:platformOverview({drafts:gallery().list(),history:brain().history,channels:p.channels,whatsapp:w,previews:postizWorkspace().overview().previews}),source:'Latest 200 local gallery drafts; provider channels when authorized. Live performance is not imported.'});}
+  if(req.method==='GET'&&url.pathname==='/api/platform-overview'){const client=connections.client();const [p,w]=await Promise.all([client.postizStatus(),client.waStatus()]);return json(200,{platforms:platformOverview({drafts:gallery().list(),history:brain().history,channels:p.channels,whatsapp:w,messages:messageBank().list(),previews:postizWorkspace().overview().previews}),source:'Latest 200 local gallery drafts; provider channels when authorized. Live performance is not imported.'});}
   if(req.method==='GET'&&url.pathname==='/api/whatsapp/drafts')return json(200,{drafts:messageBank().list()});
   if(req.method==='GET'&&url.pathname==='/api/accounts')return json(200,{youtube:youtube.status(),linkedin:{platform:'linkedin',configured:publisherConfigured(),mode:publisherMode(),remote:remoteEnabled()}});
   if(req.method==='POST'&&url.pathname==='/api/gallery/upload'){
@@ -1042,7 +1042,7 @@ function card(p,busy){
 function jump(key){
   const waiting=allSlots().filter(s=>!s.open&&group(s)==='waiting').sort((x,y)=>x.at-y.at),i=waiting.findIndex(s=>s.n===parseInt(key,10)),next=key==='new'?waiting[0]:waiting[i+1];
   const el=next&&document.getElementById('slot-'+next.n);
-  if(!el){app.querySelector('.top').after(h('p',{class:'banner',role:'status'},key==='new'?'Saved. Nothing is waiting for a decision.':'Post '+key+' is saved. That was the last post waiting for a decision.'));window.scrollTo(0,0);return}
+  if(!el){app.querySelector('.os-page-head').after(h('p',{class:'banner',role:'status'},key==='new'?'Saved. Nothing is waiting for a decision.':'Post '+key+' is saved. That was the last post waiting for a decision.'));window.scrollTo(0,0);return}
   el.hidden=false;el.scrollIntoView({block:'start'});el.querySelector('h2').focus();el.classList.add('flash')}
 function providerSelect(){return h('select',{'aria-label':'Writing provider'},...['auto','agy','ollama','claude'].map((v,i)=>h('option',{value:v},['Auto: AGY → Ollama','AGY','Local Ollama','Claude'][i])))}
 async function waitJob(job,err){
@@ -1117,7 +1117,7 @@ function composeView(){
       let failed='';
       for(const f of selected){try{const r=await fetch('/api/upload?k='+encodeURIComponent(key),{method:'POST',headers:{'x-token':T,'x-filename':encodeURIComponent(f.name),'content-type':'application/octet-stream'},body:f});if(!r.ok)throw Error((await r.json()).error);}catch(e){failed=e.message;break;}}
       ui.tab='next';ui.status='waiting';ui.q='';await load();
-      if(failed)app.querySelector('.top').after(h('p',{class:'err'},'Draft saved; some attachments were not uploaded: '+failed+'. Attach the remaining files from the draft.'));
+      if(failed)app.querySelector('.os-page-head').after(h('p',{class:'err'},'Draft saved; some attachments were not uploaded: '+failed+'. Attach the remaining files from the draft.'));
     }catch(e){err.textContent=e.message;}finally{save.disabled=false;}
   }},'Save draft - attach media on Next posts');
   return h('div',{class:'card'},h('h2',{},'Create a post'),h('div',{class:'row'},project,kind,date,time),context,h('div',{class:'row'},h('label',{},'Attach media now (optional)'),media),h('p',{class:'why'},'Describe the uploaded media in the context box. The writing models use your text, not visual recognition.'),generator(ta,()=>project.value+'\\n'+context.value,err),ta,save,err);
@@ -1183,7 +1183,7 @@ function postedTab(){
       h('div',{class:'pwhen'},h('b',{},isNaN(r.at)?'?':fmt(r.at)),isNaN(r.at)?'':h('div',{},when(r.at))),
       h('div',{class:'pwhat'},h('div',{class:'title'},r.project),h('div',{class:'why',style:'margin:4px 0 0'},h('span',{class:'tag'},r.kind||'post'),' ',r.hook||'')),
       h('div',{class:'pimpr'},r.impr==null?chip('scheduled'):h('div',{},h('b',{},r.impr),' impressions',h('div',{class:'bar'},h('span',{style:'width:'+Math.round(100*r.impr/max)+'%'})))))))}
-async function act(path,body,err){try{const d=await api(path,body);if(d.posts)load(d);return true}catch(e){if(err)err.textContent=e.message;else app.querySelector('.top').after(h('p',{class:'err',role:'alert'},e.message));return false}}
+async function act(path,body,err){try{const d=await api(path,body);if(d.posts)load(d);return true}catch(e){if(err)err.textContent=e.message;else app.querySelector('.os-page-head').after(h('p',{class:'err',role:'alert'},e.message));return false}}
 async function claude(key,body,err){jumpAfter=key;if(!await act('/api/claude',body,err))jumpAfter=null}
 __GALLERY_UI__
 load();
