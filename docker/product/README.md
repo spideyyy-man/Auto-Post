@@ -19,3 +19,33 @@ the product unless you intend to erase its data.
 This is an integration candidate. The workspace does not yet dispatch
 live posts or WhatsApp messages. Cloud run 49093558523 verified the full Postiz UI, real synthetic channel discovery, OpenWA unlinked startup and workspace health. Account onboarding, archive installation and linked-session recovery still require validation. Linking accounts and live publishing are not covered by
 automated cloud smoke tests. OpenWA 5.13.0 and Chromium are installed in the image at build time. Registry access is required to produce the bundle, not to import it. Account pairing may require internet access.
+
+## Connecting accounts
+
+1. Open Content OS > Connections, then Open Postiz Lite.
+2. Create or sign in to the local Postiz account. Add each supported social
+   account inside Postiz using its official provider authorization.
+3. Copy the Postiz workspace API key into Content OS's password-style field
+   and select Verify & connect. An invalid replacement does not overwrite
+   a valid connection. The key is stored locally (private file permissions)
+   and not returned to the UI or included in normal workspace backups.
+4. For WhatsApp, open the local OpenWA dashboard and use the linked-device
+   QR flow. Do not share session data or QR images.
+
+Multiple channels inside one Postiz organization are supported. Separate
+organizations, multiple OpenWA sessions and hosted multi-user login are
+not implemented. Direct desktop YouTube OAuth remains read-only and is
+not available inside the Docker preview.
+
+Some providers require your own developer app and approved redirect URI.
+The packaged Compose file supports optional per-provider settings in the
+locally generated .env: LINKEDIN_CLIENT_ID/SECRET, X_API_KEY/SECRET,
+FACEBOOK_APP_ID/SECRET, INSTAGRAM_APP_ID/SECRET, THREADS_APP_ID/SECRET,
+YOUTUBE_CLIENT_ID/SECRET, TIKTOK_CLIENT_ID/SECRET, PINTEREST_CLIENT_ID/SECRET,
+REDDIT_CLIENT_ID/SECRET, and supported Discord, Slack, Mastodon and TikTok
+Business settings. Use the full variable names listed in compose.yaml and
+the provider's own official app configuration instructions; some providers
+require review or a public HTTPS callback. Do not enter developer credentials
+into chat or commit .env. Recreate the Postiz service after changing its
+environment, without deleting volumes. Actual provider authorization is
+not yet validated.
