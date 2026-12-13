@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {waAccounts} from './wa-accounts.mjs';
+const env={CONTENT_OS_PRODUCT_STACK:'1',CONTENT_OS_CONTAINER_PREVIEW:'1',OPENWA_API_KEY:'primary-private',OPENWA_SECOND_API_KEY:'secondary-private'};
+const seen=[];
+const rows=await waAccounts({env,fetcher:async(url,options)=>{seen.push([url,options.headers['x-api-key']]);assert.equal(options.redirect,'error');return Response.json({connected:url.includes('openwa-second'),qr:'never-return-this'});}});
+assert.equal(rows[0].state,'not-ready');assert.equal(rows[1].state,'ready');
+assert.equal(rows[0].sending,false);assert.equal(rows[1].sending,false);
+assert.deepEqual(seen,[['http://openwa:8080/health','primary-private'],['http://openwa-second:8080/health','secondary-private']]);
+assert.ok(!JSON.stringify(rows).includes('private'));assert.ok(!JSON.stringify(rows).includes('never-return-this'));
+assert.ok((await waAccounts({env:{},fetcher:()=>{throw Error('unexpected network')}})).every(r=>!r.configured));
+console.log('PASS: isolated account probes, private credentials and QR omission, safe unconfigured state');
