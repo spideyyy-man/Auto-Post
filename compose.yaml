@@ -1,0 +1,18 @@
+name: content-os
+services:
+  workspace:
+    image: ${CONTENT_OS_IMAGE:-ghcr.io/spideyyy-man/auto-post:preview}
+    ports:
+      - "127.0.0.1:4517:4517"
+    environment:
+      CONTENT_OS_CONTAINER_PREVIEW: "1"
+    volumes:
+      - workspace-data:/app/state
+    init: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  workspace-data:
