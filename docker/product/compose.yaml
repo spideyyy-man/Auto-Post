@@ -66,6 +66,7 @@ services:
       OPENWA_BASE_URL: http://openwa:8080
       OPENWA_VARIANT: easy-api
       OPENWA_API_KEY: ${WA_API_KEY:?required}
+      OPENWA_SECOND_API_KEY: ${WA_SECOND_API_KEY:-}
       CONTENT_OS_WA_SEND: "0"
     volumes: ["workspace-data:/app/state"]
     cap_drop: [ALL]
@@ -173,6 +174,24 @@ services:
       WA_DISABLE_SPINS: "true"
     volumes: ["wa-sessions:/sessions"]
     ports: ["127.0.0.1:8080:8080"]
+  openwa-second:
+    profiles: ["second-account"]
+    image: ${OPENWA_IMAGE:-content-os/openwa:5.13.0}
+    init: true
+    restart: unless-stopped
+    shm_size: 1gb
+    environment:
+      WA_SESSION_ID: content-os-2
+      WA_HOST: 0.0.0.0
+      WA_PORT: "8080"
+      WA_API_KEY: ${WA_SECOND_API_KEY:-}
+      WA_SESSION_DATA_PATH: /sessions
+      WA_USER_DATA_DIR: /sessions/content-os-2
+      WA_DISABLE_SPINS: "true"
+    # Refuse startup without a separate key; never open an unprotected API.
+    command: ["sh","-ec","test -n \"$WA_API_KEY\" || { echo 'Second account key missing'; exit 1; }; exec node /opt/openwa/node_modules/@open-wa/wa-automate/dist/cli.cjs --headless --no-ezqr"]
+    volumes: ["wa-sessions-second:/sessions"]
+    ports: ["127.0.0.1:8081:8080"]
 volumes:
   workspace-data:
   pg-data:
@@ -180,3 +199,4 @@ volumes:
   schema-state:
   postiz-uploads:
   wa-sessions:
+  wa-sessions-second:
