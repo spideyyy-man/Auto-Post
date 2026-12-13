@@ -7,7 +7,7 @@ import {openCore} from './upgrade-core.mjs';
 import {youtubeAccounts} from './platform-accounts.mjs';
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'content-gallery-')),scripts=path.join(root,'scripts');
 for(const d of ['scripts','brain','data'])fs.mkdirSync(path.join(root,d),{recursive:true});
-for(const f of ['approve.mjs','upgrade-core.mjs','routine.mjs','studio-core.mjs','publisher.mjs','scheduler-core.mjs','schedule-worker.mjs','operations.mjs','media-intelligence.mjs','learning-core.mjs','extract-document.py','remote-controls.mjs','gallery-core.mjs','platform-accounts.mjs','gallery-ui.js','local-publishers.mjs','service-admin.mjs','offline-export.mjs','content-intelligence.mjs','postiz-workspace.mjs','provider-lab.mjs','provider-control.mjs'])fs.copyFileSync(new URL('./'+f,import.meta.url),path.join(scripts,f));
+for(const f of ['approve.mjs','upgrade-core.mjs','routine.mjs','studio-core.mjs','publisher.mjs','scheduler-core.mjs','schedule-worker.mjs','operations.mjs','media-intelligence.mjs','learning-core.mjs','extract-document.py','remote-controls.mjs','gallery-core.mjs','platform-accounts.mjs','gallery-ui.js','product-style.css','platform-overview.mjs','product-connections.mjs','local-publishers.mjs','service-admin.mjs','offline-export.mjs','content-intelligence.mjs','postiz-workspace.mjs','provider-lab.mjs','provider-control.mjs'])fs.copyFileSync(new URL('./'+f,import.meta.url),path.join(scripts,f));
 const port=14531,base='http://127.0.0.1:'+port;
 fs.writeFileSync(path.join(scripts,'approve.mjs'),fs.readFileSync(path.join(scripts,'approve.mjs'),'utf8').replace('const PORT = 4517;','const PORT = '+port+';'));
 fs.writeFileSync(path.join(root,'brain','week.md'),'# Test week\n');openCore(root).enableSQLite();
@@ -52,6 +52,7 @@ try{
  await call('/api/gallery/remember',{id:variant.id,revision:variant.revision});
  const quality=await call('/api/intelligence/review',{id:variant.id,text:variant.body,platform:'instagram'});
  assert.ok(quality.score>=0&&quality.score<=100);assert.ok(quality.checks.some(x=>x.label==='Required media'&&x.pass));
+ const overview=await call('/api/platform-overview');assert.equal(overview.platforms.find(p=>p.id==='instagram').drafts,1);assert.equal(overview.platforms.find(p=>p.id==='instagram').measurement,null);
  const intel=await call('/api/intelligence');assert.equal(intel.style.count,1);assert.equal(intel.style.style,'');assert.equal(intel.schedule.future,1);assert.equal(intel.performance.available,false);
  const exportResult=await call('/api/gallery/export',{id:variant.id,revision:variant.revision});assert.equal(exportResult.files,5);
  assert.equal(JSON.parse(fs.readFileSync(path.join(exportResult.folder,'manifest.json'),'utf8')).platform,'instagram');
