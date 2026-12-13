@@ -57,11 +57,17 @@ export function serviceAdmin(){
  const freeMB=()=>Math.floor(os.freemem()/1048576);
  async function probe(port){return new Promise(resolve=>{const s=net.createConnection({host:'127.0.0.1',port});let settled=false;const finish=v=>{if(settled)return;settled=true;s.destroy();resolve(v);};s.setTimeout(1500);s.once('connect',()=>finish(true));s.once('error',()=>finish(false));s.once('timeout',()=>finish(false));});}
  async function status(){
+  if(process.env.CONTENT_OS_PRODUCT_STACK==='1'&&process.env.CONTENT_OS_CONTAINER_PREVIEW==='1'){
+   const client=localPublishers();
+   const [connection,wa,postiz]=await Promise.all([client.postizStatus(),client.waStatus(),fetch('http://postiz:5000/api/docs-json',{redirect:'error',signal:AbortSignal.timeout(5000)}).then(r=>r.ok).catch(()=>false)]);
+   return {packaged:true,memoryMB:freeMB(),postizLite:{sourcePresent:true,supportingImagesPinned:true,composeValidated:true,appReferenceConfigured:true,reachable:postiz,schemaVerified:postiz,activationReady:false,endpoint:'http://127.0.0.1:4017',state:postiz?'endpoint-reachable':'starting-or-offline'},openwa:{installed:true,reachable:['ready','not-ready'].includes(wa.state),readiness:wa.state,managed:false,configured:wa.configured},postiz:{staged:false,prepared:false,docker:false,reachable:false},connection};
+  }
   const [wa,postiz,lite]=await Promise.all([probe(8080),probe(4007),probe(4017)]);const readiness=wa?(await localPublishers({env:existingOpenWAEnv()}).waStatus()).state:'offline';
   const available=freeMB();return {memoryMB:available,postizLite:liteReadiness(lite,available),busy:active,last,openwa:{installed:waInstalled(),reachable:wa,readiness,managed:!!managedWA&&!managedWA.killed&&managedWA.exitCode===null,configured:!!existingOpenWAEnv().OPENWA_API_KEY},postiz:{staged:fs.existsSync(source),prepared:fs.existsSync(compose)&&fs.existsSync(envFile),docker:fs.existsSync(dockerPath),reachable:postiz}};
  }
  function memory(min){if(freeMB()<min)throw fail('Insufficient free RAM for this service. Close unused applications and retry.');}
  async function action(service,action){
+  if(process.env.CONTENT_OS_PRODUCT_STACK==='1'&&process.env.CONTENT_OS_CONTAINER_PREVIEW==='1')throw fail('Use the packaged launcher or Docker Compose to manage services.');
   if(active)throw fail('Another service operation is active.');
   active=service+':'+action;
   try{
