@@ -163,6 +163,16 @@ function accountsView(){
  void refresh();return h('div',{},h('p',{class:'why'},'Manage social OAuth through Postiz, QR pairing through OpenWA, or supported direct API authorization. This is a local single-user workspace.'),h('button',{onclick:refresh},'Refresh connections'),status,content);
 }
 
+function whatsappRulesView(){
+ const list=h('div'),status=h('p',{class:'why',role:'status'}),contact=h('input',{type:'tel',placeholder:'International number, digits only','aria-label':'Rule contact'}),keyword=h('input',{placeholder:'e.g. hello','aria-label':'Exact incoming message',maxlength:120}),reply=h('textarea',{'aria-label':'Reply text',placeholder:'Thanks for your message!',maxlength:1000,style:'min-height:90px'}),enabled=h('input',{type:'checkbox',checked:true}),test=h('input',{'aria-label':'Sample incoming text',placeholder:'Try a sample message'});let editing=null;
+ function payload(){return {id:editing,account:'content-os',contact:contact.value.trim()+'@c.us',keyword:keyword.value,reply:reply.value,enabled:enabled.checked}}
+ async function refresh(){
+  try{const r=await api('/api/whatsapp/rules');list.replaceChildren(...r.rules.map(rule=>h('div',{class:'card'},h('div',{class:'os-platform-title'},h('b',{},rule.contact.replace('@c.us','')),osStatus(rule.enabled?'ready':'disabled')),h('p',{},'IF message equals: '+rule.keyword),h('p',{class:'gallery-preview'},'THEN reply: '+rule.reply),h('div',{class:'row'},h('button',{onclick:()=>{editing=rule.id;contact.value=rule.contact.replace('@c.us','');keyword.value=rule.keyword;reply.value=rule.reply;enabled.checked=rule.enabled;status.textContent='Editing saved rule.'}},'Edit'),h('button',{onclick:async()=>{try{await api('/api/whatsapp/rules/save',{...rule,enabled:!rule.enabled});await refresh()}catch(e){status.textContent=e.message}}},rule.enabled?'Disable':'Enable'),h('button',{onclick:async()=>{if(!window.confirm('Delete this reply rule?'))return;try{await api('/api/whatsapp/rules/remove',{id:rule.id});if(editing===rule.id)editing=null;await refresh()}catch(e){status.textContent=e.message}}},'Delete')))));if(!r.rules.length)list.append(h('div',{class:'os-empty'},'No reply rules yet. Create a rule for one contact.'))}catch(e){status.textContent=e.message}
+ }
+ void refresh();
+ return h('details',{class:'card'},h('summary',{},'Reply workflows · IF → THEN'),h('p',{class:'why'},'Choose one incoming contact and exact text. Enabled rules match in the local simulator only; no automatic messages are sent. The inbound OpenWA event adapter is not active yet.'),h('div',{class:'os-connection-form'},h('label',{},'Receiving account: Content OS WhatsApp session'),h('label',{},'IF sender is',contact),h('label',{},'AND incoming text equals',keyword),h('label',{},'THEN reply',reply),h('label',{class:'row'},enabled,'Enable rule for preview'),h('button',{class:'send',onclick:async()=>{try{await api('/api/whatsapp/rules/save',payload());editing=null;status.textContent='Rule saved locally.';await refresh()}catch(e){status.textContent=e.message}}},'Save reply rule'),h('button',{onclick:()=>{editing=null;contact.value='';keyword.value='';reply.value='';enabled.checked=true;status.textContent='New rule';}},'New rule')),h('div',{class:'row'},test,h('button',{onclick:async()=>{try{const r=await api('/api/whatsapp/rules/preview',{account:'content-os',contact:contact.value.trim()+'@c.us',text:test.value});status.textContent=r.matched?'Would reply: '+r.reply:r.reason}catch(e){status.textContent=e.message}}},'Test match')),status,list);
+}
+
 function whatsappView(){
  const container=h('div'),status=h('p',{class:'why',role:'status'});
  async function refresh(){
@@ -178,7 +188,7 @@ function whatsappView(){
   }catch(e){status.textContent=e.message}
  }
  void refresh();
- return h('div',{},h('h2',{},'WhatsApp workspace'),h('p',{class:'why'},'Prepare individual messages for people who expect them. No group blasts, scraped contacts or background sending. Keep personal details in this local workspace.'),h('button',{class:'send',onclick:async()=>{try{await api('/api/whatsapp/create',{});await refresh()}catch(e){status.textContent=e.message}}},'New WhatsApp draft'),status,container);
+ return h('div',{},h('h2',{},'WhatsApp workspace'),h('p',{class:'why'},'Prepare individual messages for people who expect them. No group blasts, scraped contacts or background sending. Keep personal details in this local workspace.'),h('button',{class:'send',onclick:async()=>{try{await api('/api/whatsapp/create',{});await refresh()}catch(e){status.textContent=e.message}}},'New WhatsApp draft'),status,whatsappRulesView(),container);
 }
 
 function serviceAdminView(){
