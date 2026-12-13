@@ -37,6 +37,7 @@ const LI = fileURLToPath(new URL('..', import.meta.url));
 const WEEK = path.join(LI, 'brain', 'week.md');
 const OUTBOX = path.join(LI, 'data', 'outbox');
 const PORT = 4517;
+const CONTAINER_PREVIEW = process.env.CONTENT_OS_CONTAINER_PREVIEW === '1';
 let _gallery;const gallery=()=>_gallery??=openGallery(LI);
 const youtube=youtubeAccounts(PORT),local=localPublishers({env:existingOpenWAEnv()}),services=serviceAdmin();
 let _messageBank;const messageBank=()=>_messageBank??=openMessageBank(LI);
@@ -282,10 +283,12 @@ async function handle(req, res) {
   const json = (code, data) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
   if (req.headers.host !== `127.0.0.1:${PORT}`) return json(403, { error: 'wrong host' }); // blocks DNS rebinding
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
+  if (CONTAINER_PREVIEW && (url.pathname.startsWith('/oauth/') || url.pathname.startsWith('/api/remote/') || (req.method !== 'GET' && (/^\/api\/(admin\/action|accounts\/|whatsapp\/(prepare|confirm)|batch\/|schedule\/(wake|verify)|jobs\/(write|vision)|source\/inspect|operations\/run|studio\/scan|generate|draft|edit|prepare-send|send)(\/|$)/.test(url.pathname))))) return json(409,{error:'This Docker preview supports local planning only. Live publishing, external AI and host service controls are not enabled.'});
   if (url.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (req.method === 'GET' && url.pathname === '/') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'self'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" });
-    return res.end(PAGE.replace('__TOKEN__', TOKEN).replace('__GALLERY_UI__',()=>fs.readFileSync(path.join(LI,'scripts','gallery-ui.js'),'utf8')));
+    const page=PAGE.replace('__TOKEN__', TOKEN).replace('__GALLERY_UI__',()=>fs.readFileSync(path.join(LI,'scripts','gallery-ui.js'),'utf8'));
+    return res.end(CONTAINER_PREVIEW?page.replace(/<body([^>]*)>/i,'<body$1><div role="status" style="padding:10px 16px;background:#263d55;color:#fff;font:14px system-ui">Content OS Docker preview · Local planning and review · Live publishing disabled</div>'):page);
   }
   if(req.method==='GET'&&url.pathname==='/oauth/youtube/callback'){
     let ok=false;try{await youtube.callback(url.searchParams);ok=true;}catch(e){core().event('youtube-oauth','Authorization not completed');}
@@ -1178,7 +1181,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }));
   const open = () => spawn('cmd.exe', ['/c', 'start', '', `http://127.0.0.1:${PORT}/`], { stdio: 'ignore', detached: true }).unref();
   server.on('error', e => { if (e.code === 'EADDRINUSE') { open(); process.exit(0); } throw e; }); // already running: just show it
-  server.listen(PORT, '127.0.0.1', () => { void studio().pump().catch(e=>console.error('Studio worker:',e.message)); if(scheduler().overview().jobs.some(j=>j.state==='queued'||j.state==='running'))startScheduleWorker(); console.log(`Approval page: http://127.0.0.1:${PORT}/`); if (!process.argv.includes('--no-open')) open(); });
-  setInterval(()=>{void studio().pump().catch(e=>console.error('Studio worker:',e.message));},5000).unref();
-  setInterval(() => { if (sending == null && !editing && !planning && !studio().busy() && !sourceBusy && Date.now() - lastHit > 45 * 60e3) process.exit(0); }, 60e3); // close after 45 idle minutes
+  server.listen(PORT, CONTAINER_PREVIEW?'0.0.0.0':'127.0.0.1', () => { if(!CONTAINER_PREVIEW){void studio().pump().catch(e=>console.error('Studio worker:',e.message)); if(scheduler().overview().jobs.some(j=>j.state==='queued'||j.state==='running'))startScheduleWorker();} console.log(`Approval page: http://127.0.0.1:${PORT}/`); if (!CONTAINER_PREVIEW&&!process.argv.includes('--no-open')) open(); });
+  if(!CONTAINER_PREVIEW)setInterval(()=>{void studio().pump().catch(e=>console.error('Studio worker:',e.message));},5000).unref();
+  if(!CONTAINER_PREVIEW)setInterval(() => { if (sending == null && !editing && !planning && !studio().busy() && !sourceBusy && Date.now() - lastHit > 45 * 60e3) process.exit(0); }, 60e3); // close after 45 idle minutes
 }
