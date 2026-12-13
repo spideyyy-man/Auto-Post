@@ -116,7 +116,8 @@ jobs:
             echo 'Unexpected pre-existing image'; exit 1
           fi
           sh start-content-os.sh
-          curl --fail --silent http://127.0.0.1:4517/ | grep -q 'Content OS Docker preview'
+          curl --fail --silent http://127.0.0.1:4517/ -o preview.html
+          grep -q 'Content OS Docker preview' preview.html
           docker compose ps
           echo 'PASS: downloaded release installs on a fresh runner without registry login or pull'
       - name: Clean up isolated installation
