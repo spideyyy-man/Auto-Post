@@ -1,0 +1,99 @@
+name: Build and validate Content OS Docker preview
+on:
+  push:
+    branches: [content-os-cloud-acceptance]
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'docker/**'
+      - 'compose.yaml'
+      - 'scripts/**'
+      - '.github/workflows/content-os-docker.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  docker-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CONTENT_OS_IMAGE: ghcr.io/spideyyy-man/content-os-workspace:preview-0.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build container and validate Compose
+        run: |
+          docker build -t "$CONTENT_OS_IMAGE" .
+          docker compose config --quiet
+          docker compose up -d --pull never
+      - name: Verify clean install, local planning, blocked sends and persistence
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, re, subprocess, time, urllib.request, urllib.error
+          base='http://127.0.0.1:4517'
+          def ready():
+              for _ in range(60):
+                  try:
+                      page=urllib.request.urlopen(base,timeout=2).read().decode()
+                      assert 'Content OS Docker preview' in page
+                      return re.search(r"const T='([a-f0-9]+)'",page).group(1)
+                  except (OSError,urllib.error.URLError):
+                      time.sleep(1)
+              raise RuntimeError('Workspace failed to start')
+          token=ready()
+          def call(route,body=None,expected=200):
+              data=None if body is None else json.dumps(body).encode()
+              req=urllib.request.Request(base+route,data=data,headers={'x-token':token,'content-type':'application/json'})
+              try:
+                  with urllib.request.urlopen(req,timeout=10) as r:
+                      status=r.status
+                      payload=json.load(r)
+              except urllib.error.HTTPError as e:
+                  status=e.code
+                  payload=json.load(e)
+              assert status==expected,(route,status,payload)
+              return payload
+          assert call('/api/gallery')['posts']==[]
+          assert call('/api/postiz-workspace')['publishing'] is False
+          post=call('/api/gallery/create',{'platform':'linkedin'})['post']
+          assert post['id']
+          for route in ['/api/send','/api/whatsapp/confirm','/api/admin/action','/api/accounts/youtube/connect','/api/jobs/write']:
+              call(route,{},409)
+          assert call('/api/posts')['schedule']['jobs']==[]
+          subprocess.run(['docker','compose','up','-d','--pull','never','--force-recreate'],check=True)
+          token=ready()
+          assert any(p['id']==post['id'] for p in call('/api/gallery')['posts'])
+          assert call('/api/posts')['schedule']['jobs']==[]
+          print('PASS: fresh install, local planning, blocked external actions and named-volume persistence')
+          PY
+      - name: Record image and runtime footprint
+        run: |
+          docker image inspect "$CONTENT_OS_IMAGE" --format 'Image bytes={{.Size}} user={{.Config.User}}'
+          docker stats --no-stream
+      - name: Package portable Docker release
+        run: |
+          mkdir -p release
+          docker image save "$CONTENT_OS_IMAGE" | gzip > release/content-os-workspace-preview.tar.gz
+          cp compose.yaml release/
+          cp docs/DOCKER-QUICKSTART.md release/README.md
+          (cd release && sha256sum content-os-workspace-preview.tar.gz > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: content-os-docker-preview
+          path: release/
+          retention-days: 14
+      - name: Publish validated preview image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$CONTENT_OS_IMAGE"
+          docker logout ghcr.io
+      - name: Diagnostics and isolated cleanup
+        if: always()
+        run: |
+          docker compose logs --tail=60 || true
+          docker compose down -v
