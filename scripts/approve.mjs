@@ -17,6 +17,8 @@ import {remoteEnabled,connectionCheck,changeRemote,openRemoteLog,remoteDigest} f
 import {openGallery} from './gallery-core.mjs';
 import {youtubeAccounts} from './platform-accounts.mjs';
 import {localPublishers,openMessageBank} from './local-publishers.mjs';
+import {productConnections} from './product-connections.mjs';
+import {platformOverview} from './platform-overview.mjs';
 import {existingOpenWAEnv,serviceAdmin} from './service-admin.mjs';
 import {exportGallery} from './offline-export.mjs';
 import {openPostizWorkspace} from './postiz-workspace.mjs';
@@ -39,7 +41,7 @@ const OUTBOX = path.join(LI, 'data', 'outbox');
 const PORT = 4517;
 const CONTAINER_PREVIEW = process.env.CONTENT_OS_CONTAINER_PREVIEW === '1';
 let _gallery;const gallery=()=>_gallery??=openGallery(LI);
-const youtube=youtubeAccounts(PORT),local=localPublishers({env:existingOpenWAEnv()}),services=serviceAdmin();
+const youtube=youtubeAccounts(PORT),connections=productConnections(LI,{env:existingOpenWAEnv()}),local=connections.client(),services=serviceAdmin();
 let _messageBank;const messageBank=()=>_messageBank??=openMessageBank(LI);
 let _core;
 const core=()=>_core??=openCore(LI);
@@ -284,13 +286,13 @@ async function handle(req, res) {
   if (req.headers.host !== `127.0.0.1:${PORT}`) return json(403, { error: 'wrong host' }); // blocks DNS rebinding
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   if (CONTAINER_PREVIEW) {
-    const offline = /^\/api\/(gallery\/(upload|create|save|meta|remember|variant|export|duplicate|restore|assign)|intelligence\/review|provider-control\/(prepare|confirm|simulate|recover|resolve|revoke|release-plan)|provider-lab\/(campaign|rehearse|inventory)|postiz-workspace\/(channel|preview|archive)|whatsapp\/(create|save)|memory\/(save|remove|search)|operations\/(settings|ack|preference|backup|verify-backup)|schedule\/(settings|cancel)|studio\/backup|source\/upload|upload|quality|new|plan|lock|remove-media|restore-version|save|skip|undo)$/;
+    const offline = /^\/api\/(connections\/postiz\/(connect|disconnect)|gallery\/(upload|create|save|meta|remember|variant|export|duplicate|restore|assign)|intelligence\/review|provider-control\/(prepare|confirm|simulate|recover|resolve|revoke|release-plan)|provider-lab\/(campaign|rehearse|inventory)|postiz-workspace\/(channel|preview|archive)|whatsapp\/(create|save)|memory\/(save|remove|search)|operations\/(settings|ack|preference|backup|verify-backup)|schedule\/(settings|cancel)|studio\/backup|source\/upload|upload|quality|new|plan|lock|remove-media|restore-version|save|skip|undo)$/;
     if (url.pathname.startsWith('/oauth/') || url.pathname.startsWith('/api/remote/') || (req.method !== 'GET' && !offline.test(url.pathname))) return json(409,{error:'This Docker preview supports local planning only. Live publishing, external AI and host service controls are not enabled.'});
   }
   if (url.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (req.method === 'GET' && url.pathname === '/') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'self'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" });
-    const page=PAGE.replace('__TOKEN__', TOKEN).replace('__GALLERY_UI__',()=>fs.readFileSync(path.join(LI,'scripts','gallery-ui.js'),'utf8'));
+    const page=PAGE.replace('__TOKEN__', TOKEN).replace('__PRODUCT_STYLE__',()=>fs.readFileSync(path.join(LI,'scripts','product-style.css'),'utf8')).replace('__GALLERY_UI__',()=>fs.readFileSync(path.join(LI,'scripts','gallery-ui.js'),'utf8'));
     return res.end(CONTAINER_PREVIEW?page.replace(/<body([^>]*)>/i,'<body$1><div role="status" style="padding:10px 16px;background:#263d55;color:#fff;font:14px system-ui">Content OS Docker preview · Local planning and review · Live publishing disabled</div>'):page);
   }
   if(req.method==='GET'&&url.pathname==='/oauth/youtube/callback'){
@@ -319,8 +321,9 @@ async function handle(req, res) {
   if(req.method==='GET'&&url.pathname==='/api/admin/services')return json(200,await services.status());
   if(req.method==='GET'&&url.pathname==='/api/provider-control')return json(200,providerControl().overview());
   if(req.method==='GET'&&url.pathname==='/api/provider-lab')return json(200,providerLab().overview());
-  if(req.method==='GET'&&url.pathname==='/api/postiz-workspace')return json(200,{...postizWorkspace().overview(),connection:await local.postizStatus(),service:await services.status()});
-  if(req.method==='GET'&&url.pathname==='/api/local-publishers')return json(200,{postiz:await local.postizStatus(),whatsapp:await local.waStatus()});
+  if(req.method==='GET'&&url.pathname==='/api/postiz-workspace')return json(200,{...postizWorkspace().overview(),connection:await connections.client().postizStatus(),service:await services.status()});
+  if(req.method==='GET'&&url.pathname==='/api/local-publishers')return json(200,{postiz:await connections.client().postizStatus(),whatsapp:await local.waStatus(),product:connections.enabled});
+  if(req.method==='GET'&&url.pathname==='/api/platform-overview'){const client=connections.client();const [p,w]=await Promise.all([client.postizStatus(),client.waStatus()]);return json(200,{platforms:platformOverview({drafts:gallery().list(),history:brain().history,channels:p.channels,whatsapp:w,previews:postizWorkspace().overview().previews}),source:'Latest 200 local gallery drafts; provider channels when authorized. Live performance is not imported.'});}
   if(req.method==='GET'&&url.pathname==='/api/whatsapp/drafts')return json(200,{drafts:messageBank().list()});
   if(req.method==='GET'&&url.pathname==='/api/accounts')return json(200,{youtube:youtube.status(),linkedin:{platform:'linkedin',configured:publisherConfigured(),mode:publisherMode(),remote:remoteEnabled()}});
   if(req.method==='POST'&&url.pathname==='/api/gallery/upload'){
@@ -387,6 +390,8 @@ async function handle(req, res) {
   let raw = '';
   for await (const c of req) { raw += c; if (raw.length > 100e3) return json(413, { error: 'too large' }); }
   let body;try{body=JSON.parse(raw||'{}');}catch{return json(400,{error:'Malformed JSON.'});}if(!body||typeof body!=='object'||Array.isArray(body))return json(400,{error:'Expected a JSON object.'});
+  if(url.pathname==='/api/connections/postiz/connect')return json(200,await connections.connect(body.key));
+  if(url.pathname==='/api/connections/postiz/disconnect')return json(200,connections.disconnect());
   if(url.pathname==='/api/admin/action'){if(body.confirm!==true)return json(400,{error:'Confirm the local service operation first.'});return json(200,await services.action(body.service,body.action));}
   if(url.pathname==='/api/whatsapp/create')return json(200,{draft:messageBank().create()});
   if(url.pathname==='/api/whatsapp/save')return json(200,{draft:messageBank().save(body)});
@@ -711,7 +716,7 @@ async function handle(req, res) {
 }
 
 const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LinkedIn Content OS</title>
+<title>Content OS · Workspace</title>
 <script>
 (function(){const m=matchMedia('(prefers-color-scheme: dark)');
 function set(){const s=localStorage.getItem('theme')||'system';document.documentElement.dataset.theme=s==='system'?(m.matches?'dark':'light'):s;
@@ -872,8 +877,9 @@ main{max-width:1440px}
 
 .gallery-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px}.gallery-tile{padding:0;overflow:hidden;min-width:0;display:flex;flex-direction:column}.gallery-tile .gallery-info{padding:14px;flex:1}.gallery-cover{height:160px;display:grid;place-items:center;background:var(--raise);overflow:hidden;color:var(--muted)}.gallery-cover img,.gallery-cover video{width:100%;height:100%;object-fit:contain}.gallery-cover img{object-fit:cover}.gallery-preview{white-space:pre-wrap;overflow-wrap:anywhere}.gallery-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px}.gallery-upload{border:2px dashed var(--line);border-radius:12px;padding:20px;text-align:center}.gallery-upload.drag{border-color:var(--amber);background:var(--raise)}.gallery-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}.gallery-media-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;overflow-wrap:anywhere}.gallery-media-row img,.gallery-media-row video{width:90px;height:60px;object-fit:cover;background:var(--raise)}.gallery-preview-card{border:1px solid var(--line);border-radius:12px;padding:16px;overflow-wrap:anywhere}.gallery-preview-card img,.gallery-preview-card video{max-width:100%;max-height:320px;display:block;margin:8px auto}.gallery-tray{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}.gallery-tray button[draggable=true]{cursor:grab}.gallery-editor input,.gallery-editor textarea{max-width:100%;box-sizing:border-box}.gallery-editor textarea{min-height:150px}.gallery-editor input[type=text]{width:100%}@media(max-width:850px){.gallery-layout{grid-template-columns:1fr}.gallery-cover{height:140px}}
 .row>span{min-width:0;overflow-wrap:anywhere;word-break:break-word}.row>*{max-width:100%}
+__PRODUCT_STYLE__
 </style></head><body><main>
-<div class="head"><h1>LinkedIn Content OS</h1><div class="tabs theme" role="group" aria-label="Theme"><button class="tab" data-set="system">System</button><button class="tab" data-set="light">Light</button><button class="tab" data-set="dark">Dark</button></div></div><p class="sub">Your next slots with their suggestions, every project you could post about, and how past posts did. Nothing goes out until you press <b>Send</b> and confirm.</p>
+<div class="head"><h1>Content OS<span class="brand-dot">.</span></h1><div class="tabs theme" role="group" aria-label="Theme"><button class="tab" data-set="system">System</button><button class="tab" data-set="light">Light</button><button class="tab" data-set="dark">Dark</button></div></div><p class="sub">Create, organize and review content across your platforms. Manage connections and track your publishing readiness.</p>
 <div id="app" aria-live="polite">Loading…</div></main>
 <script>
 const T='__TOKEN__';
@@ -881,7 +887,7 @@ const app=document.getElementById('app');
 function h(tag,attrs,...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(v!==false&&v!=null)e.setAttribute(k,v===true?'':v)}for(const c of kids.flat())if(c!=null)e.append(c.nodeType?c:document.createTextNode(c));return e}
 async function api(p,body){try{const r=await fetch(p,body?{method:'POST',headers:{'content-type':'application/json','x-token':T},body:JSON.stringify(body)}:{headers:{'x-token':T}});const d=await r.json();if(!r.ok)throw new Error(d.error||r.statusText);return d}catch(e){if(e instanceof TypeError)throw new Error('The approval page has stopped. Reopen it from the notification, or run: powershell -File scripts\\\\agent.ps1 -Action approve');throw e}}
 let timer=null,sig='',jumpAfter=null,D=null;
-const ui={tab:'gallery',status:'all',kind:'',q:'',sort:'new'};
+const ui={tab:'overview',status:'all',kind:'',q:'',sort:'new'};
 let galleryFlush=null;
 const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const at=(date,time)=>Date.parse(date+'T'+time+':00+05:30');
@@ -912,18 +918,24 @@ function allSlots(){
 function group(s){if(s.open)return'open';const st=s.lead.locked?s.lead.status:'drafted';if(st.startsWith('scheduled'))return s.at<=Date.now()?'out':'scheduled';if(st==='skipped')return'skipped';if(st==='sending'||st.startsWith('failed')&&!s.lead.actionable)return'recovery';return s.at<=Date.now()?'missed':'waiting'}
 function render(){
   if(galleryFlush&&ui.tab==='gallery')return;
-  const d=D,tabs=[['gallery','Post gallery'],['next','Next posts'],['calendar','Calendar'],['compose','Compose'],['ideas','Ideas'],['posted','Posted'],['studio','AI Studio'],['sources','Source library'],['memory','Writing memory'],['operations','Operations'],['analytics','Analytics'],['intelligence','Intelligence'],['accounts','Accounts'],['postiz','Postiz workspace'],['providerlab','Provider lab'],['providercontrol','Provider control'],['whatsapp','WhatsApp'],['admin','Admin'],['monitor','Monitor']];
-  app.replaceChildren(
-    h('div',{class:'top'},
-      h('div',{class:'tabs',role:'tablist','aria-label':'Content OS navigation'},...tabs.map(([id,label])=>h('button',{role:'tab',class:'tab','aria-selected':ui.tab===id?'true':'false',onclick:async()=>{if(galleryFlush&&!await galleryFlush())return;galleryFlush=null;ui.tab=id;ui.status='all';ui.kind='';ui.q='';render();window.scrollTo(0,0)}},label))),
-      h('button',{class:'send',disabled:!!(d.planning||d.editing),onclick:()=>act('/api/plan',{})},d.planning?'Writing suggestions…':'Suggest posts')),
-    h('div',{class:'command-metrics'},...[[d.posts.filter(p=>p.locked&&p.status==='drafted').length,'Drafts awaiting review'],[d.schedule?.jobs?.filter(j=>['queued','running','unarmed'].includes(j.state)).length||0,'Active scheduling jobs'],[d.operations?.alerts?.filter(a=>!a.seen&&!a.resolved).length||0,'Unread alerts'],[d.monitor?.dbIntegrity==='ok'?'OK':'Check','Database']].map(([v,label])=>h('div',{class:'metric'},h('strong',{},v),h('span',{},label)))),
+  const d=D,groups=[
+   ['Workspace',[['overview','Overview'],['gallery','Content library'],['compose','Compose'],['calendar','Calendar'],['next','Review queue'],['ideas','Ideas'],['posted','History']]],
+   ['Channels',[['accounts','Connections'],['platforms','Platform analysis'],['postiz','Social publishing'],['whatsapp','WhatsApp']]],
+   ['Intelligence',[['studio','AI Studio'],['sources','Sources'],['memory','Writing memory'],['analytics','LinkedIn analytics'],['intelligence','Content review']]],
+   ['System',[['operations','Operations'],['admin','Services'],['monitor','Monitor'],['providerlab','Provider lab'],['providercontrol','Provider control']]]];
+  const current=groups.flatMap(g=>g[1]).find(x=>x[0]===ui.tab)||['overview','Overview'];
+  const go=async id=>{if(galleryFlush&&!await galleryFlush())return;galleryFlush=null;ui.tab=id;ui.status='all';ui.kind='';ui.q='';render();window.scrollTo({top:0,behavior:'instant'})};
+  const nav=h('nav',{class:'os-nav','aria-label':'Main navigation'},...groups.map(([label,items])=>h('div',{class:'nav-group'},h('span',{class:'nav-label'},label),...items.map(([id,name])=>h('button',{class:'nav-item','aria-current':ui.tab===id?'page':null,onclick:()=>go(id)},name)))));
+  const shell=h('div',{class:'os-shell'}),pane=h('section',{class:'os-pane','aria-label':current[1]});
+  app.replaceChildren(shell);shell.append(nav,pane);
+  pane.append(h('div',{class:'os-page-head'},h('div',{},h('span',{class:'eyebrow'},'YOUR WORKSPACE'),h('h2',{},current[1])),h('button',{class:'send',onclick:()=>go('compose')},'＋ Create content')),
+    ui.tab==='overview'?h('div',{class:'command-metrics'},...[[d.posts.filter(p=>p.locked&&p.status==='drafted').length,'Drafts awaiting review'],[d.schedule?.jobs?.filter(j=>['queued','running','unarmed'].includes(j.state)).length||0,'Active scheduling jobs'],[d.operations?.alerts?.filter(a=>!a.seen&&!a.resolved).length||0,'Unread alerts'],[d.monitor?.dbIntegrity==='ok'?'OK':'Check','Database']].map(([v,label])=>h('div',{class:'metric'},h('strong',{},v),h('span',{},label)))):'',
     d.editing?h('div',{class:'banner',role:'status'},h('span',{class:'spin'}),h('b',{},(d.editing==='new'?'A new suggestion':'Post '+d.editing)+' is open in Claude. '),'Tell Claude what you want there. When you are done, type /exit or close that window: this page then moves to your next post.'):'',
     d.planning?h('div',{class:'banner',role:'status'},h('span',{class:'spin'}),h('b',{},'Local planner is preparing drafts. '),'Drafts are selected from ready projects and available slots. Review the fact-based text before approving.'):'',
     d.planError?h('div',{class:'banner bad',role:'alert'},d.planError):'',
     d.operations?.alerts?.some(a=>!a.seen&&!a.resolved)?h('div',{class:'banner'},h('span',{},d.operations.alerts.filter(a=>!a.seen&&!a.resolved).length+' operational alerts'),h('button',{onclick:async()=>{if(galleryFlush&&!await galleryFlush())return;galleryFlush=null;ui.tab='operations';render()}},'Review alerts')):'',
     ['next','ideas','posted'].includes(ui.tab)?toolbar():'',
-    ui.tab==='gallery'?galleryView():ui.tab==='admin'?serviceAdminView():ui.tab==='whatsapp'?whatsappView():ui.tab==='accounts'?accountsView():ui.tab==='postiz'?postizWorkspaceView():ui.tab==='providerlab'?providerLabView():ui.tab==='providercontrol'?providerControlView():ui.tab==='next'?nextTab():ui.tab==='ideas'?ideasTab():ui.tab==='posted'?postedTab():ui.tab==='calendar'?calendarView():ui.tab==='compose'?composeView():ui.tab==='studio'?studioView():ui.tab==='sources'?sourceView():ui.tab==='memory'?memoryView():ui.tab==='operations'?operationsView():ui.tab==='analytics'?analyticsView():ui.tab==='intelligence'?intelligenceView():monitorView());
+    ui.tab==='overview'?platformDashboardView(true):ui.tab==='platforms'?platformDashboardView(false):ui.tab==='gallery'?galleryView():ui.tab==='admin'?serviceAdminView():ui.tab==='whatsapp'?whatsappView():ui.tab==='accounts'?accountsView():ui.tab==='postiz'?postizWorkspaceView():ui.tab==='providerlab'?providerLabView():ui.tab==='providercontrol'?providerControlView():ui.tab==='next'?nextTab():ui.tab==='ideas'?ideasTab():ui.tab==='posted'?postedTab():ui.tab==='calendar'?calendarView():ui.tab==='compose'?composeView():ui.tab==='studio'?studioView():ui.tab==='sources'?sourceView():ui.tab==='memory'?memoryView():ui.tab==='operations'?operationsView():ui.tab==='analytics'?analyticsView():ui.tab==='intelligence'?intelligenceView():monitorView());
   applyFilters()}
 function toolbar(){
   const chips={next:[['all','All'],['waiting','Waiting for you'],['missed','Missed drafts'],['recovery','Scheduling / recovery'],['open','Open slots'],['scheduled','Scheduled'],['out','Scheduled time passed'],['skipped','Skipped']],
