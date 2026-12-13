@@ -29,3 +29,5 @@
 !scripts/platform-overview.mjs
 !scripts/product-connections.mjs
 !scripts/product-style.css
+
+!scripts/wa-rules.mjs
