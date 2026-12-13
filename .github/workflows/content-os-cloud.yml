@@ -37,3 +37,7 @@ jobs:
       - name: Scheduler persistence and interrupted dispatch recovery
         timeout-minutes: 3
         run: node scripts/test_scheduler.mjs
+      - name: Platform analysis and connection onboarding
+        run: |
+          node scripts/test_platform_overview.mjs
+          node scripts/test_product_connections.mjs
