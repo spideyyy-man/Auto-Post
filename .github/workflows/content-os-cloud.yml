@@ -41,3 +41,5 @@ jobs:
         run: |
           node scripts/test_platform_overview.mjs
           node scripts/test_product_connections.mjs
+      - name: WhatsApp reply rules and simulation
+        run: node scripts/test_wa_rules.mjs
