@@ -11,5 +11,5 @@ RUN mkdir -p /app/state /app/state/data /app/state/brain /app/state/backups /app
     && ln -s /app/state/logs /app/logs
 USER node
 EXPOSE 4517
-HEALTHCHECK --interval=15s --timeout=5s --start-period=15s CMD ["node","-e","fetch('http://127.0.0.1:4517/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+HEALTHCHECK --interval=20s --timeout=15s --start-period=30s CMD ["node","-e","require('node:http').get('http://127.0.0.1:4517/favicon.ico',r=>{r.resume();if(r.statusCode!==204)process.exitCode=1}).on('error',()=>{process.exitCode=1})"]
 CMD ["node","/app/entrypoint.mjs"]
