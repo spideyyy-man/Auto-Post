@@ -25,3 +25,7 @@
 !scripts/gallery-ui.js
 !scripts/routine.mjs
 !scripts/extract-document.py
+
+!scripts/platform-overview.mjs
+!scripts/product-connections.mjs
+!scripts/product-style.css
