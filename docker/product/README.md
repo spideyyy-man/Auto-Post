@@ -32,9 +32,7 @@ automated cloud smoke tests. OpenWA 5.13.0 and Chromium are installed in the ima
 4. For WhatsApp, open the local OpenWA dashboard and use the linked-device
    QR flow. Do not share session data or QR images.
 
-Multiple channels inside one Postiz organization are supported. Separate
-organizations, multiple OpenWA sessions and hosted multi-user login are
-not implemented. Direct desktop YouTube OAuth remains read-only and is
+Multiple channels inside one Postiz organization are supported. Separate organizations and hosted multi-user login are not implemented. Two isolated OpenWA account slots are available as a candidate; linked-session behavior is not yet validated. Direct desktop YouTube OAuth remains read-only and is
 not available inside the Docker preview.
 
 Some providers require your own developer app and approved redirect URI.
@@ -49,3 +47,14 @@ require review or a public HTTPS callback. Do not enter developer credentials
 into chat or commit .env. Recreate the Postiz service after changing its
 environment, without deleting volumes. Actual provider authorization is
 not yet validated.
+
+## Optional second WhatsApp account
+Fresh installations generate a separate key for the second session. Run
+`start-second-account.cmd` or `sh start-second-account.sh` after the main launcher.
+The second account uses port 8081 and a separate persistent session volume.
+For installations created before this change, make a private backup of .env
+and append WA_SECOND_API_KEY with a newly generated independent random 32-byte
+hex value using a trusted local secret generator. Never replace existing keys.
+Restart/recreate the workspace via the second-account launcher. The workflow
+canvas supports per-account rules and simulations; live event delivery and
+automatic reply execution are intentionally not enabled yet.
