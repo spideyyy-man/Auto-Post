@@ -1,0 +1,16 @@
+FROM node:24-bookworm-slim
+ENV NODE_ENV=production PUPPETEER_SKIP_DOWNLOAD=true PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true
+RUN apt-get update && apt-get install -y --no-install-recommends chromium ca-certificates fonts-liberation tini \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/openwa
+RUN npm init -y >/dev/null \
+    && npm install --omit=dev --save-exact @open-wa/wa-automate@5.13.0 \
+    && node -e "const p=require('./node_modules/@open-wa/wa-automate/package.json');if(p.version!=='5.13.0'||p.bin['wa-automate']!=='./dist/cli.cjs')process.exit(1)" \
+    && npm cache clean --force \
+    && mkdir -p /sessions && chown node:node /sessions
+ENV WA_HOST=0.0.0.0 WA_PORT=8080 WA_EXECUTABLE_PATH=/usr/bin/chromium WA_USE_CHROMIUM=true WA_DISABLE_SPINS=true IS_DOCKER=true
+USER node
+WORKDIR /sessions
+EXPOSE 8080
+ENTRYPOINT ["/usr/bin/tini","--"]
+CMD ["node","/opt/openwa/node_modules/@open-wa/wa-automate/dist/cli.cjs","--headless","--no-ezqr"]
