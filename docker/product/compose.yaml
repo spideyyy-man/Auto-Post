@@ -40,6 +40,12 @@ services:
     volumes: ["workspace-data:/app/state"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD","node","-e","require('node:http').get('http://127.0.0.1:4517/favicon.ico',r=>{r.resume();if(r.statusCode!==204)process.exitCode=1}).on('error',()=>{process.exitCode=1})"]
+      interval: 20s
+      timeout: 15s
+      start_period: 30s
+      retries: 5
   postgres:
     image: docker.io/library/postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
     restart: unless-stopped
@@ -123,12 +129,11 @@ services:
       timeout: 5s
       retries: 30
   openwa:
-    image: ${OPENWA_IMAGE:-openwa/wa-automate:latest@sha256:d31f5a8f59c4890a302294e9834a25f217a973d80339896ef74cf3d35d903cb3}
+    image: ${OPENWA_IMAGE:-content-os/openwa:5.13.0}
     init: true
     restart: unless-stopped
     shm_size: 1gb
     environment:
-      W_A_V: "5.13.0"
       WA_SESSION_ID: content-os
       WA_HOST: 0.0.0.0
       WA_PORT: "8080"
