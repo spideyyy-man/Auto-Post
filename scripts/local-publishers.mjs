@@ -8,9 +8,11 @@ function localBase(value){
  try{const u=new URL(value);if(u.protocol!=='http:'||!['127.0.0.1','[::1]'].includes(u.hostname)||u.username||u.password||u.search||u.hash||u.pathname.includes('..'))return null;return u.href.replace(/\/$/,'');}catch{return null;}
 }
 export function localPublishers({env=process.env,fetcher=fetch}={}){
- const postiz=localBase(env.POSTIZ_BASE_URL),wa=localBase(env.OPENWA_BASE_URL),variant=env.OPENWA_VARIANT,session=env.OPENWA_SESSION_ID;
+ // Container networking is opt-in and restricted to the exact packaged services.
+ const product=env.CONTENT_OS_PRODUCT_STACK==='1'&&env.CONTENT_OS_CONTAINER_PREVIEW==='1';
+ const postiz=product&&env.POSTIZ_BASE_URL==='http://postiz:5000/api'?env.POSTIZ_BASE_URL:localBase(env.POSTIZ_BASE_URL),wa=product&&env.OPENWA_BASE_URL==='http://openwa:8080'?env.OPENWA_BASE_URL:localBase(env.OPENWA_BASE_URL),variant=env.OPENWA_VARIANT,session=env.OPENWA_SESSION_ID;
  const postizConfigured=!!(postiz&&env.POSTIZ_API_KEY);
- const postizDeployment=postiz?(new URL(postiz).port==='4017'?'lite':new URL(postiz).port==='4007'?'legacy':'custom-local'):null;
+ const postizDeployment=postiz?(product&&postiz==='http://postiz:5000/api'?'lite':new URL(postiz).port==='4017'?'lite':new URL(postiz).port==='4007'?'legacy':'custom-local'):null;
  const postizMeta={deployment:postizDeployment,endpoint:postiz||null};
  const waConfigured=!!(wa&&env.OPENWA_API_KEY&&(['easy-api','gateway'].includes(variant))&&(variant!=='gateway'||/^[\w-]{1,100}$/.test(session||'')));
  async function get(url,headers){
