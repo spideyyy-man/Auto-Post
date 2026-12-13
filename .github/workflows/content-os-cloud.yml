@@ -43,3 +43,5 @@ jobs:
           node scripts/test_product_connections.mjs
       - name: WhatsApp reply rules and simulation
         run: node scripts/test_wa_rules.mjs
+      - name: WhatsApp independent session readiness
+        run: node scripts/test_wa_accounts.mjs
