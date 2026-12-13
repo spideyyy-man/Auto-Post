@@ -114,17 +114,53 @@ function calendarBankTray(){
  const items=(D.gallery||[]).filter(p=>p.state==='ready'&&!p.linked_key&&p.platform==='linkedin');
  return items.length?h('div',{class:'card'},h('h3',{},'Ready content bank'),h('p',{class:'why'},'Drag a ready post onto a calendar date, or open its editor to choose a slot. It will still need approval.'),h('div',{class:'gallery-tray'},...items.map(p=>h('button',{draggable:true,ondragstart:e=>e.dataTransfer.setData('text/plain','bank:'+p.id),onclick:()=>{ui.tab='gallery';render()}},p.title)))):'';
 }
-function accountsView(){
- const content=h('div'),status=h('p',{class:'why',role:'status'});
- async function refresh(){
-  try{const r=await api('/api/accounts'),local=await api('/api/local-publishers');const y=r.youtube,l=r.linkedin;
-   content.replaceChildren(h('div',{class:'card'},h('h3',{},'LinkedIn'),h('p',{},l.configured?'Direct API configured (verify account before use).':'Existing approval adapter available; direct Uplika credentials not configured.'),h('p',{class:'why'},'Mode: '+l.mode),h('button',{onclick:async()=>{try{const c=await api('/api/remote/connection');status.textContent='LinkedIn: '+c.state}catch(e){status.textContent=e.message}}},'Verify LinkedIn connection')),
-   h('div',{class:'card'},h('h3',{},'Postiz (self-hosted)'),h('p',{},local.postiz.state),h('p',{class:'why'},'Local Postiz account discovery. Publishing remains on the existing adapter until a live Postiz deployment is verified.'),...local.postiz.channels.map(c=>h('p',{},c.platform+' · '+c.name+(c.disabled?' · disabled':'')))),
-   h('div',{class:'card'},h('h3',{},'OpenWA'),h('p',{},local.whatsapp.state),h('p',{class:'why'},'Local WhatsApp gateway. Single-recipient text drafts and separate confirmation; no contact import or bulk sending.'),h('button',{onclick:()=>{ui.tab='whatsapp';render()}},'Open WhatsApp workspace')),
-   h('div',{class:'card'},h('h3',{},'YouTube'),h('p',{},y.connected?'Connected: '+y.channel.title:y.configured?'Ready to authorize':'Google Desktop OAuth client not configured'),h('p',{class:'why'},'Read-only connection for channel verification. Video drafts are local; uploading and remote scheduling are not enabled. The connection expires or ends when the dashboard stops.'),y.connected?h('button',{onclick:async()=>{try{await api('/api/accounts/youtube/disconnect',{});await refresh()}catch(e){status.textContent=e.message}}},'Disconnect YouTube'):h('button',{disabled:!y.configured,onclick:async()=>{try{const c=await api('/api/accounts/youtube/connect',{});window.location.assign(c.url)}catch(e){status.textContent=e.message}}},'Connect YouTube')));
-  }catch(e){status.textContent=e.message}
+function osStatus(value){
+ const names={'connected':'Connected','ready':'Ready','not-ready':'Link required','not-configured':'Setup required','not-connected':'Not connected','unverified':'Check connection','disabled':'Disabled'};
+ return h('span',{class:'os-status '+(['connected','ready'].includes(value)?'good':['not-ready','unverified'].includes(value)?'warn':'')},names[value]||String(value||'Unknown'));
+}
+function osGo(tab){ui.tab=tab;ui.status='all';ui.kind='';ui.q='';render();window.scrollTo(0,0)}
+function platformDashboardView(home){
+ const body=h('div'),status=h('p',{class:'why',role:'status'},'Loading platform data…'),filter=h('select',{'aria-label':'Choose platform'},h('option',{value:''},'All platforms'));let data=[];
+ function draw(){
+  const rows=data.filter(p=>!filter.value||p.id===filter.value);
+  body.replaceChildren(h('div',{class:'os-grid'},...rows.map(p=>{
+   const ratio=p.drafts?Math.round(p.ready*100/p.drafts):0;
+   return h('article',{class:'card'},h('div',{class:'os-platform-title'},h('h3',{},p.label),osStatus(p.connection)),
+    h('div',{class:'os-stat-line'},h('div',{},h('strong',{},p.drafts),'Library drafts'),h('div',{},h('strong',{},p.ready),'Ready'),h('div',{},h('strong',{},p.accounts.length),'Channels')),
+    h('div',{class:'os-progress',role:'progressbar','aria-label':p.label+' draft readiness','aria-valuemin':0,'aria-valuemax':100,'aria-valuenow':ratio},h('span',{style:'width:'+ratio+'%'})),h('p',{class:'why'},ratio+'% ready · '+p.media+' with media · '+p.previews+' local previews'),
+    p.editorial===null?h('p',{class:'why'},'Editorial score: not enough content'):h('p',{},'Editorial checklist: '+p.editorial+'/100'),
+    p.measurement?.available?h('p',{},'Historical impression estimate: '+p.measurement.estimate.toLocaleString()+' ('+p.measurement.n+' measured posts)'):h('p',{class:'why'},p.measurement?'Historical measurement sample: '+p.measurement.n:'Live performance: not connected'),
+    ...p.accounts.map(c=>h('div',{class:'os-account'},h('span',{},c.name),osStatus(c.disabled?'disabled':'connected'))),
+    h('p',{class:'why'},p.note),h('div',{class:'row'},h('button',{onclick:()=>osGo('accounts')},'Manage connection'),h('button',{onclick:()=>osGo(p.id==='whatsapp'?'whatsapp':'gallery')},p.id==='whatsapp'?'Open messages':'Open library')));
+  })));
  }
- void refresh();return h('div',{},h('h2',{},'Platform accounts'),h('p',{class:'why'},'Separate authorization per platform. This installation is a local single-user workspace, not a hosted multi-user service. Never enter passwords or access tokens in the dashboard.'),status,content);
+ async function refresh(){
+  status.textContent='Checking local data and authorized channels…';
+  try{const selected=filter.value,r=await api('/api/platform-overview');data=r.platforms;filter.replaceChildren(h('option',{value:''},'All platforms'),...data.map(p=>h('option',{value:p.id,selected:p.id===selected},p.label)));status.textContent=r.source;draw()}catch(e){status.textContent='Unable to load platform analysis: '+e.message}
+ }
+ filter.addEventListener('change',draw);void refresh();
+ return h('div',{},home?h('div',{class:'card'},h('h3',{},'Your publishing command center'),h('p',{class:'why'},'Connect your channels, prepare content, and review it before dispatch. Live publishing is not enabled in the Docker preview.'),h('div',{class:'row'},h('button',{class:'send',onclick:()=>osGo('accounts')},'Connect platforms'),h('button',{onclick:()=>osGo('calendar')},'Open calendar'),h('button',{onclick:()=>osGo('platforms')},'Platform analysis'))):'',h('div',{class:'row'},filter,h('button',{onclick:refresh},'Refresh analysis')),status,body);
+}
+function accountsView(){
+ const content=h('div'),status=h('p',{class:'why',role:'status'},'Checking connections…');
+ const link=(href,label)=>h('a',{href,target:'_blank',rel:'noopener noreferrer'},label);
+ async function refresh(){
+  try{
+   const [r,local]=await Promise.all([api('/api/accounts'),api('/api/local-publishers')]),y=r.youtube,l=r.linkedin,p=local.postiz,w=local.whatsapp;
+   const key=h('input',{type:'password',autocomplete:'off',spellcheck:'false',placeholder:'Paste your Postiz API key','aria-label':'Postiz API key'});
+   const connect=h('button',{class:'send',onclick:async()=>{connect.disabled=true;try{await api('/api/connections/postiz/connect',{key:key.value.trim()});key.value='';await refresh();status.textContent='Postiz API key verified and saved locally.'}catch(e){status.textContent=e.message}finally{connect.disabled=false;key.value=''}}},'Verify & connect');
+   const groups=[...new Set(p.channels.map(c=>c.platform))];
+   const cards=[h('div',{class:'card'},h('div',{class:'os-platform-title'},h('h3',{},'Social accounts · Postiz Lite'),osStatus(p.state)),
+    h('p',{},'Connect social accounts using Postiz’s provider authorization. One verified Postiz API key discovers all available channels in that workspace.'),link('http://127.0.0.1:4017/','Open Postiz Lite ↗'),
+    local.product?h('div',{class:'os-connection-form'},h('p',{class:'why'},'1. Create or sign in to your local Postiz account. 2. Add channels and obtain your workspace API key. 3. Verify the key here. Provider app credentials may be required by Postiz.'),h('label',{},'Postiz API key',key),connect,p.configured?h('button',{onclick:async()=>{if(!confirm('Remove the saved Content OS connection? Your Postiz accounts will remain intact.'))return;try{await api('/api/connections/postiz/disconnect',{});await refresh()}catch(e){status.textContent=e.message}}},'Remove local connection'):''):h('p',{class:'why'},'Configure the approved local Postiz endpoint and API key in your installation.'),
+    h('p',{class:'why'},p.channels.length+' discovered channels · live publishing not enabled'),
+    ...groups.map(g=>h('div',{class:'os-account-list'},h('b',{},platformLabel(g)),...p.channels.filter(c=>c.platform===g).map(c=>h('div',{class:'os-account'},h('span',{},c.name),osStatus(c.disabled?'disabled':'connected'))))),
+    !p.channels.length?h('div',{class:'os-empty'},'No channels discovered yet. Connect an account in Postiz and refresh.'):''),h('div',{class:'card'},h('div',{class:'os-platform-title'},h('h3',{},'WhatsApp · OpenWA'),osStatus(w.state)),h('p',{},'QR pairing is separate from social OAuth. Open the local dashboard and follow the official WhatsApp linked-device flow.'),link('http://127.0.0.1:8080/dashboard/','Open WhatsApp pairing ↗'),h('p',{class:'why'},'One configured session · messaging is disabled in this product preview.'),h('button',{onclick:()=>osGo('whatsapp')},'Open message drafts'))];
+   const advanced=h('details',{class:'card'},h('summary',{},'Advanced connection methods'),h('h3',{},'Direct YouTube OAuth'),h('p',{},y.connected?'Connected: '+y.channel.title:y.configured?'OAuth client configured':'Google OAuth client not configured'),h('p',{class:'why'},'Existing desktop adapter: read-only, temporary session, one selected channel. Direct OAuth is unavailable in the Docker preview; use Postiz for social accounts there.'),!local.product?(y.connected?h('button',{onclick:async()=>{try{await api('/api/accounts/youtube/disconnect',{});await refresh()}catch(e){status.textContent=e.message}}},'Disconnect YouTube'):h('button',{disabled:!y.configured,onclick:async()=>{try{const c=await api('/api/accounts/youtube/connect',{});window.location.assign(c.url)}catch(e){status.textContent=e.message}}},'Connect YouTube')):'',h('h3',{},'Legacy LinkedIn direct API'),h('p',{class:'why'},l.configured?'Direct API configuration detected':'Not configured'),h('p',{class:'why'},'Mode: '+l.mode+'. Separate legacy adapter; not used for Docker preview publishing.'));
+   content.replaceChildren(h('div',{class:'os-grid'},...cards),advanced);status.textContent='Connection states refreshed. No messages or posts were sent.';
+  }catch(e){status.textContent='Connection check failed: '+e.message}
+ }
+ void refresh();return h('div',{},h('p',{class:'why'},'Manage social OAuth through Postiz, QR pairing through OpenWA, or supported direct API authorization. This is a local single-user workspace.'),h('button',{onclick:refresh},'Refresh connections'),status,content);
 }
 
 function whatsappView(){
