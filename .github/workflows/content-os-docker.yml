@@ -79,6 +79,7 @@ jobs:
           docker image save "$CONTENT_OS_IMAGE" | gzip > release/content-os-workspace-preview.tar.gz
           cp compose.yaml release/
           cp docs/DOCKER-QUICKSTART.md release/README.md
+          cp docker/start-content-os.cmd docker/start-content-os.sh release/
           (cd release && sha256sum content-os-workspace-preview.tar.gz > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
@@ -97,3 +98,28 @@ jobs:
         run: |
           docker compose logs --tail=60 || true
           docker compose down -v
+  offline-install:
+    needs: docker-preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: content-os-docker-preview
+          path: release
+      - name: Verify archive and install without registry login
+        working-directory: release
+        shell: bash
+        run: |
+          sha256sum -c SHA256SUMS
+          if docker image inspect ghcr.io/spideyyy-man/content-os-workspace:preview-0.1 >/dev/null 2>&1; then
+            echo 'Unexpected pre-existing image'; exit 1
+          fi
+          sh start-content-os.sh
+          curl --fail --silent http://127.0.0.1:4517/ | grep -q 'Content OS Docker preview'
+          docker compose ps
+          echo 'PASS: downloaded release installs on a fresh runner without registry login or pull'
+      - name: Clean up isolated installation
+        working-directory: release
+        if: always()
+        run: docker compose down -v
