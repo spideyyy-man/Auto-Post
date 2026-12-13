@@ -1,7 +1,7 @@
 name: content-os
 services:
   workspace:
-    image: ${CONTENT_OS_IMAGE:-ghcr.io/spideyyy-man/auto-post:preview}
+    image: ${CONTENT_OS_IMAGE:-ghcr.io/spideyyy-man/content-os-workspace:preview-0.1}
     ports:
       - "127.0.0.1:4517:4517"
     environment:
