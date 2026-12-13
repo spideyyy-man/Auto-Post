@@ -1,0 +1,44 @@
+name: Content OS browser acceptance
+on:
+  push:
+    branches: [content-os-cloud-acceptance]
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/content-os-ui.yml'
+      - '.dockerignore'
+      - 'Dockerfile'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Start clean preview
+        run: |
+          docker build -t content-os-ui-test:local .
+          CONTENT_OS_IMAGE=content-os-ui-test:local docker compose up -d --pull never --wait
+      - name: Install browser test dependency
+        run: |
+          mkdir -p "$RUNNER_TEMP/ui"
+          npm install --prefix "$RUNNER_TEMP/ui" --no-save playwright
+          "$RUNNER_TEMP/ui/node_modules/.bin/playwright" install --with-deps chromium
+          cp scripts/test_product_ui.cjs "$RUNNER_TEMP/ui/"
+      - name: Test all workspace navigation, platform filter and responsive layouts
+        run: node "$RUNNER_TEMP/ui/test_product_ui.cjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-layout-evidence
+          path: ui-evidence/
+          if-no-files-found: ignore
+      - name: Cleanup isolated preview
+        if: always()
+        run: CONTENT_OS_IMAGE=content-os-ui-test:local docker compose down -v
