@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {platformOverview} from './platform-overview.mjs';
+const drafts=[{platform:'linkedin',state:'ready',body:'A short project update.',assets:[]},{platform:'instagram',state:'draft',body:'A caption.',assets:[{}]},{platform:'youtube',state:'ready',body:'A video description.',assets:[{}]}];
+const channels=[{id:'a',platform:'linkedin',name:'Personal',disabled:false},{id:'b',platform:'linkedin-page',name:'Company',disabled:false},{id:'c',platform:'instagram',name:'Studio',disabled:true},{id:'d',platform:'tiktok',name:'Creator',disabled:false}];
+const rows=platformOverview({drafts,channels,history:Array.from({length:8},(_,i)=>({Kind:'Project','Impr.':String(i+10)})),whatsapp:{state:'not-ready'}});
+const get=id=>rows.find(p=>p.id===id);
+assert.equal(get('linkedin').accounts.length,2);
+assert.equal(get('linkedin').measurement.available,true);
+assert.equal(get('instagram').measurement,null);
+assert.equal(get('instagram').connection,'disabled');
+assert.equal(get('instagram').drafts,1);
+assert.equal(get('youtube').ready,1);
+assert.equal(get('tiktok').connection,'connected');
+assert.equal(get('whatsapp').connection,'not-ready');
+assert.equal(get('x').editorial,null);
+console.log('PASS: platform isolation, multiple channels, real history provenance, empty states');
