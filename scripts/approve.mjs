@@ -19,6 +19,7 @@ import {youtubeAccounts} from './platform-accounts.mjs';
 import {localPublishers,openMessageBank} from './local-publishers.mjs';
 import {productConnections} from './product-connections.mjs';
 import {platformOverview} from './platform-overview.mjs';
+import {openWaRules} from './wa-rules.mjs';
 import {existingOpenWAEnv,serviceAdmin} from './service-admin.mjs';
 import {exportGallery} from './offline-export.mjs';
 import {openPostizWorkspace} from './postiz-workspace.mjs';
@@ -42,6 +43,7 @@ const PORT = 4517;
 const CONTAINER_PREVIEW = process.env.CONTENT_OS_CONTAINER_PREVIEW === '1';
 let _gallery;const gallery=()=>_gallery??=openGallery(LI);
 const youtube=youtubeAccounts(PORT),connections=productConnections(LI,{env:existingOpenWAEnv()}),local=localPublishers({env:existingOpenWAEnv()}),services=serviceAdmin();
+let _waRules;const waRules=()=>_waRules??=openWaRules(LI);
 let _messageBank;const messageBank=()=>_messageBank??=openMessageBank(LI);
 let _core;
 const core=()=>_core??=openCore(LI);
@@ -286,7 +288,7 @@ async function handle(req, res) {
   if (req.headers.host !== `127.0.0.1:${PORT}`) return json(403, { error: 'wrong host' }); // blocks DNS rebinding
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   if (CONTAINER_PREVIEW) {
-    const offline = /^\/api\/(connections\/postiz\/(connect|disconnect)|gallery\/(upload|create|save|meta|remember|variant|export|duplicate|restore|assign)|intelligence\/review|provider-control\/(prepare|confirm|simulate|recover|resolve|revoke|release-plan)|provider-lab\/(campaign|rehearse|inventory)|postiz-workspace\/(channel|preview|archive)|whatsapp\/(create|save)|memory\/(save|remove|search)|operations\/(settings|ack|preference|backup|verify-backup)|schedule\/(settings|cancel)|studio\/backup|source\/upload|upload|quality|new|plan|lock|remove-media|restore-version|save|skip|undo)$/;
+    const offline = /^\/api\/(connections\/postiz\/(connect|disconnect)|gallery\/(upload|create|save|meta|remember|variant|export|duplicate|restore|assign)|intelligence\/review|provider-control\/(prepare|confirm|simulate|recover|resolve|revoke|release-plan)|provider-lab\/(campaign|rehearse|inventory)|postiz-workspace\/(channel|preview|archive)|whatsapp\/(create|save|rules\/(save|remove|preview))|memory\/(save|remove|search)|operations\/(settings|ack|preference|backup|verify-backup)|schedule\/(settings|cancel)|studio\/backup|source\/upload|upload|quality|new|plan|lock|remove-media|restore-version|save|skip|undo)$/;
     if (url.pathname.startsWith('/oauth/') || url.pathname.startsWith('/api/remote/') || (req.method !== 'GET' && !offline.test(url.pathname))) return json(409,{error:'This Docker preview supports local planning only. Live publishing, external AI and host service controls are not enabled.'});
   }
   if (url.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
@@ -324,6 +326,7 @@ async function handle(req, res) {
   if(req.method==='GET'&&url.pathname==='/api/postiz-workspace')return json(200,{...postizWorkspace().overview(),connection:await connections.client().postizStatus(),service:await services.status()});
   if(req.method==='GET'&&url.pathname==='/api/local-publishers')return json(200,{postiz:await connections.client().postizStatus(),whatsapp:await local.waStatus(),product:connections.enabled});
   if(req.method==='GET'&&url.pathname==='/api/platform-overview'){const client=connections.client();const [p,w]=await Promise.all([client.postizStatus(),client.waStatus()]);return json(200,{platforms:platformOverview({drafts:gallery().list(),history:brain().history,channels:p.channels,whatsapp:w,messages:messageBank().list(),previews:postizWorkspace().overview().previews}),source:'Latest 200 local gallery drafts; provider channels when authorized. Live performance is not imported.'});}
+  if(req.method==='GET'&&url.pathname==='/api/whatsapp/rules')return json(200,{rules:waRules().list(),mode:'simulation',sending:false});
   if(req.method==='GET'&&url.pathname==='/api/whatsapp/drafts')return json(200,{drafts:messageBank().list()});
   if(req.method==='GET'&&url.pathname==='/api/accounts')return json(200,{youtube:youtube.status(),linkedin:{platform:'linkedin',configured:publisherConfigured(),mode:publisherMode(),remote:remoteEnabled()}});
   if(req.method==='POST'&&url.pathname==='/api/gallery/upload'){
@@ -393,6 +396,9 @@ async function handle(req, res) {
   if(url.pathname==='/api/connections/postiz/connect')return json(200,await connections.connect(body.key));
   if(url.pathname==='/api/connections/postiz/disconnect')return json(200,connections.disconnect());
   if(url.pathname==='/api/admin/action'){if(body.confirm!==true)return json(400,{error:'Confirm the local service operation first.'});return json(200,await services.action(body.service,body.action));}
+  if(url.pathname==='/api/whatsapp/rules/save')return json(200,{rule:waRules().save(body)});
+  if(url.pathname==='/api/whatsapp/rules/remove')return json(200,{rules:waRules().remove(body.id)});
+  if(url.pathname==='/api/whatsapp/rules/preview')return json(200,waRules().preview(body));
   if(url.pathname==='/api/whatsapp/create')return json(200,{draft:messageBank().create()});
   if(url.pathname==='/api/whatsapp/save')return json(200,{draft:messageBank().save(body)});
   if(url.pathname==='/api/whatsapp/prepare'||url.pathname==='/api/whatsapp/confirm'){
