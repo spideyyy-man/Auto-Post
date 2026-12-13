@@ -14,6 +14,11 @@ try{
  assert.equal(r.preview({contact:input.contact,text:'hello',fromMe:true}).matched,false);
  assert.equal(r.preview({contact:input.contact,text:'hello',group:true}).matched,false);
  assert.throws(()=>r.save(input),/already have/);
+ const second=r.save({...input,account:'content-os-2',reply:'Second account reply'});
+ assert.equal(r.preview({account:'content-os-2',contact:input.contact,text:'hello'}).reply,'Second account reply');
+ assert.equal(r.preview({contact:input.contact,text:'hello'}).reply,input.reply);
+ assert.throws(()=>r.save({...input,account:'unknown'}));
+ r.remove(second.id);
  assert.equal(r.preview({contact:input.contact,text:'hello'}).sending,false);
  r.close();r=openWaRules(root);assert.equal(r.list().length,1);
  r.save({...rule,enabled:false});assert.equal(r.preview({contact:input.contact,text:'hello'}).matched,false);
