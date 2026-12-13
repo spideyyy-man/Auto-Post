@@ -32,8 +32,8 @@ PY
 done
 # Save local aliases only; no sessions, databases, credentials or container snapshots.
 docker save "${aliases[@]}" | gzip -1 > "$dest/content-os-product-images.tar.gz"
-cp init-postgres.sh init-temporal.sh init-schema.cjs generate-env.cjs start-content-os.cmd start-content-os.sh README.md "$dest/"
+cp init-postgres.sh init-temporal.sh init-schema.cjs generate-env.cjs start-content-os.cmd start-content-os.sh start-second-account.cmd start-second-account.sh README.md "$dest/"
 # Match the alias in the installer and disable all implicit registry pulls.
 sed -i 's|ghcr.io/spideyyy-man/content-os-workspace:preview-0.1|content-os/workspace:product-0.1|g' "$dest/start-content-os.cmd" "$dest/start-content-os.sh"
-(cd "$dest"; sha256sum content-os-product-images.tar.gz compose.yaml init-postgres.sh init-temporal.sh init-schema.cjs generate-env.cjs start-content-os.cmd start-content-os.sh IMAGE-IDS.txt IMAGE-SOURCES.txt > SHA256SUMS)
+(cd "$dest"; sha256sum content-os-product-images.tar.gz compose.yaml init-postgres.sh init-temporal.sh init-schema.cjs generate-env.cjs start-content-os.cmd start-content-os.sh start-second-account.cmd start-second-account.sh IMAGE-IDS.txt IMAGE-SOURCES.txt > SHA256SUMS)
 echo "Product image archive and lock manifest prepared"
