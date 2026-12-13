@@ -143,7 +143,7 @@ export function openCore(root) {
     const allMean=mean(valid), kindMean=mean(matching);
     return {sample:matching.length,total:valid.length,baseline:allMean,estimate:matching.length>=3?Math.round((matching.length*kindMean+5*allMean)/(matching.length+5)):null};
   }
-  return {read,write,event,reserve,finish,releaseUnstarted,monitor,intelligence,syncBrain,authoritative,enableSQLite,importDocument};
+  return {read,write,event,reserve,finish,releaseUnstarted,monitor,intelligence,syncBrain,authoritative,enableSQLite,importDocument,close:()=>db.close()};
 }
 let agyBlockedUntil=0, activeGeneration=false;
 export async function generate({provider='auto',context,style='',root,event=()=>{}}){
