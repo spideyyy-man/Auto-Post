@@ -1,7 +1,7 @@
 # Content OS integrated release candidate
 
 This package includes the workspace, our pinned custom Postiz Lite image
-(full UI profile, pending acceptance), PostgreSQL, Redis, Temporal, and
+(full UI profile, cloud smoke test passed), PostgreSQL, Redis, Temporal, and
 OpenWA 5.13.0. All are part of the same Compose project. Docker with Compose
 is the prerequisite.
 
@@ -17,8 +17,5 @@ Do not share the .env file or session files. Never use down -v to stop
 the product unless you intend to erase its data.
 
 This is an integration candidate. The workspace does not yet dispatch
-live posts or WhatsApp messages. The full Postiz UI, account onboarding,
-OpenWA unlinked startup, package download and installation must be
-validated. Linking accounts and live publishing are not covered by
-automated cloud smoke tests. Registry access may be required to produce
-the bundle, and the first OpenWA start may retrieve its pinned npm release.
+live posts or WhatsApp messages. Cloud run 49093558523 verified the full Postiz UI, real synthetic channel discovery, OpenWA unlinked startup and workspace health. Account onboarding, archive installation and linked-session recovery still require validation. Linking accounts and live publishing are not covered by
+automated cloud smoke tests. OpenWA 5.13.0 and Chromium are installed in the image at build time. Registry access is required to produce the bundle, not to import it. Account pairing may require internet access.
