@@ -326,7 +326,7 @@ async function handle(req, res) {
   if(req.method==='GET'&&url.pathname==='/api/provider-control')return json(200,providerControl().overview());
   if(req.method==='GET'&&url.pathname==='/api/provider-lab')return json(200,providerLab().overview());
   if(req.method==='GET'&&url.pathname==='/api/postiz-workspace')return json(200,{...postizWorkspace().overview(),connection:await connections.client().postizStatus(),service:await services.status()});
-  if(req.method==='GET'&&url.pathname==='/api/local-publishers')return json(200,{postiz:await connections.client().postizStatus(),whatsapp:await local.waStatus(),product:connections.enabled});
+  if(req.method==='GET'&&url.pathname==='/api/local-publishers')return json(200,{postiz:await connections.client().postizStatus(),whatsapp:await local.waStatus(),product:connections.enabled,nativePreview:NATIVE_PREVIEW});
   if(req.method==='GET'&&url.pathname==='/api/platform-overview'){const client=connections.client();const [p,w]=await Promise.all([client.postizStatus(),client.waStatus()]);return json(200,{platforms:platformOverview({drafts:gallery().list(),history:brain().history,channels:p.channels,whatsapp:w,messages:messageBank().list(),previews:postizWorkspace().overview().previews}),source:'Latest 200 local gallery drafts; provider channels when authorized. Live performance is not imported.'});}
   if(req.method==='GET'&&url.pathname==='/api/whatsapp/rules')return json(200,{rules:waRules().list(),accounts:await waAccounts(),mode:'simulation',sending:false});
   if(req.method==='GET'&&url.pathname==='/api/whatsapp/drafts')return json(200,{drafts:messageBank().list()});
@@ -1204,7 +1204,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }));
   const open = () => spawn('cmd.exe', ['/c', 'start', '', `http://127.0.0.1:${PORT}/`], { stdio: 'ignore', detached: true }).unref();
   server.on('error', e => { if (e.code === 'EADDRINUSE') { if(CONTAINER_PREVIEW){console.error('Port 4517 is occupied; stop the other workspace first.');process.exit(1);}open(); process.exit(0); } throw e; }); // already running: just show it
-  server.listen(PORT, CONTAINER_PREVIEW&&!NATIVE_PREVIEW?'0.0.0.0':'127.0.0.1', () => { if(!CONTAINER_PREVIEW){void studio().pump().catch(e=>console.error('Studio worker:',e.message)); if(scheduler().overview().jobs.some(j=>j.state==='queued'||j.state==='running'))startScheduleWorker();} console.log(`Approval page: http://127.0.0.1:${PORT}/`); if (!CONTAINER_PREVIEW&&!process.argv.includes('--no-open')) open(); });
+  server.listen(PORT, CONTAINER_PREVIEW&&!NATIVE_PREVIEW?'0.0.0.0':'127.0.0.1', () => { if(!CONTAINER_PREVIEW){void studio().pump().catch(e=>console.error('Studio worker:',e.message)); if(scheduler().overview().jobs.some(j=>j.state==='queued'||j.state==='running'))startScheduleWorker();} console.log(`Approval page: http://127.0.0.1:${PORT}/`); if ((!CONTAINER_PREVIEW||NATIVE_PREVIEW)&&!process.argv.includes('--no-open')) open(); });
   if(!CONTAINER_PREVIEW)setInterval(()=>{void studio().pump().catch(e=>console.error('Studio worker:',e.message));},5000).unref();
   if(!CONTAINER_PREVIEW)setInterval(() => { if (sending == null && !editing && !planning && !studio().busy() && !sourceBusy && Date.now() - lastHit > 45 * 60e3) process.exit(0); }, 60e3); // close after 45 idle minutes
 }
