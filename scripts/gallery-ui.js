@@ -147,6 +147,7 @@ function accountsView(){
  async function refresh(){
   try{
    const [r,local]=await Promise.all([api('/api/accounts'),api('/api/local-publishers')]),y=r.youtube,l=r.linkedin,p=local.postiz,w=local.whatsapp;
+   if(local.nativePreview){content.replaceChildren(h('div',{class:'card'},h('h3',{},'Native Windows workspace'),h('p',{},'Postiz Lite and OpenWA are not yet included in the native Windows preview. Your library, planning and workflow simulations are available locally.'),h('button',{onclick:()=>osGo('platforms')},'View platform analysis')));status.textContent='No provider accounts connected.';return;}
    const key=h('input',{type:'password',autocomplete:'off',spellcheck:'false',placeholder:'Paste your Postiz API key','aria-label':'Postiz API key'});
    const connect=h('button',{class:'send',onclick:async()=>{connect.disabled=true;try{await api('/api/connections/postiz/connect',{key:key.value.trim()});key.value='';await refresh();status.textContent='Postiz API key verified and saved locally.'}catch(e){status.textContent=e.message}finally{connect.disabled=false;key.value=''}}},'Verify & connect');
    const groups=[...new Set(p.channels.map(c=>c.platform))];
