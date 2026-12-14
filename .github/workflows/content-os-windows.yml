@@ -1,0 +1,52 @@
+name: Content OS native Windows compatibility
+on:
+  push:
+    branches: [content-os-cloud-acceptance]
+    paths:
+      - 'desktop/windows/**'
+      - 'scripts/**'
+      - '.dockerignore'
+      - '.github/workflows/content-os-windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable-workspace:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          architecture: x64
+      - name: Build portable Windows workspace and bundled runtime
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'Content OS Windows stage'
+          & ./desktop/windows/build-portable.ps1 -Destination $stage
+          $archive = Join-Path $env:RUNNER_TEMP 'content-os-windows-x64-workspace-preview.zip'
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive
+          Get-FileHash -LiteralPath $archive -Algorithm SHA256
+      - name: Verify extracted archive using its own runtime
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'content-os-windows-x64-workspace-preview.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'Content OS fresh install'
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract
+          foreach ($line in Get-Content -LiteralPath (Join-Path $extract 'SHA256SUMS.txt')) {
+            $parts = $line -split '  ',2
+            $actual = (Get-FileHash -LiteralPath (Join-Path $extract $parts[1]) -Algorithm SHA256).Hash
+            if ($actual -ne $parts[0]) { throw 'Package checksum mismatch' }
+          }
+          & (Join-Path $extract 'runtime/node.exe') ./desktop/windows/test-portable.mjs $extract
+          if ($LASTEXITCODE -ne 0) { throw 'Native acceptance failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: content-os-windows-x64-workspace-preview
+          path: ${{ runner.temp }}/content-os-windows-x64-workspace-preview.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
