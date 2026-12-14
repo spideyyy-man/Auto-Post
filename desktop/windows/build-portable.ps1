@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$Destination)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 if (Test-Path -LiteralPath $Destination) { throw 'Destination already exists; choose a fresh directory.' }
-$node = (Get-Command node.exe -CommandType Application).Source
+$node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
 $version = & $node --version
 if ($LASTEXITCODE -ne 0 -or $version -notmatch '^v24\.') { throw 'Node.js 24 build runtime required.' }
 New-Item -ItemType Directory -Path $Destination | Out-Null
