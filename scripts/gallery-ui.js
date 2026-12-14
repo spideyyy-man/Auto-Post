@@ -221,6 +221,7 @@ function serviceAdminView(){
  async function refresh(){
   try{
    const s=await api('/api/admin/services'),wa=s.openwa,p=s.postiz;
+   if(s.nativePreview){body.replaceChildren(h('div',{class:'card'},h('h3',{},'Windows workspace preview'),h('p',{},'Content library and workflow simulation are available without Docker. Postiz Lite and OpenWA native services are not bundled in this preview.')));return;}
    if(s.packaged){
     const lite=s.postizLite;
     body.replaceChildren(h('div',{class:'os-grid'},
@@ -290,6 +291,7 @@ function postizWorkspaceView(){
    panel.replaceChildren(h('h3',{},'Local review history'),h('p',{class:'why'},'Source changes invalidate a preview. Archive obsolete previews and prepare a new one. Nothing here is queued for publishing.'),...data.previews.map(p=>h('div',{class:'card'},h('div',{class:'row'},h('span',{class:'tag'},platformLabel(p.payload.platform)),h('span',{class:'chip'},p.state==='archived'?'Archived':p.stale?'Stale source':'Offline preview')),h('h3',{},p.payload.title),h('p',{class:'why'},p.slot.slice(0,16).replace('T',' ')+' IST · '+(p.channel?.label||'Local channel')+' · revision '+p.revision),h('p',{class:'gallery-preview'},p.payload.body),...p.payload.assets.map(a=>h('div',{class:'gallery-media-row'},assetPreview(a),h('span',{},a.name))),p.state==='preview'?h('button',{onclick:()=>{if(window.confirm('Archive this local preview?'))void mutate('archive',{id:p.id})}},'Archive preview'):'')),data.previews.length?'':h('p',{class:'why'},'No preview history yet.'));return;
   }
   const lite=svc.postizLite||{},legacy=svc.postiz||{};
+  if(svc.nativePreview){panel.replaceChildren(h('div',{class:'card'},h('h3',{},'Postiz Lite native integration pending'),h('p',{},'This native Windows preview supports local planning only. No separate Docker installation is needed for the workspace.')));return;}
   if(svc.packaged){
    panel.replaceChildren(h('div',{class:'card'},h('div',{class:'os-platform-title'},h('h3',{},'Postiz Lite'),osStatus(conn.state)),h('p',{},lite.reachable?'Publishing engine is reachable.':'Publishing engine is starting or unavailable.'),h('p',{class:'why'},conn.channels.length+' discovered channels. Local planning is enabled; live Content OS dispatch remains disabled.'),h('div',{class:'row'},h('button',{class:'send',onclick:()=>osGo('accounts')},'Set up account connection'),h('a',{href:'http://127.0.0.1:4017/',target:'_blank',rel:'noopener noreferrer'},'Open Postiz Lite'),h('a',{href:'http://127.0.0.1:4017/api/docs',target:'_blank',rel:'noopener noreferrer'},'API documentation'))));return;
   }
