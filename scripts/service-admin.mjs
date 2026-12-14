@@ -14,7 +14,7 @@ const dockerPath=dockerCandidates.find(x=>fs.existsSync(x))||dockerCandidates[1]
 const source=path.join(postizRoot,'docker-compose.yaml'),compose=path.join(postizRoot,'compose.content-os.yaml'),envFile=path.join(postizRoot,'.env.content-os');
 const waInstalled=()=>fs.existsSync(path.join(waRoot,'node_modules','.bin','wa-automate.cmd'))&&fs.existsSync(path.join(waRoot,'start-openwa.ps1'));
 export function existingOpenWAEnv(env=process.env){
- if(env.OPENWA_BASE_URL||!waInstalled())return env;
+ if(env.CONTENT_OS_NATIVE_PREVIEW==='1'||env.OPENWA_BASE_URL||!waInstalled())return env;
  try{
   const line=fs.readFileSync(path.join(waRoot,'.env'),'utf8').split(/\r?\n/).find(x=>/^\s*WA_API_KEY\s*=/.test(x));
   if(!line)return env;
@@ -57,6 +57,7 @@ export function serviceAdmin(){
  const freeMB=()=>Math.floor(os.freemem()/1048576);
  async function probe(port){return new Promise(resolve=>{const s=net.createConnection({host:'127.0.0.1',port});let settled=false;const finish=v=>{if(settled)return;settled=true;s.destroy();resolve(v);};s.setTimeout(1500);s.once('connect',()=>finish(true));s.once('error',()=>finish(false));s.once('timeout',()=>finish(false));});}
  async function status(){
+  if(process.env.CONTENT_OS_NATIVE_PREVIEW==='1')return {nativePreview:true,memoryMB:freeMB(),postizLite:{reachable:false,state:'not-bundled'},openwa:{installed:false,reachable:false,readiness:'not-configured',configured:false},postiz:{staged:false,prepared:false,docker:false,reachable:false}};
   if(process.env.CONTENT_OS_PRODUCT_STACK==='1'&&process.env.CONTENT_OS_CONTAINER_PREVIEW==='1'){
    const client=localPublishers();
    const [connection,wa,postiz]=await Promise.all([client.postizStatus(),client.waStatus(),fetch('http://postiz:5000/api/docs-json',{redirect:'error',signal:AbortSignal.timeout(5000)}).then(r=>r.ok).catch(()=>false)]);
