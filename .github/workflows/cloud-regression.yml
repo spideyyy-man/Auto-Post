@@ -1,0 +1,19 @@
+name: Cloud regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [cloud-saas-migration]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test scripts/test-cloud-regression.mjs
+      - run: node scripts/test-studio-workspace.mjs

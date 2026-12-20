@@ -1,0 +1,19 @@
+{
+  "framework": null,
+  "buildCommand": null,
+  "rewrites": [
+    {
+      "source": "/",
+      "destination": "/api/preview"
+    },
+    {
+      "source": "/api/workspace",
+      "destination": "/api/preview"
+    }
+  ],
+  "functions": {
+    "api/preview.mjs": {
+      "includeFiles": "scripts/{content-os-experience-v2.html,studio-cloud-auth.js,studio-cloud-client.js}"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+import fs from 'node:fs';
+import {createStudioCloudApi} from './studio-cloud-api.mjs';
+const read=name=>fs.readFileSync(new URL(name,import.meta.url),'utf8');
+export function createCloudPreview(config){
+ const api=createStudioCloudApi(config);
+ const publicConfig=JSON.stringify({supabaseUrl:config.url,supabasePublishableKey:config.publishableKey}).replace(/</g,'\\u003c');
+ const auth=read('studio-cloud-auth.js'),client=read('studio-cloud-client.js');
+ const login=`const cloudConfig=${publicConfig};
+ const gate=document.createElement('dialog');
+ gate.innerHTML='<form id="cloud-login"><h2>Content OS · Private preview</h2><label>Email <input name="email" type="email" required autocomplete="username"></label><label>Password <input name="password" type="password" required autocomplete="current-password"></label><button type="submit">Sign in</button><p role="status"></p></form>';
+ document.body.append(gate);gate.addEventListener('cancel',e=>e.preventDefault());gate.showModal();
+ gate.querySelector('form').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,b=f.querySelector('button');b.disabled=true;try{await studioCloudSignIn(f.elements.email.value,f.elements.password.value,cloudConfig);f.reset();const result=await window.startCloudStudio();if(!result)throw Error('Workspace unavailable');gate.close();}catch{f.querySelector('[role=status]').textContent='Unable to sign in or load workspace.';}finally{b.disabled=false;}});
+ `;
+ const html=read('content-os-experience-v2.html').replace('localStorage.setItem(key,JSON.stringify(state));','/* Cloud authority */').replace(/let state;try\{[^\n]*\n/,'let state=fresh();\n').replace('</script>','\n'+auth+'\n'+client+'\n'+login+'\n</script>');
+ return async req=>{const p=new URL(req.url).pathname;if(p==='/api/workspace')return api(req);if(p!=='/'||req.method!=='GET')return new Response('Not found',{status:404});return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' "+new URL(config.url).origin+"; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});};
+}
