@@ -45,3 +45,20 @@ test('unsupported method does not reach storage',async()=>{
  const res=await api(new Request('https://example.invalid/api/workspace',{method:'DELETE',headers:{Authorization:'Bearer a'}}));
  assert.equal(res.status,405);
 });
+
+test('preview router serves shell, protects workspace and rejects unknown paths',async()=>{
+ const {createCloudPreview}=await import('./studio-cloud-preview.mjs');
+ const preview=createCloudPreview({url:'https://example.invalid',serviceKey:'synthetic-server-secret',publishableKey:'synthetic-public',fetcher:()=>{throw Error('Unexpected network')}});
+ const root=await preview(new Request('https://preview.invalid/'));
+ assert.equal(root.status,200);
+ assert.match(root.headers.get('content-type'),/text\/html/);
+ assert.equal(root.headers.get('cache-control'),'no-store');
+ assert.match(root.headers.get('content-security-policy'),/frame-ancestors 'none'/);
+ const html=await root.text();
+ assert.ok(html.includes('synthetic-public'));assert.ok(!html.includes('synthetic-server-secret'));
+ assert.equal((await preview(new Request('https://preview.invalid/api/workspace'))).status,401);
+ for(const path of ['/unknown','/scripts/studio-cloud-store.mjs','/api/workspace/']){
+  assert.equal((await preview(new Request('https://preview.invalid'+path))).status,404);
+ }
+ assert.equal((await preview(new Request('https://preview.invalid/',{method:'POST'}))).status,404);
+});
