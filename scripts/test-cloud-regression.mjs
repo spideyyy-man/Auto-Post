@@ -110,3 +110,12 @@ test('write RPC returning null becomes a version conflict',async()=>{
  const res=await api(new Request('https://example.invalid/api/workspace',{method:'POST',headers:{Authorization:'Bearer valid','Content-Type':'application/json'},body:JSON.stringify({version:0,op:{type:'account',platform:'LinkedIn',label:'Demo'}})}));
  assert.equal(res.status,409);
 });
+
+test('Vercel publishes only the dedicated static output directory',async()=>{
+ const {readFile,readdir}=await import('node:fs/promises');
+ const config=JSON.parse(await readFile(new URL('../vercel.json',import.meta.url),'utf8'));
+ assert.equal(config.outputDirectory,'cloud-preview-static');
+ const files=await readdir(new URL('../cloud-preview-static/',import.meta.url));
+ assert.deepEqual(files.sort(),['robots.txt']);
+ assert.match(await readFile(new URL('../cloud-preview-static/robots.txt',import.meta.url),'utf8'),/Disallow: \/\s*$/);
+});
