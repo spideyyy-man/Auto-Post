@@ -119,3 +119,82 @@ test('Vercel publishes only the dedicated static output directory',async()=>{
  assert.deepEqual(files.sort(),['robots.txt']);
  assert.match(await readFile(new URL('../cloud-preview-static/robots.txt',import.meta.url),'utf8'),/Disallow: \/\s*$/);
 });
+
+test('cloud planning lifecycle persists across API instances without publishing',async()=>{
+ const id='11111111-1111-4111-8111-111111111111';
+ let row=null,writes=0;
+ const config={url:'https://example.invalid',writeCapability:'mock-proof',publishableKey:'mock-public',fetcher:async(target,opts={})=>{
+  const u=new URL(target),method=opts.method||'GET';
+  assert.equal(opts.headers.Authorization,'Bearer synthetic');
+  assert.equal(opts.headers.apikey,'mock-public');
+  if(u.pathname==='/auth/v1/user')return Response.json({id});
+  if(u.pathname==='/rest/v1/cos_studio_state'){
+   assert.equal(method,'GET');assert.equal(u.searchParams.get('owner_id'),'eq.'+id);
+   return Response.json(row?[structuredClone(row)]:[]);
+  }
+  assert.equal(u.pathname,'/rest/v1/rpc/cos_preview_write');
+  assert.equal(method,'POST');
+  assert.equal(opts.headers['x-cos-preview-proof'],'mock-proof');
+  const body=JSON.parse(opts.body);
+  assert.deepEqual(Object.keys(body).sort(),['p_payload','p_version']);
+  if(body.p_version===null){
+   assert.equal(body.p_payload,null);
+   row??={version:0,payload:fresh()};
+  }else{
+   if(body.p_version!==row.version)return Response.json(null);
+   row={version:row.version+1,payload:structuredClone(body.p_payload)};
+   writes++;
+  }
+  return Response.json(structuredClone(row));
+ }};
+ let api=createStudioCloudApi(config),current;
+ const endpoint='https://example.invalid/api/workspace',headers={Authorization:'Bearer synthetic'};
+ async function read(){
+  const r=await api(new Request(endpoint,{headers}));assert.equal(r.status,200);
+  const data=await r.json();assert.equal(data.publishing,false);assert.equal(data.connectionsLive,false);
+  assert.equal(data.galleryAvailable,false);return data;
+ }
+ async function command(op,status=200,version=current.version){
+  const previous=structuredClone(row),previousWrites=writes;
+  const res=await api(new Request(endpoint,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({version,op})}));
+  const data=await res.json();assert.equal(res.status,status,JSON.stringify(data));
+  if(status===200){
+   assert.equal(data.version,version+1);assert.equal(data.publishing,false);assert.equal(data.connectionsLive,false);current=data;
+  }else{
+   assert.deepEqual(row,previous);assert.equal(writes,previousWrites);
+  }
+  return data;
+ }
+ current=await read();assert.equal(current.version,0);
+ await command({type:'account',platform:'LinkedIn',label:'Synthetic A'});
+ await command({type:'account',platform:'YouTube',label:'Synthetic B'});
+ await command({type:'reference',label:'Synthetic reference'});
+ const [a,b]=current.state.accounts,ref=current.state.library[0];
+ assert.equal(a.connected,false);assert.equal(b.connected,false);
+ const at=Date.now()+3600000;
+ const op={type:'plan',mode:'shared',when:'later',approval:true,at,targets:[a,b].map(x=>({account:x.id,reference:ref.id,revision:ref.revision}))};
+ await command({...op,at:Date.now()-60000},400);
+ await command(op,409,current.version-1);
+ await command({...op,targets:[op.targets[0],op.targets[0]]},400);
+ await command(op);
+ const plan=current.state.plans[0];assert.equal(plan.status,'review');assert.equal(plan.at,at);assert.equal(plan.targets.length,2);
+ assert.equal(current.state.notifications.length,1);
+ await command(op,409);
+ await command({type:'approve',id:plan.id});
+ assert.equal(current.state.plans[0].status,'approved');
+ await command({type:'approve',id:plan.id},409);
+ await command({type:'plan',mode:'individual',when:'draft',approval:true,targets:[op.targets[0]]});
+ assert.equal(current.state.plans[1].status,'draft');
+ await command({type:'plan',mode:'shared',when:'later',approval:true,at:at+3600000,targets:[op.targets[0]]});
+ const second=current.state.plans[2];assert.equal(second.status,'review');
+ await command({type:'changes',id:second.id});assert.equal(current.state.plans[2].status,'changes');
+ await command({type:'enable',id:a.id,value:false});
+ assert.equal(current.state.plans[0].stale,true);
+ await command({type:'plan',mode:'shared',when:'now',approval:true,targets:[op.targets[0]]},409);
+ await command({type:'cancel',id:plan.id});assert.equal(current.state.plans[0].status,'cancelled');
+ await command({type:'read-notifications'});assert.ok(current.state.notifications.every(n=>n.read));
+ const saved=structuredClone(current);
+ api=createStudioCloudApi(config);
+ assert.deepEqual(await read(),saved);
+ assert.equal(row.version,writes);
+});
