@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyStudioCommand} from './studio-cloud-rules.mjs';
+import {applyStudioCommand,isPlanStale} from './studio-cloud-rules.mjs';
 import {createStudioCloudApi} from './studio-cloud-api.mjs';
 const fresh=()=>({accounts:[],library:[],plans:[],prefs:{approval:true,notifications:true,timezone:'Asia/Kolkata'},notifications:[]});
 test('original account rules preserve input and reject duplicates',()=>{
@@ -15,7 +15,7 @@ test('unauthenticated API never accesses storage',async()=>{
 
 test('authenticated tenant cannot read or update another tenant via supplied owner',async()=>{
  const a='11111111-1111-4111-8111-111111111111',b='22222222-2222-4222-8222-222222222222';
- const rows=new Map([[a,{version:0,payload:fresh()}],[b,{version:0,payload:{...fresh(),accounts:[{id:'private',label:'Tenant B'}]}}]]);
+ const rows=new Map([[a,{version:0,payload:fresh()}],[b,{version:0,payload:{...fresh(),accounts:[{id:'private',label:'Tenant B'}],library:[{id:'private-reference',label:'Private reference',revision:1,type:'Placeholder'}]}}]]);
  const calls=[];
  const api=createStudioCloudApi({url:'https://example.invalid',writeCapability:'mock-server',publishableKey:'mock-public',fetcher:async(target,opts={})=>{
   const u=new URL(target);const method=opts.method||'GET';
@@ -43,6 +43,8 @@ test('authenticated tenant cannot read or update another tenant via supplied own
  const write=await api(new Request(endpoint,{method:'POST',headers:{Authorization:'Bearer a','Content-Type':'application/json'},body:JSON.stringify({owner_id:b,version:0,op:{type:'account',platform:'LinkedIn',label:'Tenant A'}})}));
  assert.equal(write.status,200);assert.equal(rows.get(a).version,1);assert.equal(rows.get(b).version,0);assert.equal(rows.get(b).payload.accounts[0].label,'Tenant B');
  assert.deepEqual(calls.map(c=>c.method),['GET','GET','POST']);
+ const forbidden=await api(new Request(endpoint,{method:'POST',headers:{Authorization:'Bearer a','Content-Type':'application/json'},body:JSON.stringify({version:1,op:{type:'update-reference',id:'private-reference',revision:1,label:'Intruder',metadata:{format:'text',stage:'ready',platforms:[]}}})}));
+ assert.equal(forbidden.status,409);assert.equal(rows.get(a).version,1);assert.equal(rows.get(b).version,0);assert.equal(rows.get(b).payload.library[0].label,'Private reference');assert.deepEqual(calls.map(c=>c.method),['GET','GET','POST','GET']);
 });
 test('unsupported method does not reach storage',async()=>{
  const api=createStudioCloudApi({url:'https://example.invalid',writeCapability:'mock',publishableKey:'mock',fetcher:async(target)=>{
@@ -63,6 +65,9 @@ test('preview router serves shell, protects workspace and rejects unknown paths'
  assert.match(root.headers.get('content-security-policy'),/frame-ancestors 'none'/);
  const html=await root.text();
  assert.ok(html.includes('synthetic-public'));assert.ok(!html.includes('synthetic-server-secret'));
+ assert.match(html,/cloud-reference-form/);assert.match(html,/edit-cloud-reference/);
+ const {Script}=await import('node:vm');
+ const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];assert.ok(scripts.length>0);for(const [,source] of scripts)new Script(source);
  assert.equal((await preview(new Request('https://preview.invalid/api/workspace'))).status,401);
  for(const path of ['/unknown','/scripts/studio-cloud-store.mjs','/api/workspace/']){
   assert.equal((await preview(new Request('https://preview.invalid'+path))).status,404);
@@ -197,4 +202,82 @@ test('cloud planning lifecycle persists across API instances without publishing'
  api=createStudioCloudApi(config);
  assert.deepEqual(await read(),saved);
  assert.equal(row.version,writes);
+ // New metadata must survive a fresh API instance without altering legacy rows.
+ await command({type:'reference',label:'Synthetic metadata',metadata:{format:'image',stage:'ready',platforms:['YouTube']}});
+ const managed=current.state.library.at(-1);
+ await command({type:'plan',mode:'shared',when:'now',approval:true,targets:[{account:b.id,reference:managed.id,revision:managed.revision}]});
+ const review=current.state.plans.at(-1);
+ await command({type:'update-reference',id:managed.id,revision:managed.revision,label:'Revised',metadata:{format:'image',stage:'needs-changes',platforms:['YouTube']}});
+ assert.equal(current.state.plans.at(-1).stale,true);
+ await command({type:'approve',id:review.id},409);
+ const updated=structuredClone(current);api=createStudioCloudApi(config);assert.deepEqual(await read(),updated);
+ assert.equal(current.state.library[0].id,ref.id);assert.equal(row.version,writes);
+});
+
+test('reference intelligence preserves legacy placeholders and invalidates old plan revisions',()=>{
+ let state=fresh();
+ const command=op=>{state=applyStudioCommand(state,op)};
+ const metadata={format:'video',stage:'ready',platforms:['YouTube','LinkedIn']};
+ command({type:'account',platform:'LinkedIn',label:'Synthetic'});
+ command({type:'account',platform:'Instagram',label:'Synthetic'});
+ const [a,b]=state.accounts;
+ command({type:'reference',label:'Legacy'});
+ const legacy=structuredClone(state.library[0]);
+ const makePlan=(r,account)=>({type:'plan',mode:'shared',when:'now',approval:true,targets:[{account:account.id,reference:r.id,revision:r.revision}]});
+ command(makePlan(legacy,b));assert.equal(isPlanStale(state,state.plans[0]),false);
+ command({type:'reference',label:'Metadata',metadata:{...metadata,stage:'draft'}});
+ let ref=state.library[1];assert.equal(ref.eligible,false);
+ const reject=(op,code)=>{const copy=structuredClone(state);assert.throws(()=>applyStudioCommand(state,op),e=>e.code===code);assert.deepEqual(state,copy)};
+ reject(makePlan(ref,a),409);
+ reject({type:'reference',label:'Invalid',metadata:{...metadata,platforms:['unknown']}},400);
+ reject({type:'reference',label:'Invalid',metadata:{...metadata,platforms:['LinkedIn','LinkedIn']}},400);
+ reject({type:'reference',label:'Invalid',metadata:{...metadata,format:'invalid'}},400);
+ reject({type:'reference',label:'Invalid',metadata:{...metadata,stage:'published'}},400);
+ reject({type:'reference',label:'Invalid',metadata:{...metadata,platforms:'LinkedIn'}},400);
+ reject({type:'update-reference',id:ref.id,revision:0,label:ref.label,metadata},409);
+ command({type:'update-reference',id:ref.id,revision:1,label:ref.label,metadata:{...metadata,credentials:'do-not-store',body:'do-not-store'}});
+ ref=state.library[1];assert.equal(ref.revision,2);assert.equal(ref.eligible,true);
+ assert.deepEqual(ref.metadata,{format:'video',stage:'ready',platforms:['LinkedIn','YouTube']});
+ reject({type:'update-reference',id:ref.id,revision:2,label:ref.label,metadata},400);
+ reject(makePlan(ref,b),409);
+ command(makePlan(ref,a));
+ const planned=state.plans[1];assert.equal(isPlanStale(state,planned),false);
+ reject({type:'plan',mode:'shared',when:'now',approval:true,targets:[null]},400);
+ command({type:'update-reference',id:ref.id,revision:2,label:'Updated',metadata:{...metadata,stage:'needs-changes'}});
+ assert.equal(state.library[1].revision,3);assert.equal(isPlanStale(state,planned),true);
+ reject({type:'approve',id:planned.id},409);
+ reject(makePlan(ref,a),409);
+ assert.deepEqual(state.library[0],legacy);assert.equal(isPlanStale(state,state.plans[0]),false);
+ command({type:'update-reference',id:ref.id,revision:3,label:'Updated',metadata:{...metadata,platforms:[]}});
+ command(makePlan(state.library[1],b));
+ command({type:'approve',id:state.plans[2].id});assert.equal(state.plans[2].status,'approved');
+});
+
+test('cloud reference editor renders metadata, escapes labels and submits revision with intended platforms',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const {createContext,runInContext}=await import('node:vm');
+ const handlers={},elements=new Map(),commands=[];
+ const element=id=>{if(!elements.has(id))elements.set(id,{value:'',innerHTML:'',focus(){},showModal(){this.open=true},close(){this.open=false},addEventListener(){}});return elements.get(id)};
+ const ref={id:'r1',label:'<b>Private label</b>',revision:4,type:'Content metadata',eligible:true,metadata:{format:'video',stage:'ready',platforms:['YouTube']}};
+ const context=createContext({
+  state:{library:[ref],accounts:[{id:'a',platform:'YouTube',enabled:true}]},
+  platforms:['LinkedIn','YouTube'],draft:null,page:'Library',dialogContext:null,
+  library(){},createReference(){},opts(){},savePlan(){},empty:s=>s,render(){},notify(){},
+  $:element,esc:v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),
+  document:{addEventListener:(name,fn)=>{(handlers[name]??=[]).push(fn)}},window:{},
+  command:op=>{commands.push(JSON.parse(JSON.stringify(op)));return {state:{}}}
+ });
+ runInContext(await readFile(new URL('./studio-cloud-client.js',import.meta.url),'utf8'),context);
+ assert.match(runInContext('library()',context),/&lt;b&gt;Private label/);
+ assert.match(runInContext('library()',context),/Ready for planning/);
+ assert.match(runInContext('library()',context),/YouTube/);
+ runInContext('openCloudReference(state.library[0]); studioRequest=async op=>command(op);',context);
+ assert.equal(element('workspace-dialog').open,true);
+ assert.match(element('dialog-content').innerHTML,/Revision|revision/);
+ element('cloud-ref-name').value='Revised';element('cloud-ref-format').value='video';
+ element('cloud-ref-stage').value='ready';element('cloud-ref-platforms').selectedOptions=[{value:'YouTube'}];
+ const e={target:{id:'cloud-reference-form'},preventDefault(){},stopImmediatePropagation(){}};
+ for(const handler of handlers.submit)await handler(e);
+ assert.deepEqual(commands,[{type:'update-reference',id:'r1',revision:4,label:'Revised',metadata:{format:'video',stage:'ready',platforms:['YouTube']}}]);
+ assert.equal(element('workspace-dialog').open,false);
 });

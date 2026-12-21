@@ -1,9 +1,9 @@
 import {createStudioCloudStore} from './studio-cloud-store.mjs';
-import {applyStudioCommand} from './studio-cloud-rules.mjs';
+import {applyStudioCommand,isPlanStale} from './studio-cloud-rules.mjs';
 // Server-only handler; caller must supply deployment secrets, never browser config.
 export function createStudioCloudApi({url,writeCapability,publishableKey,fetcher=fetch}){
  const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
- const view=row=>({version:row.version,state:{...row.payload,plans:row.payload.plans.map(p=>({...p,stale:p.targets.some(t=>!row.payload.accounts.some(a=>a.id===t.account&&a.enabled)||!row.payload.library.some(r=>r.id===t.reference&&r.revision===t.revision&&r.eligible!==false))}))},galleryAvailable:false,publishing:false,connectionsLive:false});
+ const view=row=>({version:row.version,state:{...row.payload,plans:row.payload.plans.map(p=>({...p,stale:isPlanStale(row.payload,p)}))},galleryAvailable:false,publishing:false,connectionsLive:false});
  return async function handle(req){
   try{
    const token=req.headers.get('authorization');
