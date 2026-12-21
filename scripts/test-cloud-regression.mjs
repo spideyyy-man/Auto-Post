@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyStudioCommand,isPlanStale} from './studio-cloud-rules.mjs';
+import {applyStudioCommand,isPlanStale,buildPlanningInsights} from './studio-cloud-rules.mjs';
 import {createStudioCloudApi} from './studio-cloud-api.mjs';
 const fresh=()=>({accounts:[],library:[],plans:[],prefs:{approval:true,notifications:true,timezone:'Asia/Kolkata'},notifications:[]});
 test('original account rules preserve input and reject duplicates',()=>{
@@ -39,7 +39,7 @@ test('authenticated tenant cannot read or update another tenant via supplied own
  }});
  const endpoint='https://example.invalid/api/workspace?owner_id='+b;
  const read=await api(new Request(endpoint,{headers:{Authorization:'Bearer a'}}));
- assert.equal(read.status,200);assert.deepEqual((await read.json()).state.accounts,[]);
+ assert.equal(read.status,200);const readData=await read.json();assert.deepEqual(readData.state.accounts,[]);assert.deepEqual(readData.planningInsights.accounts,[]);
  const write=await api(new Request(endpoint,{method:'POST',headers:{Authorization:'Bearer a','Content-Type':'application/json'},body:JSON.stringify({owner_id:b,version:0,op:{type:'account',platform:'LinkedIn',label:'Tenant A'}})}));
  assert.equal(write.status,200);assert.equal(rows.get(a).version,1);assert.equal(rows.get(b).version,0);assert.equal(rows.get(b).payload.accounts[0].label,'Tenant B');
  assert.deepEqual(calls.map(c=>c.method),['GET','GET','POST']);
@@ -65,7 +65,7 @@ test('preview router serves shell, protects workspace and rejects unknown paths'
  assert.match(root.headers.get('content-security-policy'),/frame-ancestors 'none'/);
  const html=await root.text();
  assert.ok(html.includes('synthetic-public'));assert.ok(!html.includes('synthetic-server-secret'));
- assert.match(html,/cloud-reference-form/);assert.match(html,/edit-cloud-reference/);
+ assert.match(html,/cloud-reference-form/);assert.match(html,/edit-cloud-reference/);assert.ok(html.includes('opts(d.shared,d.targets)'));assert.ok(html.includes('opts(d.individual[id],[id])'));assert.ok(html.includes('r.id===refs[i]&&cloudReferenceFits(r,acct(account))'));
  const {Script}=await import('node:vm');
  const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];assert.ok(scripts.length>0);for(const [,source] of scripts)new Script(source);
  assert.equal((await preview(new Request('https://preview.invalid/api/workspace'))).status,401);
@@ -260,7 +260,8 @@ test('cloud reference editor renders metadata, escapes labels and submits revisi
  const element=id=>{if(!elements.has(id))elements.set(id,{value:'',innerHTML:'',focus(){},showModal(){this.open=true},close(){this.open=false},addEventListener(){}});return elements.get(id)};
  const ref={id:'r1',label:'<b>Private label</b>',revision:4,type:'Content metadata',eligible:true,metadata:{format:'video',stage:'ready',platforms:['YouTube']}};
  const context=createContext({
-  state:{library:[ref],accounts:[{id:'a',platform:'YouTube',enabled:true}]},
+  state:{library:[ref],accounts:[{id:'a',label:'Synthetic Video',platform:'YouTube',enabled:true},{id:'b',label:'Synthetic Other',platform:'LinkedIn',enabled:true}]},
+  filterPlatform:'all',filterAccount:'all',analytics(){},kpi:(l,v)=>l+': '+v,
   platforms:['LinkedIn','YouTube'],draft:null,page:'Library',dialogContext:null,
   library(){},createReference(){},opts(){},savePlan(){},empty:s=>s,render(){},notify(){},
   $:element,esc:v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),
@@ -268,6 +269,16 @@ test('cloud reference editor renders metadata, escapes labels and submits revisi
   command:op=>{commands.push(JSON.parse(JSON.stringify(op)));return {state:{}}}
  });
  runInContext(await readFile(new URL('./studio-cloud-client.js',import.meta.url),'utf8'),context);
+ runInContext('function acct(id){return state.accounts.find(a=>a.id===id)}',context);
+ assert.match(runInContext("opts('', ['a'])",context),/Private label/);
+ assert.doesNotMatch(runInContext("opts('', ['b'])",context),/Private label/);
+ assert.match(runInContext("opts('', ['a','b'])",context),/No matching references/);
+ context.insights=buildPlanningInsights(context.state);
+ runInContext('cloudPlanningInsights=insights;filterPlatform="YouTube"',context);
+ assert.match(runInContext('analytics()',context),/Synthetic Video/);
+ assert.doesNotMatch(runInContext('analytics()',context),/Synthetic Other/);
+ assert.match(runInContext('analytics()',context),/Video: 1/);
+ assert.match(runInContext('analytics()',context),/No performance data is available/);
  assert.match(runInContext('library()',context),/&lt;b&gt;Private label/);
  assert.match(runInContext('library()',context),/Ready for planning/);
  assert.match(runInContext('library()',context),/YouTube/);
@@ -280,4 +291,44 @@ test('cloud reference editor renders metadata, escapes labels and submits revisi
  for(const handler of handlers.submit)await handler(e);
  assert.deepEqual(commands,[{type:'update-reference',id:'r1',revision:4,label:'Revised',metadata:{format:'video',stage:'ready',platforms:['YouTube']}}]);
  assert.equal(element('workspace-dialog').open,false);
+});
+
+test('planning insights separate platform coverage, legacy references, destination statuses and attention',()=>{
+ const stamp=1800000000000;
+ let s=fresh(),clock=stamp;
+ const command=op=>{s=applyStudioCommand(s,op,{now:()=>clock})};
+ for(const [platform,label] of [['YouTube','Video'],['LinkedIn','Text'],['Instagram','Disabled']])command({type:'account',platform,label});
+ const [a,b,c]=s.accounts;
+ const add=(label,format,stage,platforms)=>command({type:'reference',label,metadata:{format,stage,platforms}});
+ add('Video ready','video','ready',['YouTube']);
+ add('Any ready','image','ready',[]);
+ add('Not ready','text','draft',['LinkedIn']);
+ command({type:'reference',label:'Legacy'});
+ const [video,image,draft,legacy]=s.library;
+ const target=(acct,ref)=>({account:acct.id,reference:ref.id,revision:ref.revision});
+ const plan=(targets,when='now',at,approval=true)=>command({type:'plan',mode:'shared',targets,when,at,approval});
+ plan([target(a,image),target(b,image)],'later',stamp+900000);
+ plan([target(b,legacy)],'draft');
+ plan([target(a,video)]);command({type:'changes',id:s.plans.at(-1).id});
+ plan([target(c,image)],'now',null,false);command({type:'enable',id:c.id,value:false});
+ plan([target(a,video)]);command({type:'cancel',id:s.plans.at(-1).id});
+ plan([target(b,image)]);command({type:'approve',id:s.plans.at(-1).id});
+ const before=structuredClone(s);
+ let result=buildPlanningInsights(s,{now:()=>stamp});
+ let [x,y,z]=result.accounts;
+ assert.equal(x.readyReferences,2);assert.equal(x.legacyReferences,1);
+ assert.equal(x.formats.video,1);assert.equal(x.formats.image,1);
+ assert.equal(y.readyReferences,1);assert.equal(y.formats.video,0);assert.equal(y.formats.text,0);assert.equal(y.legacyReferences,1);
+ assert.equal(z.readyReferences,0);assert.equal(z.legacyReferences,0);assert.equal(z.enabled,false);
+ assert.deepEqual(x.targets,{draft:0,review:1,planned:0,approved:0,changes:1,cancelled:1});
+ assert.deepEqual(y.targets,{draft:1,review:1,planned:0,approved:1,changes:0,cancelled:0});
+ assert.equal(x.attention,1);assert.equal(y.attention,0);assert.equal(z.attention,1);
+ result=buildPlanningInsights(s,{now:()=>stamp+900000});
+ assert.equal(result.accounts[0].attention,2);assert.equal(result.accounts[1].attention,1);
+ assert.deepEqual(s,before);
+ assert.ok(!JSON.stringify(result).includes('Legacy'));
+ command({type:'update-reference',id:image.id,revision:image.revision,label:'Updated',metadata:{format:'image',stage:'needs-changes',platforms:[]}});
+ result=buildPlanningInsights(s,{now:()=>stamp});
+ assert.equal(result.accounts[0].attention,2);assert.equal(result.accounts[1].attention,2);
+ assert.equal(result.accounts[1].readyReferences,0);
 });

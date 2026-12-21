@@ -1,5 +1,5 @@
 // The Studio backend is the authority; no browser-local data import.
-let studioVersion=null,studioBusy=false,studioReady=false;
+let studioVersion=null,studioBusy=false,studioReady=false,cloudPlanningInsights=null;
 
 let studioLocked=[],studioPriorFocus=null;
 function setStudioBusy(value,op){
@@ -27,8 +27,8 @@ async function studioRequest(op){
  try{
   const r=await fetch('/api/workspace',{method:op?'POST':'GET',headers:{'Authorization':'Bearer '+STUDIO_TOKEN,...(op?{'content-type':'application/json'}:{})},...(op?{body:JSON.stringify({op,version:studioVersion})}:{})});
   const data=await r.json();
-  if(!r.ok){if(r.status===409){const refresh=await fetch('/api/workspace',{headers:{'Authorization':'Bearer '+STUDIO_TOKEN}});if(refresh.ok){const current=await refresh.json();state=current.state;studioVersion=current.version;render()}}throw Error(data.error||'Could not save or load the workspace. Try again.')}
-  state=data.state;studioVersion=data.version;studioReady=true;render();
+  if(!r.ok){if(r.status===409){const refresh=await fetch('/api/workspace',{headers:{'Authorization':'Bearer '+STUDIO_TOKEN}});if(refresh.ok){const current=await refresh.json();state=current.state;studioVersion=current.version;cloudPlanningInsights=current.planningInsights;render()}}throw Error(data.error||'Could not save or load the workspace. Try again.')}
+  state=data.state;studioVersion=data.version;cloudPlanningInsights=data.planningInsights;studioReady=true;render();
   const notice=document.querySelector('.notice');if(notice)notice.textContent='Studio: private reference library. External gallery and publishing are disabled.';
   return data;
  }catch(e){notify(e.message);return null}finally{setStudioBusy(false,op)}
@@ -73,7 +73,34 @@ document.addEventListener('submit',async e=>{
   notify('Reference saved. Publishing is disabled.');
  }
 },true);
-opts=value=>'<option value="">Select a content reference</option>'+state.library.filter(p=>p.eligible!==false).map(p=>'<option value="'+esc(p.id)+'" '+(p.id===value?'selected':'')+'>'+esc(p.label)+' Â· '+esc(p.metadata?cloudFormats[p.metadata.format]+' / '+(p.metadata.platforms.join(', ')||'Any platform'):p.type)+'</option>').join('');
+opts=(value,accountIds=[])=>{
+ const refs=state.library.filter(r=>r.eligible!==false&&accountIds.every(id=>cloudReferenceFits(r,acct(id))));
+ return '<option value="">'+(refs.length?'Select a content reference':'No matching references')+'</option>'+refs.map(p=>'<option value="'+esc(p.id)+'" '+(p.id===value?'selected':'')+'>'+esc(p.label)+' / '+esc(p.metadata?cloudFormats[p.metadata.format]+' / '+(p.metadata.platforms.join(', ')||'Any platform'):p.type)+'</option>').join('');
+};
+function cloudPlanningScope(){
+ const accounts=state.accounts,availablePlatforms=[...new Set(accounts.map(a=>a.platform))];
+ if(filterPlatform!=='all'&&!availablePlatforms.includes(filterPlatform))filterPlatform='all';
+ const scoped=accounts.filter(a=>filterPlatform==='all'||a.platform===filterPlatform);
+ if(filterAccount!=='all'&&!scoped.some(a=>a.id===filterAccount))filterAccount='all';
+ return {
+  controls:'<div class="toolbar"><select id="filter-platform" aria-label="Platform"><option value="all">All platforms</option>'+availablePlatforms.map(p=>'<option value="'+esc(p)+'" '+(p===filterPlatform?'selected':'')+'>'+esc(p)+'</option>').join('')+'</select><select id="filter-account" aria-label="Account"><option value="all">All accounts</option>'+scoped.map(a=>'<option value="'+esc(a.id)+'" '+(a.id===filterAccount?'selected':'')+'>'+esc(a.label+' / '+a.platform+(a.enabled?'':' (disabled)'))+'</option>').join('')+'</select></div>',
+  accounts:scoped.filter(a=>filterAccount==='all'||a.id===filterAccount)
+ };
+}
+analytics=()=>{
+ const scope=cloudPlanningScope();
+ const rows=(cloudPlanningInsights?.accounts||[]).filter(r=>scope.accounts.some(a=>a.id===r.id));
+ const total=f=>rows.reduce((sum,r)=>sum+f(r),0);
+ const open=r=>r.targets.review+r.targets.planned+r.targets.approved+r.targets.changes;
+ const group='<div class="card"><div class="row between"><h2>Planning analytics</h2>'+scope.controls+'</div><p class="muted">Internal workspace activity only. Each planned destination is counted once per account; one shared plan can count for multiple destinations.</p></div>';
+ if(!cloudPlanningInsights)return group+'<div class="card stack">'+empty('Planning data unavailable until the workspace loads.')+'</div>';
+ const stats='<div class="grid" style="margin-top:14px">'+kpi('Open plan destinations',total(open),'Non-draft, non-cancelled plans')+kpi('Awaiting approval',total(r=>r.targets.review),'Destination reviews')+kpi('Needs attention',total(r=>r.attention),'Changes requested, stale plans or planned times passed')+kpi('Draft destinations',total(r=>r.targets.draft),'Not scheduled')+'</div>';
+ const detail='<div class="card stack"><h2>Content coverage by account</h2><p class="muted">Ready references match the intended platforms you selected. Legacy placeholders are shown separately; actual platform compatibility is not verified.</p>'+(rows.length?'<div class="tablewrap" role="region" aria-label="Planning coverage" tabindex="0"><table><thead><tr><th>Account</th><th>Ready references</th><th>Legacy</th><th>Ready formats</th><th>Open destinations</th><th>Needs attention</th></tr></thead><tbody>'+rows.map(r=>{
+  const a=scope.accounts.find(x=>x.id===r.id),formats=Object.entries(r.formats).filter(([,n])=>n>0).map(([f,n])=>cloudFormats[f]+': '+n).join(', ');
+  return '<tr><td>'+esc(a.label)+'<br><small>'+esc(a.platform+(a.enabled?'':' / disabled'))+'</small></td><td>'+esc(r.readyReferences)+'</td><td>'+esc(r.legacyReferences)+'</td><td>'+esc(formats||'None')+'</td><td>'+esc(open(r))+'</td><td>'+esc(r.attention)+'</td></tr>';
+ }).join('')+'</tbody></table></div>':empty('Add a planning account to see content coverage.'))+'</div>';
+ return group+stats+detail+'<div class="card stack"><h2>Live performance</h2>'+empty('Views, impressions, engagement and audience metrics require a live account connection. No performance data is available.')+'</div>';
+};
 savePlan=async()=>{
  if(!draft?.targets.length)return notify('Choose at least one account.');
  const d=draft,targets=d.targets.map(account=>{const reference=d.mode==='shared'?d.shared:d.individual[account];return {account,reference,revision:state.library.find(r=>r.id===reference)?.revision}});

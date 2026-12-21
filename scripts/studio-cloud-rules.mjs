@@ -13,6 +13,32 @@ export function referenceFitsAccount(r,a,revision){
 export function isPlanStale(state,p){
  return p.targets.some(t=>!referenceFitsAccount(state.library.find(r=>r.id===t.reference),state.accounts.find(a=>a.id===t.account),t.revision));
 }
+
+/** Derived planning data only. No provider calls or engagement estimates. */
+export function buildPlanningInsights(state,{now=Date.now}={}){
+ const rows=state.accounts.map(a=>{
+  const formats=Object.fromEntries(contentFormats.map(f=>[f,0]));
+  let readyReferences=0,legacyReferences=0;
+  for(const r of state.library){
+   if(!referenceFitsAccount(r,a,r.revision))continue;
+   if(r.metadata&&Object.hasOwn(formats,r.metadata.format)){
+    formats[r.metadata.format]++;readyReferences++;
+   }else if(!r.metadata)legacyReferences++;
+  }
+  return {id:a.id,platform:a.platform,enabled:a.enabled,readyReferences,legacyReferences,formats,targets:{draft:0,review:0,planned:0,approved:0,changes:0,cancelled:0},attention:0};
+ });
+ const byId=new Map(rows.map(r=>[r.id,r])),at=now();
+ for(const p of state.plans){
+  const attention=p.status==='changes'||(['review','planned','approved'].includes(p.status)&&(isPlanStale(state,p)||(p.when==='later'&&Number.isSafeInteger(p.at)&&p.at<=at)));
+  for(const t of p.targets){
+   const row=byId.get(t.account);
+   if(!row||!Object.hasOwn(row.targets,p.status))continue;
+   row.targets[p.status]++;
+   if(attention)row.attention++;
+  }
+ }
+ return {accounts:rows};
+}
 export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
  if(!op||typeof op!=='object')fail('Invalid command.');
  const s=structuredClone(state),sources=()=>({items});
