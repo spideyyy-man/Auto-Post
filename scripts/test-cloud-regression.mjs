@@ -260,7 +260,7 @@ test('cloud reference editor renders metadata, escapes labels and submits revisi
  const element=id=>{if(!elements.has(id))elements.set(id,{value:'',innerHTML:'',focus(){},showModal(){this.open=true},close(){this.open=false},addEventListener(){}});return elements.get(id)};
  const ref={id:'r1',label:'<b>Private label</b>',revision:4,type:'Content metadata',eligible:true,metadata:{format:'video',stage:'ready',platforms:['YouTube']}};
  const context=createContext({
-  state:{library:[ref],accounts:[{id:'a',label:'Synthetic Video',platform:'YouTube',enabled:true},{id:'b',label:'Synthetic Other',platform:'LinkedIn',enabled:true}]},
+  state:{...fresh(),library:[ref],accounts:[{id:'a',label:'Synthetic Video',platform:'YouTube',enabled:true},{id:'b',label:'Synthetic Other',platform:'LinkedIn',enabled:true}]},
   filterPlatform:'all',filterAccount:'all',analytics(){},kpi:(l,v)=>l+': '+v,
   platforms:['LinkedIn','YouTube'],draft:null,page:'Library',dialogContext:null,
   library(){},createReference(){},opts(){},savePlan(){},empty:s=>s,render(){},notify(){},
