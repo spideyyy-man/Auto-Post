@@ -9,11 +9,16 @@
     {
       "source": "/api/workspace",
       "destination": "/api/preview"
+    },
+    {
+      "source": "/api/analysis",
+      "destination": "/api/preview"
     }
   ],
   "functions": {
     "api/preview.mjs": {
       "includeFiles": "scripts/{content-os-experience-v2.html,studio-cloud-auth.js,studio-cloud-client.js}"
     }
-  }
+  },
+  "outputDirectory": "cloud-preview-static"
 }
