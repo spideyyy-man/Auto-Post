@@ -418,7 +418,7 @@ test('analysis route authenticates, bounds inputs and only uses an explicitly re
  assert.equal((await api(req(syntheticDraft,'valid','POST','application/jsonx'))).status,415);
  assert.equal((await api(req('{'))).status,400);
  assert.equal((await api(req({...syntheticDraft,text:'x'.repeat(4001)}))).status,400);
- assert.equal((await api(req('x'.repeat(25000)))).status,413);
+ assert.equal((await api(req('x'.repeat(57000)))).status,413);
  assert.equal((await api(req({...syntheticDraft,owner_id:'other'}))).status,400);assert.equal(aiCalls,0);
  const local=await api(req(syntheticDraft));assert.equal(local.status,200);assert.equal(local.headers.get('cache-control'),'no-store');
  const localData=await local.json();assert.equal(localData.mode,'rules');assert.equal(localData.ai.status,'not-requested');assert.equal(localData.stored,false);assert.equal(localData.publishing,false);assert.equal(aiCalls,0);assert.equal(quotaCalls,0);

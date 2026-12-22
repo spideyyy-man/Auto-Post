@@ -1,4 +1,6 @@
 import {randomUUID} from 'node:crypto';
+import {validateWorkflow,startRun,decideRun,retryRun,cancelRun} from './studio-cloud-workflow.mjs';
+import {validateVoice} from './studio-cloud-intelligence.mjs';
 export const platforms=['LinkedIn','YouTube','Instagram','Facebook','Threads','X','TikTok','Pinterest','Reddit','Discord','Slack','Telegram','Bluesky','Mastodon','Twitch','Kick','Google Business Profile','Dribbble','Lemmy','Farcaster','Nostr','VK','Medium','Dev.to','Hashnode','WordPress','Listmonk','Moltbook','Whop','Skool','MeWe','Tumblr','LinkedIn Page','Instagram Standalone','TikTok Business'];
 const fail=(m,code=400)=>{throw Object.assign(Error(m),{code})};
 export const contentFormats=['text','image','video','carousel','link','other'];
@@ -42,8 +44,37 @@ export function formatGuidanceFor(platform,format){
 }
 function contentMetadata(value){
  if(!value||typeof value!=='object'||Array.isArray(value)||!contentFormats.includes(value.format)||!contentStages.includes(value.stage)||!Array.isArray(value.platforms)||value.platforms.length>platforms.length||value.platforms.some(p=>!platforms.includes(p))||new Set(value.platforms).size!==value.platforms.length)fail('Choose a content format, planning status and valid intended platforms.');
- return {format:value.format,stage:value.stage,platforms:platforms.filter(p=>value.platforms.includes(p))};
+ const category=value.category===undefined?'':value.category;
+ if(typeof category!=='string'||category.trim().length>40||/[\r\n]/.test(category))fail('Enter a category of up to 40 characters.');
+ return {format:value.format,stage:value.stage,platforms:platforms.filter(p=>value.platforms.includes(p)),...(category.trim()?{category:category.trim()}:{})};
 }
+const remember=(r,at)=>{r.history=[{revision:r.revision,label:r.label,metadata:r.metadata??null,at},...(r.history||[])].slice(0,10)};
+// The engine only describes side effects; apply the safe, internal-only ones here.
+function applyRun(s,{run,effects},notice,now){
+ const skip=note=>run.history.push({node:'',type:'draft-plan',outcome:'skipped',note,at:now()});
+ for(const e of effects){
+  if(e.type==='notify')notice(s,e.text,null);
+  if(e.type==='message-preview')run.previews=[...(run.previews||[]),{channel:e.channel,text:e.text}];
+  if(e.type==='draft-plan'){
+   const r=s.library.find(x=>x.id===e.reference),a=s.accounts.find(x=>x.id===e.account);
+   if(!referenceFitsAccount(r,a,e.revision)){skip('Draft plan not created: the reference or account is not eligible.');continue}
+   if(s.plans.length>=500){skip('Draft plan not created: plan limit reached.');continue}
+   s.plans.push({id:randomUUID(),mode:'shared',targets:[{account:a.id,reference:r.id,revision:r.revision}],at:null,when:'draft',approval:true,status:'draft',created:now()});
+  }
+ }
+ return run;
+}
+function workflowContext(s,reference,account){
+ const r=s.library.find(x=>x.id===reference),a=account?s.accounts.find(x=>x.id===account):null;
+ if(!r||(account&&!a?.enabled))fail('Choose a current content reference and an enabled account.',409);
+ return {reference:{id:r.id,label:r.label,revision:r.revision,format:r.metadata?.format??'',stage:r.metadata?.stage??'',platforms:r.metadata?.platforms??[],category:r.metadata?.category??''},account:a?{id:a.id,platform:a.platform}:null};
+}
+// Update the item with this id, or append a new one up to the limit.
+function upsert(list,id,value,limit,name){
+ if(id===undefined){if(list.length>=limit)fail(name+' limit reached.');list.push({id:randomUUID(),...value});return}
+ const i=list.findIndex(x=>x.id===id);if(i<0)fail(name+' no longer exists.',409);list[i]={id,...value};
+}
+const remove=(list,id,name)=>{const i=list.findIndex(x=>x.id===id);if(i<0)fail(name+' no longer exists.',409);list.splice(i,1)};
 export function referenceFitsAccount(r,a,revision){
  return Boolean(a?.enabled&&r&&r.revision===revision&&r.eligible!==false&&(!r.metadata||(r.metadata.stage==='ready'&&(!r.metadata.platforms.length||r.metadata.platforms.includes(a.platform)))));
 }
@@ -85,6 +116,8 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
    const account=id=>s.accounts.find(a=>a.id===id);
    const ref=id=>[...s.library,...sources().items].find(r=>r.id===id);
    const plan=id=>s.plans.find(p=>p.id===id);
+   s.workflows??=[];s.runs??=[];s.voices??=[];s.templates??=[];
+   const runIndex=id=>{const i=s.runs.findIndex(x=>x.id===id);if(i<0)fail('This run no longer exists.',409);return i};
    switch(op.type){
     case 'account':{if(!platforms.includes(op.platform)||s.accounts.length>=150)fail('Choose a listed platform. Up to 150 planning accounts are allowed.');const name=label(op.label);if(s.accounts.some(a=>a.platform===op.platform&&a.label.toLowerCase()===name.toLowerCase()))fail('An account with this name already exists for this platform.',409);s.accounts.push({id:randomUUID(),platform:op.platform,label:name,enabled:true,connected:false});break}
     case 'reference':{
@@ -99,9 +132,37 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
      const name=label(op.label),metadata=contentMetadata(op.metadata);
      if(r.label===name&&JSON.stringify(r.metadata)===JSON.stringify(metadata))fail('No reference changes to save.');
      if(r.revision>=Number.MAX_SAFE_INTEGER)fail('Reference revision limit.');
+     remember(r,now());
      r.label=name;r.metadata=metadata;r.type='Content metadata';r.eligible=metadata.stage==='ready';r.revision++;
      break
     }
+    case 'restore-reference':{
+     const r=s.library.find(x=>x.id===op.id);
+     const old=r&&r.revision===op.revision&&r.history?.find(h=>h.revision===op.restore);
+     if(!old?.metadata)fail('That version is not available. Reload and try again.',409);
+     remember(r,now());r.label=old.label;r.metadata=old.metadata;r.type='Content metadata';r.eligible=old.metadata.stage==='ready';r.revision++;
+     break
+    }
+    case 'save-workflow':upsert(s.workflows,op.id,validateWorkflow(op.definition),20,'Workflow');break;
+    case 'delete-workflow':remove(s.workflows,op.id,'Workflow');break;
+    case 'run-workflow':{
+     const w=s.workflows.find(x=>x.id===op.workflow);if(!w)fail('Workflow no longer exists.',409);
+     const {id,...definition}=w;
+     if(s.runs.length>=50){const done=s.runs.findLastIndex(x=>!['waiting-approval','failed'].includes(x.status));if(done<0)fail('Finish or cancel open runs first.',409);s.runs.splice(done,1)}
+     s.runs.unshift(applyRun(s,startRun(definition,workflowContext(s,op.reference,op.account),{now}),notice,now));break
+    }
+    case 'decide-run':{
+     const i=runIndex(op.id),run=s.runs[i];
+     const current=s.library.find(x=>x.id===run.context.reference.id);
+     if(op.approved===true&&current?.revision!==run.context.reference.revision)fail('The content changed since this run started. Reject or cancel it and run again.',409);
+     s.runs[i]=applyRun(s,decideRun(run,op.approved,{now}),notice,now);break
+    }
+    case 'retry-run':{const i=runIndex(op.id),run=s.runs[i];s.runs[i]=applyRun(s,retryRun(run,workflowContext(s,run.context.reference.id,op.account),{now}),notice,now);break}
+    case 'cancel-run':{const i=runIndex(op.id);s.runs[i]=cancelRun(s.runs[i],{now});break}
+    case 'save-voice':upsert(s.voices,op.id,validateVoice(op.voice),10,'Brand voice');break;
+    case 'delete-voice':remove(s.voices,op.id,'Brand voice');break;
+    case 'save-template':upsert(s.templates,op.id,{label:label(op.label),metadata:contentMetadata(op.metadata)},30,'Template');break;
+    case 'delete-template':remove(s.templates,op.id,'Template');break;
     case 'enable':{const a=account(op.id);if(!a||typeof op.value!=='boolean')fail('Account setting could not be saved.');a.enabled=op.value;break}
     case 'preference':{if(!['approval','notifications'].includes(op.key)||typeof op.value!=='boolean')fail('Preference could not be saved.');s.prefs[op.key]=op.value;break}
     case 'plan':{

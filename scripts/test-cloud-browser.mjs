@@ -1,0 +1,63 @@
+// Browser smoke test on CI: real preview server and rules, in-memory auth and storage. Synthetic data only.
+import http from 'node:http';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {createCloudPreview} from './studio-cloud-preview.mjs';
+const origin='https://synthetic.invalid',user='11111111-1111-4111-8111-111111111111';
+let row={version:0,payload:{accounts:[],library:[],plans:[],prefs:{approval:true,notifications:true,timezone:'Asia/Kolkata'},notifications:[]}};
+const fetcher=async(target,options={})=>{
+ const path=new URL(target).pathname;
+ if(path==='/auth/v1/user')return Response.json({id:user});
+ if(path==='/rest/v1/cos_studio_state')return Response.json([row]);
+ const body=JSON.parse(options.body);row={version:body.p_version+1,payload:body.p_payload};return Response.json(row);
+};
+const preview=createCloudPreview({url:origin,writeCapability:'synthetic',publishableKey:'synthetic',fetcher});
+const server=http.createServer(async(req,res)=>{
+ const chunks=[];for await(const c of req)chunks.push(c);
+ const r=await preview(new Request('http://127.0.0.1'+req.url,{method:req.method,headers:req.headers,body:chunks.length?Buffer.concat(chunks):undefined}));
+ res.writeHead(r.status,Object.fromEntries(r.headers));res.end(Buffer.from(await r.arrayBuffer()));
+});
+await new Promise(done=>server.listen(4599,'127.0.0.1',done));
+fs.mkdirSync('browser-evidence',{recursive:true});
+const browser=await chromium.launch();
+try{
+ const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.route(origin+'/**',route=>route.fulfill({json:{access_token:'synthetic'},headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'}}));
+ await page.goto('http://127.0.0.1:4599/');
+ await page.fill('[name=email]','test@example.invalid');await page.fill('[name=password]','synthetic');
+ await page.click('#cloud-login button');await page.waitForSelector('#cloud-login',{state:'hidden'});
+ const shot=name=>page.screenshot({path:'browser-evidence/'+name+'.png',fullPage:true});
+ const nav=name=>page.click('.nav[data-page="'+name+'"]');
+ const save=()=>page.click('#workspace-dialog button[type=submit]');
+ const closed=()=>page.waitForSelector('#workspace-dialog',{state:'hidden'});
+
+ await nav('Library');await page.click('[data-act=add-reference]');
+ await page.fill('#cloud-ref-name','Synthetic launch');await page.selectOption('#cloud-ref-format','text');
+ await page.selectOption('#cloud-ref-stage','ready');await page.fill('#cloud-ref-category','Launch');await save();await closed();
+ await page.fill('#library-search','zzz');assert.equal(await page.isVisible('[data-ref]'),false);
+ await page.fill('#library-search','synthetic');assert.equal(await page.isVisible('[data-ref]'),true);
+ await page.click('[data-act=edit-voice]');await page.fill('#voice-name','House');await page.fill('#voice-avoid','synergy');await save();await closed();
+ await shot('library');
+
+ await page.click('[data-act=cloud-analyze-draft]');
+ await page.fill('#cloud-analysis-text','We ship the new planner today. Does your team review drafts? Read the notes.');
+ await page.selectOption('#cloud-analysis-voice',{label:'House'});await page.selectOption('#cloud-analysis-repurpose',['X','Threads']);
+ await page.fill('#cloud-analysis-compare','We ship the new planner today.');await save();
+ await page.waitForSelector('text=Editorial checklist score');await shot('analysis');
+ await page.keyboard.press('Escape');await closed();
+
+ await nav('Workflows');await page.click('[data-act=new-flow]');await shot('workflow-builder');await save();await closed();
+ await page.selectOption('[data-run=workflow]',{index:1});await page.selectOption('[data-run=reference]',{index:1});
+ await page.click('[data-act=run-flow]');await page.click('[data-act=run-approve]');
+ await page.waitForSelector('text=No account is selected');await shot('workflow-run');
+ assert.equal(row.payload.runs[0].status,'failed');
+
+ await page.setViewportSize({width:390,height:844});await shot('workflow-mobile');
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=390),'horizontal overflow on mobile');
+ assert.deepEqual(errors,[]);
+}catch(e){
+ for(const context of browser.contexts())for(const page of context.pages())await page.screenshot({path:'browser-evidence/failure.png',fullPage:true});
+ throw e;
+}finally{await browser.close();server.close()}

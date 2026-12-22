@@ -1,5 +1,6 @@
 import {platforms,contentFormats,platformGuidance,formatGuidanceFor} from './studio-cloud-rules.mjs';
-const MAX_INPUT=4000,MAX_BODY=24000,MAX_PROVIDER=32000;
+import {validateVoice,analyzeReadability,scoreDraft,suggestHooks,repurpose,checkVoice,compareDrafts} from './studio-cloud-intelligence.mjs';
+const MAX_INPUT=4000,MAX_BODY=56000,MAX_PROVIDER=32000;
 const goals=['inform','educate','announce','engage'];
 const fail=(message,status=400)=>{throw Object.assign(Error(message),{status})};
 async function boundedJson(message,max){
@@ -20,10 +21,19 @@ async function boundedJson(message,max){
  finally{reader.releaseLock()}
 }
 export function validateAnalysisInput(op){
- if(!op||typeof op!=='object'||Array.isArray(op)||Object.keys(op).some(k=>!['text','platform','format','goal','useAi'].includes(k)))fail('Invalid analysis input');
+ if(!op||typeof op!=='object'||Array.isArray(op)||Object.keys(op).some(k=>!['text','platform','format','goal','useAi','voice','compare','repurposeTo'].includes(k)))fail('Invalid analysis input');
  if(typeof op.text!=='string'||!op.text.trim()||op.text.length>MAX_INPUT||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(op.text))fail('Enter a draft of 1 to 4000 characters');
  if(!['general',...platforms].includes(op.platform)||!contentFormats.includes(op.format)||!goals.includes(op.goal)||typeof op.useAi!=='boolean')fail('Choose a valid platform, format and goal');
- return {text:op.text.trim(),platform:op.platform,format:op.format,goal:op.goal,useAi:op.useAi};
+ if(op.compare!==undefined&&(typeof op.compare!=='string'||op.compare.length>MAX_INPUT))fail('Comparison text is limited to 4000 characters');
+ const to=op.repurposeTo;
+ if(to!==undefined&&(!Array.isArray(to)||to.length>8||to.some(p=>!platforms.includes(p))))fail('Choose up to 8 platforms to adapt for');
+ const voice=op.voice===undefined?undefined:validateVoice(op.voice);
+ return {text:op.text.trim(),platform:op.platform,format:op.format,goal:op.goal,useAi:op.useAi,...(voice&&{voice}),...(op.compare?.trim()&&{compare:op.compare.trim()}),...(to?.length&&{repurposeTo:[...new Set(to)]})};
+}
+// Deterministic extras. Kept apart from AI feedback and never an engagement prediction.
+export function draftInsights(input){
+ const {text,voice,compare,repurposeTo}=input;
+ return {readability:analyzeReadability(text),score:scoreDraft(input,voice),hooks:suggestHooks(text),variants:repurposeTo?repurpose(text,repurposeTo):[],voiceChecks:voice?checkVoice(text,voice):[],duplicate:compare?compareDrafts(text,compare):null};
 }
 export function analyzeDraftRules(input){
  const {text,platform,format,goal}=input;
@@ -103,7 +113,7 @@ export function createStudioAnalysisApi({url,publishableKey,fetcher=fetch,analys
      }
     }
    }
-   return reply({...base,mode:ai.status==='completed'?'ai-assisted':'rules',ai,publishing:false,stored:false});
+   return reply({...base,...draftInsights(input),mode:ai.status==='completed'?'ai-assisted':'rules',ai,publishing:false,stored:false});
   }catch(e){return reply({error:[400,413].includes(e.status)?e.message:'Analysis request failed'},[400,413].includes(e.status)?e.status:500)}
  };
 }

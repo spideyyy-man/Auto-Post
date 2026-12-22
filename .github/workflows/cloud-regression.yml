@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test scripts/test-cloud-regression.mjs
+      - run: node --test scripts/test-cloud-regression.mjs scripts/test-cloud-intelligence.mjs scripts/test-cloud-workflow.mjs scripts/test-cloud-integration.mjs
       - run: node scripts/test-studio-workspace.mjs
       - name: Verify durable quota using isolated PostgreSQL
         env:
@@ -38,3 +38,21 @@ jobs:
           PGPASSWORD: synthetic-only
           PGDATABASE: quota_test
         run: bash scripts/test-cloud-quota-postgres.sh
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/test-cloud-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-evidence
+          path: browser-evidence
+          retention-days: 7

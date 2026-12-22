@@ -7,7 +7,7 @@ function setStudioBusy(value,op){
  const view=$('view'),dialog=$('workspace-dialog'),status=$('studio-operation');
  if(view?.setAttribute)view.setAttribute('aria-busy',String(value));
  if(dialog?.setAttribute)dialog.setAttribute('aria-busy',String(value));
- if(status)status.textContent=value?(op?'Saving changesâ€¦':'Loading workspaceâ€¦'):'';
+ if(status)status.textContent=value?(op?'Saving changes…':'Loading workspace…'):'';
  if(value){
   studioPriorFocus=document.activeElement;
   studioLocked=Array.from(document.querySelectorAll('#view button,#view input,#view select,#view textarea,#nav button,#create,#command,#bell,#workspace-dialog button,#workspace-dialog input,#workspace-dialog select,#workspace-dialog textarea')).filter(el=>!el.disabled);
@@ -69,15 +69,26 @@ function openCloudAnalysis(){
  const selected=reference?.metadata?.format||'text';
  const options=(values,active)=>Object.entries(values).map(([k,v])=>'<option value="'+esc(k)+'" '+(k===active?'selected':'')+'>'+esc(v)+'</option>').join('');
  dialogContext={kind:'analysis'};
- $('dialog-content').innerHTML='<form id="cloud-analysis-form" class="stack"><h2 id="dialog-title">Analyze a draft</h2><p class="muted">Get editorial feedback and format guidance. Draft text is processed for this request, not saved to your workspace. Avoid confidential or personal details.</p><label>Draft text<textarea id="cloud-analysis-text" rows="6" maxlength="4000" required placeholder="Enter draft text to review"></textarea></label><label>Platform<select id="cloud-analysis-platform">'+options({general:'General',...Object.fromEntries(platforms.map(p=>[p,p]))},preferred)+'</select></label><label>Content format<select id="cloud-analysis-format">'+options(cloudFormats,selected)+'</select></label><label>Goal<select id="cloud-analysis-goal">'+options({inform:'Inform',educate:'Educate',announce:'Announce',engage:'Engage'},'inform')+'</select></label>'+(cloudAnalysisConfig.providerConfigured?'<label class="choice"><input type="checkbox" id="cloud-analysis-ai">Send this draft to the configured AI provider for additional feedback</label><small>Leave unchecked to use server-side rules only.</small>':'<small>Rule-based analysis available. Live AI provider is not configured.</small>')+'<div class="row between"><button type="button" data-dialog-close>Close</button><button type="submit" class="primary">Analyze draft</button></div><div id="cloud-analysis-result" role="status" aria-live="polite"></div></form>';
+ $('dialog-content').innerHTML='<form id="cloud-analysis-form" class="stack"><h2 id="dialog-title">Analyze a draft</h2><p class="muted">Get editorial feedback and format guidance. Draft text is processed for this request, not saved to your workspace. Avoid confidential or personal details.</p><label>Draft text<textarea id="cloud-analysis-text" rows="6" maxlength="4000" required placeholder="Enter draft text to review"></textarea></label><label>Platform<select id="cloud-analysis-platform">'+options({general:'General',...Object.fromEntries(platforms.map(p=>[p,p]))},preferred)+'</select></label><label>Content format<select id="cloud-analysis-format">'+options(cloudFormats,selected)+'</select></label><label>Goal<select id="cloud-analysis-goal">'+options({inform:'Inform',educate:'Educate',announce:'Announce',engage:'Engage'},'inform')+'</select></label><label>Brand voice<select id="cloud-analysis-voice"><option value="">None</option>'+cloudOptions((state.voices||[]).map(v=>[v.id,v.name]),'')+'</select></label><label>Adapt for platforms (optional, up to 8)<select id="cloud-analysis-repurpose" multiple size="4">'+cloudOptions(['LinkedIn','X','Threads','Instagram','Bluesky','Mastodon','Facebook','YouTube'].map(p=>[p,p]),'')+'</select></label><label>Compare with an earlier draft (optional)<textarea id="cloud-analysis-compare" rows="3" maxlength="4000"></textarea></label>'+(cloudAnalysisConfig.providerConfigured?'<label class="choice"><input type="checkbox" id="cloud-analysis-ai">Send this draft to the configured AI provider for additional feedback</label><small>Leave unchecked to use server-side rules only.</small>':'<small>Rule-based analysis available. Live AI provider is not configured.</small>')+'<div class="row between"><button type="button" data-dialog-close>Close</button><button type="submit" class="primary">Analyze draft</button></div><div id="cloud-analysis-result" role="status" aria-live="polite"></div></form>';
  $('workspace-dialog').showModal();$('cloud-analysis-text').focus();
+}
+function cloudInsights(r){
+ const card=(title,body)=>'<div class="card stack"><h3>'+title+'</h3>'+body+'</div>',li=rows=>'<ul>'+rows.map(x=>'<li>'+x+'</li>').join('')+'</ul>';
+ let html='';
+ if(r.score)html+=card(esc(r.score.label)+': '+esc(r.score.score)+' / 100','<small>A rule checklist. It does not predict reach or engagement.</small>'+li(r.score.factors.map(f=>'<strong>'+esc(f.label)+'</strong> '+esc(f.points)+'/'+esc(f.max)+' — '+esc(f.note))));
+ if(r.duplicate)html+=card('Comparison','<p>'+esc(Math.round(r.duplicate.similarity*100))+'% overlap · '+esc(r.duplicate.label)+'</p>');
+ if(r.readability)html+=card('Readability','<p>'+esc(r.readability.averageSentenceWords)+' words per sentence · '+esc(r.readability.longSentences)+' long'+(r.readability.readingEase===null?'':' · reading ease '+esc(r.readability.readingEase))+'</p><small>'+esc(r.readability.note)+'</small>');
+ if(r.voiceChecks?.length)html+=card('Brand voice',li(r.voiceChecks.map(c=>'<strong>'+esc(c.label)+'</strong>'+(c.status==='review'?' <span class="tag warn">Review</span>':'')+' '+esc(c.note))));
+ if(r.hooks?.length)html+=card('Opening ideas from your own words',li(r.hooks.map(h=>esc(h.text)+'<br><small>'+esc(h.why)+'</small>')));
+ if(r.variants?.length)html+=card('Adapted drafts (rule-based, not saved)',r.variants.map(v=>'<label>'+esc(v.platform)+(v.limit?' · limit '+esc(v.limit):'')+'<textarea rows="4" readonly>'+esc(v.draft)+'</textarea><small>'+esc(v.notes.join(' '))+'</small></label>').join(''));
+ return html;
 }
 function renderCloudAnalysis(result){
  const m=result.metrics,a=result.ai,g=result.formatGuidance;
  const mode=result.mode==='ai-assisted'?'AI-assisted analysis':'Rule-based analysis';
  const note=a.status==='failed'?'AI feedback unavailable for this request. Showing rule-based results.':a.status==='unavailable'?'AI provider is not configured. Showing rule-based results.':a.status==='quota-exhausted'?'AI usage limit reached. Showing rule-based results.':a.status==='quota-unavailable'?'AI quota check unavailable. Showing rule-based results.':'';
  const feedback=a.status==='completed'&&a.feedback?'<div class="card stack"><h3>AI editorial feedback</h3><p>'+esc(a.feedback.summary)+'</p><h4>Strengths</h4><ul>'+a.feedback.strengths.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul><h4>Suggested improvements</h4><ul>'+a.feedback.improvements.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>':'';
- return '<div class="stack"><h3>'+esc(mode)+'</h3>'+(note?'<p class="muted">'+esc(note)+'</p>':'')+'<div class="grid">'+[['Characters',m.characters],['Words',m.words],['Paragraphs',m.paragraphs],['Hashtags',m.hashtags]].map(([l,n])=>'<div class="card"><small>'+esc(l)+'</small><strong>'+esc(n)+'</strong></div>').join('')+'</div><div class="card stack"><h3>Editorial checks</h3>'+result.checks.map(c=>'<div><strong>'+esc(c.label)+'</strong> <span class="tag '+(c.status==='review'?'warn':'neutral')+'">'+esc(c.status==='review'?'Review':'Check')+'</span><p class="muted">'+esc(c.note)+'</p></div>').join('')+'</div><div class="card stack"><h3>Format guidance</h3><span class="tag '+(g.status==='review'?'warn':g.status==='documented'?'good':'neutral')+'">'+esc(cloudGuidanceLabels[g.status])+'</span><p>'+esc(g.note)+'</p></div>'+feedback+'<small>Suggestions only. No engagement prediction, live platform verification, or publishing.</small></div>';
+ return '<div class="stack"><h3>'+esc(mode)+'</h3>'+(note?'<p class="muted">'+esc(note)+'</p>':'')+'<div class="grid">'+[['Characters',m.characters],['Words',m.words],['Paragraphs',m.paragraphs],['Hashtags',m.hashtags]].map(([l,n])=>'<div class="card"><small>'+esc(l)+'</small><strong>'+esc(n)+'</strong></div>').join('')+'</div>'+cloudInsights(result)+'<div class="card stack"><h3>Editorial checks</h3>'+result.checks.map(c=>'<div><strong>'+esc(c.label)+'</strong> <span class="tag '+(c.status==='review'?'warn':'neutral')+'">'+esc(c.status==='review'?'Review':'Check')+'</span><p class="muted">'+esc(c.note)+'</p></div>').join('')+'</div><div class="card stack"><h3>Format guidance</h3><span class="tag '+(g.status==='review'?'warn':g.status==='documented'?'good':'neutral')+'">'+esc(cloudGuidanceLabels[g.status])+'</span><p>'+esc(g.note)+'</p></div>'+feedback+'<small>Suggestions only. No engagement prediction, live platform verification, or publishing.</small></div>';
 }
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b||b.disabled||b.dataset.act!=='cloud-analyze-draft')return;
@@ -88,6 +99,12 @@ document.addEventListener('submit',async e=>{
  e.preventDefault();e.stopImmediatePropagation();
  if(studioBusy||!studioReady||dialogContext?.kind!=='analysis')return;
  const result=$('cloud-analysis-result'),input={text:$('cloud-analysis-text').value,platform:$('cloud-analysis-platform').value,format:$('cloud-analysis-format').value,goal:$('cloud-analysis-goal').value,useAi:cloudAnalysisConfig.providerConfigured&&$('cloud-analysis-ai')?.checked===true};
+ const voice=state.voices?.find(v=>v.id===$('cloud-analysis-voice').value);
+ if(voice){const {id,...rules}=voice;input.voice=rules}
+ const compare=$('cloud-analysis-compare').value.trim(),repurposeTo=Array.from($('cloud-analysis-repurpose').selectedOptions,o=>o.value);
+ if(compare)input.compare=compare;
+ if(repurposeTo.length>8)return notify('Choose up to 8 platforms.');
+ if(repurposeTo.length)input.repurposeTo=repurposeTo;
  setStudioBusy(true,false);result.textContent='Analyzing draft…';
  try{
   const r=await fetch('/api/analysis',{method:'POST',headers:{Authorization:'Bearer '+STUDIO_TOKEN,'Content-Type':'application/json'},body:JSON.stringify(input),signal:AbortSignal.timeout(16000)});
@@ -103,16 +120,74 @@ $('workspace-dialog').addEventListener('close',()=>{
 });
 library=()=>{
  const refs=state.library;
- return cloudAnalysisLaunch()+'<div class="card"><div class="row between"><h2>Content library</h2><button data-act="add-reference" class="primary">+ Add reference</button></div><p class="muted">Organize references by content format, planning status and intended platforms. Post bodies and media are not stored. Platform selection is your planning preference, not a live platform compatibility check.</p><div class="divider"></div><div class="row" style="margin-bottom:16px"><span class="tag">'+refs.filter(r=>r.metadata?.stage==='ready').length+' ready for planning</span><span class="tag">'+refs.filter(r=>r.metadata&&r.metadata.stage!=='ready').length+' not ready</span><span class="tag">'+refs.filter(r=>!r.metadata).length+' legacy references</span></div>'+(refs.length?'<div class="grid">'+refs.map(r=>{
+ return cloudAnalysisLaunch()+'<div class="card"><div class="row between"><h2>Content library</h2><button data-act="add-reference" class="primary">+ Add reference</button></div><p class="muted">Organize references by content format, planning status and intended platforms. Post bodies and media are not stored. Platform selection is your planning preference, not a live platform compatibility check.</p><div class="divider"></div><div class="row" style="margin-bottom:16px"><span class="tag">'+refs.filter(r=>r.metadata?.stage==='ready').length+' ready for planning</span><span class="tag">'+refs.filter(r=>r.metadata&&r.metadata.stage!=='ready').length+' not ready</span><span class="tag">'+refs.filter(r=>!r.metadata).length+' legacy references</span></div>'+cloudLibraryFilters(refs)+(refs.length?'<div class="grid">'+refs.map(r=>{
   const m=r.metadata;
-  return '<div class="card"><div class="empty">'+esc(m?cloudFormats[m.format]:'Content reference')+'</div><h3 style="margin-top:12px">'+esc(r.label)+'</h3><small>Revision '+esc(r.revision)+'</small><p><span class="tag '+(m?.stage==='ready'?'good':m?'warn':'neutral')+'">'+esc(m?cloudStages[m.stage]:'Legacy placeholder')+'</span></p><p class="muted">'+esc(m?(m.platforms.join(', ')||'Any planning platform'):'No metadata yet')+'</p>'+cloudLibraryGuidance(r)+'<div class="row" style="margin-top:12px"><button data-act="edit-cloud-reference" data-id="'+esc(r.id)+'">Edit details</button><button data-act="use-reference" data-id="'+esc(r.id)+'" '+(r.eligible===false?'disabled':'')+'>Use for a post</button></div></div>';
- }).join('')+'</div>':empty('No references yet. Add one to start planning.'))+'</div>';
+  return '<div class="card" data-ref data-search="'+esc((r.label+' '+(m?.category||'')+' '+(m?.platforms.join(' ')||'')).toLowerCase())+'" data-format="'+esc(m?.format||'')+'" data-stage="'+esc(m?.stage||'')+'" data-category="'+esc(m?.category||'')+'"><div class="empty">'+esc(m?cloudFormats[m.format]:'Content reference')+'</div><h3 style="margin-top:12px">'+esc(r.label)+'</h3><small>Revision '+esc(r.revision)+'</small><p><span class="tag '+(m?.stage==='ready'?'good':m?'warn':'neutral')+'">'+esc(m?cloudStages[m.stage]:'Legacy placeholder')+'</span></p><p class="muted">'+esc((m?.category?m.category+' · ':'')+(m?(m.platforms.join(', ')||'Any planning platform'):'No metadata yet'))+'</p>'+cloudLibraryGuidance(r)+'<div class="row" style="margin-top:12px"><button data-act="edit-cloud-reference" data-id="'+esc(r.id)+'">Edit details</button><button data-act="use-reference" data-id="'+esc(r.id)+'" '+(r.eligible===false?'disabled':'')+'>Use for a post</button></div></div>';
+ }).join('')+'</div><p class="muted" id="library-none" hidden>No references match these filters.</p>':empty('No references yet. Add one to start planning.'))+'</div>'+cloudReusables();
 };
+const libraryFilter={search:'',format:'',stage:'',category:''};
+const cloudOptions=(entries,selected)=>entries.map(([v,n])=>'<option value="'+esc(v)+'" '+(v===selected?'selected':'')+'>'+esc(n)+'</option>').join('');
+function cloudLibraryFilters(refs){
+ const categories=[...new Set(refs.map(r=>r.metadata?.category).filter(Boolean))].sort();
+ if(!categories.includes(libraryFilter.category))libraryFilter.category='';
+ const select=(key,label,entries)=>'<select data-library="'+key+'" aria-label="'+label+'"><option value="">'+label+': all</option>'+cloudOptions(entries,libraryFilter[key])+'</select>';
+ return '<div class="toolbar" style="margin-bottom:16px"><input type="search" data-library="search" id="library-search" placeholder="Search name, category or platform" aria-label="Search references" value="'+esc(libraryFilter.search)+'">'+select('format','Format',Object.entries(cloudFormats))+select('stage','Status',Object.entries(cloudStages))+select('category','Category',categories.map(c=>[c,c]))+'</div>';
+}
+// Filters hide cards in place so typing never loses focus.
+function applyLibraryFilter(){
+ let shown=0;const cards=document.querySelectorAll('[data-ref]');
+ for(const el of cards){
+  const d=el.dataset,match=d.search.includes(libraryFilter.search.trim().toLowerCase())&&['format','stage','category'].every(k=>!libraryFilter[k]||d[k]===libraryFilter[k]);
+  el.hidden=!match;if(match)shown++;
+ }
+ const none=$('library-none');if(none)none.hidden=shown>0||!cards.length;
+}
+const renderStudio=render;
+render=()=>{renderStudio();if(page==='Library')applyLibraryFilter()};
+for(const type of ['input','change'])document.addEventListener(type,e=>{const key=e.target.dataset?.library;if(key){libraryFilter[key]=e.target.value;applyLibraryFilter()}});
+function cloudReusables(){
+ const row=(name,note,actions)=>'<div class="row between"><span><strong>'+esc(name)+'</strong><br><small>'+esc(note)+'</small></span><span class="row">'+actions+'</span></div>';
+ const button=(act,id,label)=>'<button data-act="'+act+'" data-id="'+esc(id)+'">'+label+'</button>';
+ return '<div class="card stack"><h2>Reusable templates</h2>'+((state.templates||[]).map(t=>row(t.label,cloudFormats[t.metadata.format]+' · '+(t.metadata.platforms.join(', ')||'Any platform'),button('use-template',t.id,'Use')+button('delete-template',t.id,'Delete'))).join('')||empty('Save a reference’s details as a template to reuse them.'))+'</div><div class="card stack"><div class="row between"><h2>Brand voices</h2><button data-act="edit-voice">+ Add voice</button></div>'+((state.voices||[]).map(v=>row(v.name,v.tone+' · up to '+v.maxSentenceWords+' words per sentence',button('edit-voice',v.id,'Edit')+button('delete-voice',v.id,'Delete'))).join('')||empty('A brand voice adds your own rules to draft analysis.'))+'</div>';
+}
+const splitList=v=>v.split(',').map(x=>x.trim()).filter(Boolean);
+function openVoice(v){
+ dialogContext={kind:'voice',id:v?.id};
+ $('dialog-content').innerHTML='<form id="cloud-voice-form" class="stack"><h2 id="dialog-title">'+(v?'Edit brand voice':'Add brand voice')+'</h2><label>Name<input id="voice-name" maxlength="60" required value="'+esc(v?.name||'')+'"></label><label>Tone<select id="voice-tone">'+cloudOptions([['plain','Plain'],['formal','Formal'],['friendly','Friendly'],['bold','Bold']],v?.tone||'plain')+'</select></label><label>Words or phrases to avoid (comma separated)<input id="voice-avoid" value="'+esc((v?.avoid||[]).join(', '))+'"></label><label>Preferred words or phrases (comma separated)<input id="voice-prefer" value="'+esc((v?.prefer||[]).join(', '))+'"></label><label>Longest sentence, in words<input id="voice-sentence" type="number" min="10" max="60" required value="'+esc(v?.maxSentenceWords??25)+'"></label><label>Most hashtags<input id="voice-hashtags" type="number" min="0" max="30" required value="'+esc(v?.maxHashtags??5)+'"></label><div class="row between"><button type="button" data-dialog-close>Cancel</button><button type="submit" class="primary">Save voice</button></div></form>';
+ $('workspace-dialog').showModal();$('voice-name').focus();
+}
+document.addEventListener('submit',async e=>{
+ if(e.target.id!=='cloud-voice-form')return;
+ e.preventDefault();e.stopImmediatePropagation();
+ const voice={name:$('voice-name').value,tone:$('voice-tone').value,avoid:splitList($('voice-avoid').value),prefer:splitList($('voice-prefer').value),maxSentenceWords:Number($('voice-sentence').value),maxHashtags:Number($('voice-hashtags').value)};
+ if(await studioRequest({type:'save-voice',id:dialogContext.id,voice})){$('workspace-dialog').close();notify('Brand voice saved.')}
+},true);
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('button');if(!b||b.disabled)return;
+ const {act,id}=b.dataset;
+ if(!['save-template','use-template','delete-template','edit-voice','delete-voice','restore-reference'].includes(act))return;
+ e.preventDefault();e.stopImmediatePropagation();
+ if(act==='edit-voice')return openVoice(state.voices?.find(v=>v.id===id));
+ if(act==='use-template'){const t=state.templates.find(x=>x.id===id);if(t)openCloudReference({label:t.label,metadata:t.metadata});return}
+ if(act==='save-template'){if(!$('cloud-ref-name').value.trim()||!$('cloud-ref-format').value)return notify('Add a name and format first.');if(await studioRequest({type:'save-template',label:$('cloud-ref-name').value,metadata:cloudMetadataInput()}))notify('Template saved.');return}
+ if(act==='restore-reference'){const r=state.library.find(x=>x.id===id);if(await studioRequest({type:act,id,revision:r?.revision,restore:Number(b.dataset.restore)})){$('workspace-dialog').close();notify('Version restored as a new revision.')}return}
+ // Deletion needs a second press.
+ if(!b.dataset.confirm){b.dataset.confirm='1';b.textContent='Confirm delete';return}
+ if(await studioRequest({type:act,id}))notify('Deleted.');
+},true);
+function cloudHistory(r){
+ if(!r.history?.length)return '';
+ return '<details><summary>Version history</summary><ul class="stack">'+r.history.map(h=>'<li><strong>Revision '+esc(h.revision)+'</strong> · '+esc(h.label)+' · '+esc(fmt(h.at))+(h.metadata?' <button type="button" data-act="restore-reference" data-id="'+esc(r.id)+'" data-restore="'+esc(h.revision)+'">Restore</button>':'')+'</li>').join('')+'</ul></details>';
+}
+function cloudMetadataInput(){
+ return {format:$('cloud-ref-format').value,stage:$('cloud-ref-stage').value,platforms:Array.from($('cloud-ref-platforms').selectedOptions,o=>o.value),category:$('cloud-ref-category').value};
+}
+// A template pre-fills the form as a new, unsaved reference.
 function openCloudReference(r){
  const m=r?.metadata;
  dialogContext={kind:'cloud-reference',id:r?.id,revision:r?.revision};
  const options=(values,selected)=>Object.entries(values).map(([key,name])=>'<option value="'+esc(key)+'" '+(key===selected?'selected':'')+'>'+esc(name)+'</option>').join('');
- $('dialog-content').innerHTML='<form id="cloud-reference-form" class="stack"><h2 id="dialog-title">'+(r?'Edit content reference':'Add content reference')+'</h2><p class="muted">'+(r?'Editing a reference creates a new revision. Plans using an older revision will need review.':'Add organizing details without storing the post body or media.')+'</p><label>Name<input id="cloud-ref-name" maxlength="100" required value="'+esc(r?.label||'')+'"></label><label>Content format<select id="cloud-ref-format" required><option value="">Choose format</option>'+options(cloudFormats,m?.format)+'</select></label><label>Planning status<select id="cloud-ref-stage">'+options(cloudStages,m?.stage||'draft')+'</select></label><label>Intended platforms (optional)<select id="cloud-ref-platforms" multiple size="5">'+platforms.map(p=>'<option value="'+esc(p)+'" '+(m?.platforms.includes(p)?'selected':'')+'>'+esc(p)+'</option>').join('')+'</select></label><small>Leave all unselected for any platform. Use Ctrl/Command to select multiple or deselect. Ready means ready for planning, not publishing.</small><div class="row between"><button type="button" data-dialog-close>Cancel</button><button type="submit" class="primary">Save reference</button></div></form>';
+ $('dialog-content').innerHTML='<form id="cloud-reference-form" class="stack"><h2 id="dialog-title">'+(r?.id?'Edit content reference':'Add content reference')+'</h2><p class="muted">'+(r?.id?'Editing a reference creates a new revision. Plans using an older revision will need review.':'Add organizing details without storing the post body or media.')+'</p><label>Name<input id="cloud-ref-name" maxlength="100" required value="'+esc(r?.label||'')+'"></label><label>Category (optional)<input id="cloud-ref-category" maxlength="40" value="'+esc(m?.category||'')+'"></label><label>Content format<select id="cloud-ref-format" required><option value="">Choose format</option>'+options(cloudFormats,m?.format)+'</select></label><label>Planning status<select id="cloud-ref-stage">'+options(cloudStages,m?.stage||'draft')+'</select></label><label>Intended platforms (optional)<select id="cloud-ref-platforms" multiple size="5">'+platforms.map(p=>'<option value="'+esc(p)+'" '+(m?.platforms.includes(p)?'selected':'')+'>'+esc(p)+'</option>').join('')+'</select></label><small>Leave all unselected for any platform. Use Ctrl/Command to select multiple or deselect. Ready means ready for planning, not publishing.</small><div class="row between"><button type="button" data-dialog-close>Cancel</button><button type="submit" class="primary">Save reference</button></div>'+(r?.id?cloudHistory(r):'')+'<button type="button" class="flat" data-act="save-template">Save these details as a template</button></form>';
  $('workspace-dialog').showModal();$('cloud-ref-name').focus();
 }
 createReference=()=>openCloudReference();
@@ -125,7 +200,7 @@ document.addEventListener('submit',async e=>{
  if(e.target.id!=='cloud-reference-form')return;
  e.preventDefault();e.stopImmediatePropagation();
  const c=dialogContext;if(c?.kind!=='cloud-reference')return;
- const metadata={format:$('cloud-ref-format').value,stage:$('cloud-ref-stage').value,platforms:Array.from($('cloud-ref-platforms').selectedOptions,o=>o.value)};
+ const metadata=cloudMetadataInput();
  const result=await studioRequest({type:c.id?'update-reference':'reference',id:c.id,revision:c.revision,label:$('cloud-ref-name').value,metadata});
  if(result){
   $('workspace-dialog').close();
@@ -197,4 +272,93 @@ document.addEventListener('change',async e=>{
  e.stopImmediatePropagation();if(!await studioRequest(op))render();
 },true);
 $('workspace-dialog').addEventListener('cancel',e=>{if(studioBusy)e.preventDefault()});
+// Workflows: a linear step list. Conditions and approvals can jump ahead or stop. Nothing is ever sent.
+pages.splice(4,0,['Workflows','⇄','Automate reviews and drafts. Nothing is sent or published.']);
+names.Workflows=routeNames.Workflows='Workflows';routeNames.Workflows='workflows';
+glyphs.Workflows='<circle cx="6" cy="6" r="2"/><circle cx="18" cy="18" r="2"/><path d="M8 6h6a4 4 0 0 1 4 4v6"/>';
+const stepTypes={condition:'Condition',approval:'Approval gate',notify:'Internal notification',message:'Message preview','draft-plan':'Create draft plan'};
+const runLabels={'waiting-approval':'Waiting for approval',completed:'Completed',rejected:'Rejected',failed:'Failed',cancelled:'Cancelled'};
+const runChoice={workflow:'',reference:'',account:''};
+let flowDraft=null;
+const starterSteps=()=>[
+ {type:'condition',field:'stage',op:'equals',value:'ready'},
+ {type:'approval',label:'Check the content is ready to share'},
+ {type:'message',channel:'whatsapp',text:'{reference} is approved for {platform}.'},
+ {type:'draft-plan'}
+];
+function flowDefinition(f){
+ const id=i=>i<f.steps.length?'s'+(i+1):null;
+ return {name:f.name,start:'s1',nodes:f.steps.map((s,i)=>{
+  const node={id:id(i),type:s.type},next=id(i+1),otherwise=Number(s.otherwise)>i+1?id(Number(s.otherwise)-1):null;
+  if(s.type==='condition')return {...node,field:s.field||'stage',op:s.op||'equals',value:s.value||'',then:next,else:otherwise};
+  if(s.type==='approval')return {...node,label:s.label||'',then:next,else:otherwise};
+  if(s.type==='notify')return {...node,text:s.text||'',next};
+  if(s.type==='message')return {...node,channel:s.channel||'whatsapp',text:s.text||'',next};
+  return {...node,next};
+ })};
+}
+function flowSteps(w){
+ return w.nodes.map(n=>({...n,otherwise:n.else?Number(n.else.slice(1)):''}));
+}
+function renderFlowDialog(){
+ const f=flowDraft,input=(i,key,label,value,max)=>'<label>'+label+'<input data-step-field="'+key+'" data-index="'+i+'" maxlength="'+max+'" required value="'+esc(value||'')+'"></label>';
+ const select=(i,key,label,entries,value)=>'<label>'+label+'<select data-step-field="'+key+'" data-index="'+i+'">'+cloudOptions(entries,value)+'</select></label>';
+ const otherwise=(s,i,label)=>select(i,'otherwise',label,[['','Stop'],...f.steps.map((x,j)=>[String(j+1),'Jump to step '+(j+1)]).slice(i+2)],String(s.otherwise||''));
+ $('dialog-content').innerHTML='<form id="flow-form" class="stack"><h2 id="dialog-title">'+(f.id?'Edit workflow':'New workflow')+'</h2><label>Name<input id="flow-name" maxlength="60" required value="'+esc(f.name)+'"></label>'+f.steps.map((s,i)=>'<fieldset class="card stack"><legend>Step '+(i+1)+'</legend>'+select(i,'type','Step type',Object.entries(stepTypes),s.type)+
+  (s.type==='condition'?select(i,'field','If',[['stage','Planning status'],['format','Format'],['platform','Platform'],['category','Category']],s.field)+select(i,'op','Comparison',[['equals','is'],['not-equals','is not']],s.op)+input(i,'value','Value (e.g. ready, video, LinkedIn)',s.value,60)+otherwise(s,i,'Otherwise'):'')+
+  (s.type==='approval'?input(i,'label','What should the reviewer check?',s.label,100)+otherwise(s,i,'If rejected'):'')+
+  (s.type==='notify'?input(i,'text','Notification text',s.text,200):'')+
+  (s.type==='message'?select(i,'channel','Channel',[['whatsapp','WhatsApp'],['email','Email'],['slack','Slack']],s.channel)+input(i,'text','Message ({reference} and {platform} are filled in)',s.text,500)+'<small>Preview only. Nothing is sent.</small>':'')+
+  '<button type="button" class="flat" data-act="remove-step" data-index="'+i+'" aria-label="Remove step '+(i+1)+'" '+(f.steps.length<2?'disabled':'')+'>Remove step</button></fieldset>').join('')+
+  '<button type="button" data-act="add-step" '+(f.steps.length>=20?'disabled':'')+'>+ Add step</button><p id="flow-error" role="alert"></p><div class="row between"><button type="button" data-dialog-close>Cancel</button><button type="submit" class="primary">Save workflow</button></div></form>';
+}
+function openFlow(w){
+ flowDraft=w?{id:w.id,name:w.name,steps:flowSteps(w)}:{name:'Review before draft',steps:starterSteps()};
+ dialogContext={kind:'flow'};renderFlowDialog();$('workspace-dialog').showModal();$('flow-name').focus();
+}
+function runCard(run){
+ const act=(name,label,cls='')=>'<button class="'+cls+'" data-act="'+name+'" data-id="'+esc(run.id)+'">'+label+'</button>';
+ return '<div class="card stack"><div class="row between"><strong>'+esc(run.workflow.name)+' · '+esc(run.context.reference.label)+'</strong><span class="tag '+(run.status==='completed'?'good':run.status==='cancelled'?'neutral':'warn')+'">'+esc(runLabels[run.status])+'</span></div><small>'+esc(fmt(run.created))+'</small><details '+(['waiting-approval','failed'].includes(run.status)?'open':'')+'><summary>History</summary><ol>'+run.history.map(h=>'<li>'+esc(stepTypes[h.type]||h.type)+' — '+esc(h.outcome)+(h.note?': '+esc(h.note):'')+'</li>').join('')+'</ol></details>'+
+  (run.previews||[]).map(p=>'<div class="card stack"><span class="tag neutral">'+esc(p.channel)+' preview · not sent</span><p>'+esc(p.text)+'</p></div>').join('')+
+  (run.status==='waiting-approval'?'<div class="row">'+act('run-approve','Approve','primary')+act('run-reject','Reject')+act('cancel-run','Cancel run','flat')+'</div>':'')+
+  (run.status==='failed'?'<div class="row">'+act('retry-run','Retry with selected account','primary')+act('cancel-run','Cancel run','flat')+'</div>':'')+'</div>';
+}
+function workflows(){
+ const flows=state.workflows||[],runs=state.runs||[];
+ const select=(key,label,entries,none)=>'<label>'+label+'<select data-run="'+key+'"><option value="">'+none+'</option>'+cloudOptions(entries,runChoice[key])+'</select></label>';
+ return '<div class="two"><section class="card stack"><div class="row between"><h2>Workflows</h2><button class="primary" data-act="new-flow">+ New workflow</button></div>'+
+  (flows.map(w=>'<div class="card stack"><strong>'+esc(w.name)+'</strong><ol>'+w.nodes.map(n=>'<li>'+esc(stepTypes[n.type])+'</li>').join('')+'</ol><div class="row"><button data-act="edit-flow" data-id="'+esc(w.id)+'">Edit</button><button class="flat" data-act="delete-flow" data-id="'+esc(w.id)+'">Delete</button></div></div>').join('')||empty('Create a workflow to check, approve and draft content.'))+
+  '</section><section class="card stack" style="align-self:start"><h2>Run a workflow</h2>'+select('workflow','Workflow',flows.map(w=>[w.id,w.name]),'Choose a workflow')+select('reference','Content reference',state.library.map(r=>[r.id,r.label]),'Choose content')+select('account','Planning account',activeAccounts().map(a=>[a.id,a.platform+' · '+a.label]),'No account')+'<button class="primary" data-act="run-flow" '+(!flows.length||!state.library.length?'disabled':'')+'>Run</button><small>Runs only change this workspace. No messages, schedules or posts leave it.</small></section></div><div class="card stack" style="margin-top:16px"><h2>Run history</h2>'+(runs.map(runCard).join('')||empty('No runs yet.'))+'</div>';
+}
+document.addEventListener('change',e=>{
+ const t=e.target;
+ if(t.dataset.run){runChoice[t.dataset.run]=t.value;return}
+ const key=t.dataset.stepField;if(!key||!flowDraft)return;
+ flowDraft.steps[t.dataset.index][key]=t.value;
+ if(key==='type'){const index=t.dataset.index;flowDraft.name=$('flow-name').value;renderFlowDialog();document.querySelector('[data-step-field="type"][data-index="'+index+'"]')?.focus()}
+},true);
+document.addEventListener('input',e=>{const t=e.target;if(flowDraft&&t.dataset.stepField)flowDraft.steps[t.dataset.index][t.dataset.stepField]=t.value;if(flowDraft&&t.id==='flow-name')flowDraft.name=t.value});
+document.addEventListener('submit',async e=>{
+ if(e.target.id!=='flow-form')return;
+ e.preventDefault();e.stopImmediatePropagation();
+ if(await studioRequest({type:'save-workflow',id:flowDraft.id,definition:flowDefinition(flowDraft)})){$('workspace-dialog').close();notify('Workflow saved.')}
+ else if($('flow-error'))$('flow-error').textContent='Not saved. Check each step and try again.';
+},true);
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('button');if(!b||b.disabled)return;
+ const {act,id,index}=b.dataset;
+ if(!['new-flow','edit-flow','delete-flow','add-step','remove-step','run-flow','run-approve','run-reject','retry-run','cancel-run'].includes(act))return;
+ e.preventDefault();e.stopImmediatePropagation();
+ if(act==='new-flow')return openFlow();
+ if(act==='edit-flow')return openFlow(state.workflows.find(w=>w.id===id));
+ if(act==='add-step'){flowDraft.steps.push({type:'notify',text:''});renderFlowDialog();return}
+ if(act==='remove-step'){flowDraft.steps.splice(Number(index),1);for(const s of flowDraft.steps)s.otherwise='';renderFlowDialog();return}
+ let op;
+ if(act==='delete-flow'){if(!b.dataset.confirm){b.dataset.confirm='1';b.textContent='Confirm delete';return}op={type:'delete-workflow',id}}
+ else if(act==='run-flow'){if(!runChoice.workflow||!runChoice.reference)return notify('Choose a workflow and content.');op={type:'run-workflow',workflow:runChoice.workflow,reference:runChoice.reference,...(runChoice.account&&{account:runChoice.account})}}
+ else if(act==='run-approve'||act==='run-reject')op={type:'decide-run',id,approved:act==='run-approve'};
+ else op={type:act,id,...(act==='retry-run'&&runChoice.account&&{account:runChoice.account})};
+ if(await studioRequest(op))notify('Workflow updated. Nothing was sent or published.');
+},true);
+
 window.startCloudStudio=()=>studioRequest();
