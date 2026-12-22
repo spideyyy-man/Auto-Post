@@ -38,7 +38,7 @@ export function createPostizPublisher({baseUrl,apiKey,fetcher=fetch,enabled=fals
   if(!post.id||!Number.isInteger(post.revision)||typeof post.content!=='string'||!post.content.trim())return clean('blocked','Post needs an id, revision and text.');
   if(post.assets?.length)return clean('blocked','Media upload is not supported by this adapter.');
   if(typeof channel?.id!=='string'||!channel.id||!channel.platform||channel.disabled)return clean('blocked','Choose an enabled channel.');
-  const at=Date.parse(date);
+  const at=new Date(date).getTime();
   if(!(at>Date.now()))return clean('blocked','Schedule date must be in the future.');
   const key=JSON.stringify([post.id,post.revision,channel.id]);
   const prior=await ledger.get(key);
