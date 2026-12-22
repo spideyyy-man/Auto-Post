@@ -180,7 +180,8 @@ function cloudHistory(r){
  return '<details><summary>Version history</summary><ul class="stack">'+r.history.map(h=>'<li><strong>Revision '+esc(h.revision)+'</strong> · '+esc(h.label)+' · '+esc(fmt(h.at))+(h.metadata?' <button type="button" data-act="restore-reference" data-id="'+esc(r.id)+'" data-restore="'+esc(h.revision)+'">Restore</button>':'')+'</li>').join('')+'</ul></details>';
 }
 function cloudMetadataInput(){
- return {format:$('cloud-ref-format').value,stage:$('cloud-ref-stage').value,platforms:Array.from($('cloud-ref-platforms').selectedOptions,o=>o.value),category:$('cloud-ref-category').value};
+ const category=$('cloud-ref-category').value.trim();
+ return {format:$('cloud-ref-format').value,stage:$('cloud-ref-stage').value,platforms:Array.from($('cloud-ref-platforms').selectedOptions,o=>o.value),...(category&&{category})};
 }
 // A template pre-fills the form as a new, unsaved reference.
 function openCloudReference(r){
