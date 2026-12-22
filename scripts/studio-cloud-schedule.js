@@ -94,8 +94,8 @@ function targetBlock(p,t){
  return html+'</div>';
 }
 function dueNow(){
- const due=state.plans.filter(planOpen).flatMap(p=>p.targets.filter(t=>!t.posted&&(t.at??p.at)<=Date.now()).map(t=>[p,t]));
- return '<div class="section-heading"><h2>Due now</h2></div><div class="card stack" id="due-now">'+(due.map(([p,t])=>targetBlock(p,t)+(p.stale?'<small>Content or account changed. Open the plan before posting.</small>':'')+'<div class="row">'+button('open-plan',p.id,'Open plan','flat')+'</div>').join('')||empty('Nothing is waiting to be posted.'))+'</div>';
+ const due=state.plans.filter(planOpen).flatMap(p=>p.targets.filter(t=>!t.posted&&(t.at??p.at)<=Date.now()).map(t=>[p,t])).sort(([p,t],[q,u])=>(t.at??p.at)-(u.at??q.at));
+ return '<div class="section-heading"><h2>Due now</h2></div><div class="card stack" id="due-now">'+(due.slice(0,5).map(([p,t])=>targetBlock(p,t)+(p.stale?'<small>Content or account changed. Open the plan before posting.</small>':'')+'<div class="row">'+button('open-plan',p.id,'Open plan','flat')+'</div>').join('')||empty('Nothing is waiting to be posted.'))+(due.length>5?button('go-calendar','attention',(due.length-5)+' more due · see all','link'):'')+'</div>';
 }
 
 approvals=()=>{
