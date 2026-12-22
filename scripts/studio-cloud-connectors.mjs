@@ -1,4 +1,4 @@
-// Publishing and WhatsApp notification adapters. OFF unless fully configured AND enabled:true; dryRun defaults to true.
+// Publishing, WhatsApp and approval-alert adapters. Publishing and WhatsApp are OFF unless fully configured AND enabled:true; dryRun defaults to true.
 // Postiz public API: https://docs.postiz.com/public-api. baseUrl is what precedes /public/v1 (self-hosted: https://host/api).
 
 const clean=(state,detail,extra)=>({state,detail,...extra});
@@ -14,8 +14,9 @@ function safeBase(value){
 }
 const options=extra=>({redirect:'error',signal:AbortSignal.timeout(15000),...extra});
 
-// ledger: Map-like (get/set/delete). Pass a persistent one in production: Postiz has no idempotency key,
-// so this record is the only thing that stops a second submit of the same revision to the same channel.
+// ledger: Map-like (get/set/delete), may be async; set() returning false means another caller holds the key.
+// Pass a persistent one in production: Postiz has no idempotency key, so this record is the only thing that
+// stops a second submit of the same revision to the same channel.
 export function createPostizPublisher({baseUrl,apiKey,fetcher=fetch,enabled=false,dryRun=true,ledger=new Map()}={}){
  const base=safeBase(baseUrl),on=enabled===true&&!!base&&!!apiKey,live=dryRun===false;
 
@@ -40,23 +41,40 @@ export function createPostizPublisher({baseUrl,apiKey,fetcher=fetch,enabled=fals
   const at=Date.parse(date);
   if(!(at>Date.now()))return clean('blocked','Schedule date must be in the future.');
   const key=JSON.stringify([post.id,post.revision,channel.id]);
-  const prior=ledger.get(key);
+  const prior=await ledger.get(key);
   if(prior)return clean(prior.state,'Already submitted or outcome unknown; check Postiz. Not sent again.',{postId:prior.postId,duplicate:true});
   if(!live)return clean('blocked','Dry run; nothing was submitted.',{dryRun:true});
-  ledger.set(key,{state:'uncertain'});
+  if(await ledger.set(key,{state:'uncertain'})===false)return clean('uncertain','Another attempt holds this post; check Postiz. Not sent again.',{duplicate:true});
   const unknown=()=>clean('uncertain','Outcome unknown; check the Postiz calendar before any other attempt.');
   try{
    const r=await fetcher(base+'/public/v1/posts',options({method:'POST',headers:{authorization:apiKey,'content-type':'application/json'},
     body:JSON.stringify({type:'schedule',date:new Date(at).toISOString(),shortLink:false,tags:[],posts:[{integration:{id:channel.id},value:[{content:post.content,image:[]}],settings:{...settings,__type:channel.platform}}]})}));
-   if(refused.has(r.status)){ledger.delete(key);return clean('blocked','Postiz refused the post (HTTP '+r.status+').');}
+   if(refused.has(r.status)){await ledger.delete(key);return clean('blocked','Postiz refused the post (HTTP '+r.status+').');}
    if(!r.ok)return unknown();
    const body=await r.json(),postId=Array.isArray(body)?body.find(x=>x?.integration===channel.id)?.postId:null;
    if(typeof postId!=='string'||!postId)return unknown();
-   ledger.set(key,{state:'accepted',postId});
+   await ledger.set(key,{state:'accepted',postId});
    return clean('accepted','Postiz accepted the schedule; publication is not verified.',{postId});
   }catch{return unknown();}
  }
  return {enabled:on,dryRun:!live,listChannels,schedule};
+}
+
+// "A plan is waiting for approval" notices. Fixed text, never post content. A channel exists only when the
+// deployment configured it; send() never throws.
+export function createReviewAlerts({telegramToken,resendKey,brevoKey,from,fetcher=fetch}={}){
+ const telegram=/^\d+:[\w-]{20,}$/.test(telegramToken||''),email=!!from&&!!(resendKey||brevoKey);
+ const post=(url,headers,body)=>fetcher(url,options({method:'POST',signal:AbortSignal.timeout(5000),headers:{'content-type':'application/json',...headers},body:JSON.stringify(body)}));
+ async function send({chatId,to,count}){
+  const subject='Content OS: approval needed',text=count+(count===1?' plan is':' plans are')+' waiting for approval. Sign in to review.';
+  const jobs=[];
+  if(telegram&&chatId)jobs.push(post('https://api.telegram.org/bot'+telegramToken+'/sendMessage',{},{chat_id:chatId,text:'Content OS: '+text}));
+  if(email&&to)jobs.push(resendKey
+   ?post('https://api.resend.com/emails',{authorization:'Bearer '+resendKey},{from,to:[to],subject,text})
+   :post('https://api.brevo.com/v3/smtp/email',{'api-key':brevoKey},{sender:{email:from},to:[{email:to}],subject,textContent:text,htmlContent:'<p>'+text+'</p>'}));
+  await Promise.allSettled(jobs);
+ }
+ return {telegram,email,send};
 }
 
 // Talks to workers/whatsapp. key makes a repeat call safe; this function itself never retries.

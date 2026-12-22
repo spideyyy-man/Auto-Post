@@ -4,5 +4,5 @@ export default {async fetch(req){
  if(!url||!writeCapability||!publishableKey)return new Response('Preview not configured',{status:503});
  const u=new URL(req.url);if(u.pathname==='/api/preview')u.pathname='/';
  // Live AI stays disabled until a verified no-cost provider and its account hard cap are confirmed.
- return createCloudPreview({url,writeCapability,publishableKey})(new Request(u,req));
+ return createCloudPreview({url,writeCapability,publishableKey,env:process.env})(new Request(u,req));
 }};

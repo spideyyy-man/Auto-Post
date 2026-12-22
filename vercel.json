@@ -13,6 +13,10 @@
     {
       "source": "/api/analysis",
       "destination": "/api/preview"
+    },
+    {
+      "source": "/api/publisher",
+      "destination": "/api/preview"
     }
   ],
   "functions": {

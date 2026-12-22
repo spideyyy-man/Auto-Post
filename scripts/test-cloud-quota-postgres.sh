@@ -39,3 +39,6 @@ do $$ begin
 end $$;
 SQL
 echo 'Durable quota policy, permissions, rollover and parallel reservations passed.'
+psql -X -v ON_ERROR_STOP=1 -f scripts/sql/cos-preview-publisher.sql
+psql -X -v ON_ERROR_STOP=1 -f scripts/sql/test-cos-preview-publisher.sql
+echo 'Publisher settings and ledger isolation passed.'

@@ -190,5 +190,76 @@ document.addEventListener('submit',async e=>{
  else error($('studio-feedback').textContent);
 },true);
 
+// Publishing and alerts. The server decides what is enabled; the Postiz key is write-only.
+let publisherInfo=null,publisherChannels=null,publisherLoading=false;
+async function publisherRequest(body){
+ const r=await fetch('/api/publisher',{method:body?'POST':'GET',headers:{Authorization:'Bearer '+STUDIO_TOKEN,...(body&&{'content-type':'application/json'})},...(body&&{body:JSON.stringify(body)})});
+ const data=await r.json();if(r.status===401)window.studioSignInAgain?.();if(!r.ok)throw Error(data.error||'Request failed.');return data;
+}
+// Redraws only this card, so a late response never closes anything else on the page.
+function drawPublisher(){const el=$('publisher-card');if(el)el.innerHTML=publisherCard()}
+async function loadPublisher(){
+ if(publisherLoading)return;publisherLoading=true;
+ try{publisherInfo=await publisherRequest()}catch{publisherInfo={error:true}}
+ publisherLoading=false;drawPublisher();
+}
+function publisherCard(){
+ const title='<h2>Publishing and alerts</h2>';
+ if(!publisherInfo)return title+'<p class="muted">Loading…</p>';
+ if(publisherInfo.error)return title+'<p class="muted">Publishing settings are unavailable right now.</p>';
+ const p=publisherInfo.publishing,a=publisherInfo.alerts;
+ const remove=p.hasKey?'<button type="button" class="flat" data-act="publisher-remove-key">Remove saved key</button>':'';
+ let html=title;
+ if(!p.enabled)html+='<p class="muted">Publishing is disabled on this deployment.</p>'+remove;
+ else{
+  html+=(p.dryRun?'<p class="tag warn">Dry run: nothing is submitted to Postiz.</p>':'')+
+   '<form id="publisher-key-form" class="stack"><label>Postiz API key'+(p.hasKey?' (saved; enter a new one to replace it)':'')+'<input type="password" id="publisher-key" autocomplete="off" minlength="8" maxlength="500" required></label><div class="row"><button type="submit">Save key</button>'+remove+'</div></form>';
+  if(p.hasKey){
+   html+='<h3>Channels</h3><button type="button" data-act="publisher-channels">Load Postiz channels</button>'+state.accounts.map(x=>{
+    const chosen=p.channels[x.id]||'',list=publisherChannels;
+    return '<label>'+esc(x.platform+' · '+x.label)+(list?'<select data-map="'+esc(x.id)+'">'+cloudOptions([['','Not mapped'],...list.map(c=>[c.id,c.name+' ('+c.platform+')'+(c.disabled?' · disabled':'')])],chosen)+'</select>':'<small>'+(chosen?'Mapped':'Not mapped')+'</small>')+'</label>';
+   }).join('');
+   const ready=state.plans.filter(x=>x.status==='approved'&&!x.stale).flatMap(x=>x.targets.filter(t=>p.channels[t.account]).map(t=>[x.id+'|'+t.account,accountName(t.account)+' — '+(state.library.find(r=>r.id===t.reference)?.label||'Removed reference')+' — '+fmt(t.at??x.at)]));
+   html+='<h3>Send an approved post</h3>'+(ready.length?'<form id="publisher-send-form" class="stack"><label>Approved post<select id="publisher-target">'+cloudOptions(ready,'')+'</select></label><label>Post text (sent to Postiz, not stored here)<textarea id="publisher-text" rows="4" maxlength="10000" required></textarea></label><button type="submit" class="primary">'+(p.dryRun?'Check (dry run)':'Send to Postiz')+'</button><p id="publisher-result" role="status"></p></form>':'<p class="muted">No approved posts with a mapped channel.</p>');
+  }
+ }
+ html+='<h3>Approval alerts</h3>';
+ if(!a.telegram&&!a.email)return html+'<p class="muted">Alerts are disabled on this deployment.</p>';
+ return html+'<form id="publisher-alert-form" class="stack">'+
+  (a.telegram?'<label>Telegram chat ID (send your bot a message first; empty turns Telegram off)<input id="publisher-chat" inputmode="numeric" maxlength="21" value="'+esc(a.chatId)+'"></label>':'<p class="muted">Telegram alerts are disabled on this deployment.</p>')+
+  (a.email?'<label class="choice"><input type="checkbox" id="publisher-email" '+(a.emailOn?'checked':'')+'>Email my sign-in address</label>':'<p class="muted">Email alerts are disabled on this deployment.</p>')+
+  '<button type="submit">Save alerts</button></form>';
+}
+const settingsWithAccounts=settings;
+settings=()=>{
+ if(!publisherInfo||publisherInfo.error)loadPublisher();
+ return settingsWithAccounts()+'<section class="card stack" id="publisher-card" style="margin-top:16px">'+publisherCard()+'</section>';
+};
+async function publisherAct(body,done){
+ if(studioBusy)return;
+ setStudioBusy(true,body);
+ try{const data=await publisherRequest(body);done(data)}catch(e){notify(e.message)}finally{setStudioBusy(false,body)}
+}
+const publisherSaved=data=>{publisherInfo=data;drawPublisher();notify('Saved.')};
+document.addEventListener('click',e=>{
+ const act=e.target.closest('button')?.dataset.act;
+ if(act!=='publisher-channels'&&act!=='publisher-remove-key')return;
+ e.preventDefault();e.stopImmediatePropagation();
+ if(act==='publisher-channels')publisherAct({action:'channels'},data=>{publisherChannels=data.channels;drawPublisher()});
+ else publisherAct({action:'remove-key'},data=>{publisherChannels=null;publisherSaved(data)});
+},true);
+document.addEventListener('change',e=>{
+ const account=e.target.dataset?.map;if(!account)return;
+ e.stopImmediatePropagation();publisherAct({action:'map',account,channel:e.target.value},publisherSaved);
+},true);
+document.addEventListener('submit',e=>{
+ const form=e.target.id;if(!['publisher-key-form','publisher-alert-form','publisher-send-form'].includes(form))return;
+ e.preventDefault();e.stopImmediatePropagation();
+ if(form==='publisher-key-form')return publisherAct({action:'save-key',key:$('publisher-key').value.trim()},data=>{publisherChannels=null;publisherSaved(data)});
+ if(form==='publisher-alert-form')return publisherAct({action:'alerts',chatId:$('publisher-chat')?.value.trim()??'',email:$('publisher-email')?.checked??false},publisherSaved);
+ const [plan,account]=$('publisher-target').value.split('|');
+ publisherAct({action:'send',plan,account,text:$('publisher-text').value,version:studioVersion},({result})=>{$('publisher-result').textContent=result.detail});
+},true);
+
 const startStudio=window.startCloudStudio;
-window.startCloudStudio=async()=>{const result=await startStudio();if(result)goto(routeFromHash(window.location.hash),{history:false});return result};
+window.startCloudStudio=async()=>{publisherInfo=publisherChannels=null;const result=await startStudio();if(result)goto(routeFromHash(window.location.hash),{history:false});return result};
