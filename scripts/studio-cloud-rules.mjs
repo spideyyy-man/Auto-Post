@@ -3,6 +3,43 @@ export const platforms=['LinkedIn','YouTube','Instagram','Facebook','Threads','X
 const fail=(m,code=400)=>{throw Object.assign(Error(m),{code})};
 export const contentFormats=['text','image','video','carousel','link','other'];
 export const contentStages=['draft','ready','needs-changes'];
+// Advisory only: these describe documented API routes, not live account eligibility.
+const reviewedOn='2026-12-22';
+const documented=note=>({status:'documented',note});
+const review=note=>({status:'review',note});
+const linkedin={scope:'LinkedIn organic Posts API',source:'https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api?view=li-lms-2026-09',reviewedOn,formats:{
+ text:documented('Text-only organic posts are described by the Posts API.'),
+ image:documented('Organic image posts use the image asset route.'),
+ video:documented('Organic video posts use the video asset route.'),
+ carousel:review('Confirm the intended asset type: organic multi-image and document posts differ from the sponsored carousel API.'),
+ link:review('Confirm whether this reference is an article attachment or a text post containing a link.')
+}};
+const instagram={scope:'Instagram professional account Content Publishing API',source:'https://developers.facebook.com/documentation/instagram-platform/content-publishing',reviewedOn,formats:{
+ image:documented('Single-image posts have a documented media route.'),
+ video:documented('Video and reel posts have documented media routes; verify the intended placement.'),
+ carousel:documented('Multi-image or video carousel posts have a documented media route.'),
+ text:review('The documented publishing route uses media; prepare an image or video attachment for this text concept.'),
+ link:review('The documented publishing route uses media; a standalone link is not established by this guide.')
+}};
+const youtube={scope:'YouTube Data API video upload',source:'https://developers.google.com/youtube/data/reference/rest/v3/videos/insert',reviewedOn,formats:{
+ video:documented('The video upload method accepts video media with optional metadata.'),
+ text:review('A video upload requires media; a text-only community post is outside this route.'),
+ image:review('A standalone image is outside the video upload route.'),
+ carousel:review('A carousel is outside the video upload route.'),
+ link:review('A standalone link is outside the video upload route.')
+}};
+const threads={scope:'Threads API posts',source:'https://developers.facebook.com/documentation/threads/posts',reviewedOn,formats:{
+ text:documented('Text threads have a documented post route.'),
+ image:documented('Image threads have a documented post route.'),
+ video:documented('Video threads have a documented post route.'),
+ carousel:documented('Carousel threads have a documented post route.'),
+ link:review('Confirm whether the link will be included in a text thread or as a link attachment.')
+}};
+export const platformGuidance=Object.freeze({LinkedIn:linkedin,'LinkedIn Page':linkedin,Instagram:instagram,'Instagram Standalone':instagram,YouTube:youtube,Threads:threads});
+export function formatGuidanceFor(platform,format){
+ const profile=Object.hasOwn(platformGuidance,platform)?platformGuidance[platform]:null;
+ return profile&&Object.hasOwn(profile.formats,format)?profile.formats[format].status:'unknown';
+}
 function contentMetadata(value){
  if(!value||typeof value!=='object'||Array.isArray(value)||!contentFormats.includes(value.format)||!contentStages.includes(value.stage)||!Array.isArray(value.platforms)||value.platforms.length>platforms.length||value.platforms.some(p=>!platforms.includes(p))||new Set(value.platforms).size!==value.platforms.length)fail('Choose a content format, planning status and valid intended platforms.');
  return {format:value.format,stage:value.stage,platforms:platforms.filter(p=>value.platforms.includes(p))};
@@ -18,14 +55,15 @@ export function isPlanStale(state,p){
 export function buildPlanningInsights(state,{now=Date.now}={}){
  const rows=state.accounts.map(a=>{
   const formats=Object.fromEntries(contentFormats.map(f=>[f,0]));
+  const formatGuidance={documented:0,review:0,unknown:0};
   let readyReferences=0,legacyReferences=0;
   for(const r of state.library){
    if(!referenceFitsAccount(r,a,r.revision))continue;
    if(r.metadata&&Object.hasOwn(formats,r.metadata.format)){
-    formats[r.metadata.format]++;readyReferences++;
+    formats[r.metadata.format]++;readyReferences++;formatGuidance[formatGuidanceFor(a.platform,r.metadata.format)]++;
    }else if(!r.metadata)legacyReferences++;
   }
-  return {id:a.id,platform:a.platform,enabled:a.enabled,readyReferences,legacyReferences,formats,targets:{draft:0,review:0,planned:0,approved:0,changes:0,cancelled:0},attention:0};
+  return {id:a.id,platform:a.platform,enabled:a.enabled,readyReferences,legacyReferences,formats,formatGuidance,targets:{draft:0,review:0,planned:0,approved:0,changes:0,cancelled:0},attention:0};
  });
  const byId=new Map(rows.map(r=>[r.id,r])),at=now();
  for(const p of state.plans){

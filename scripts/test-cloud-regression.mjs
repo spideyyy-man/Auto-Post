@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyStudioCommand,isPlanStale,buildPlanningInsights} from './studio-cloud-rules.mjs';
+import {applyStudioCommand,isPlanStale,buildPlanningInsights,platformGuidance,formatGuidanceFor} from './studio-cloud-rules.mjs';
 import {createStudioCloudApi} from './studio-cloud-api.mjs';
 const fresh=()=>({accounts:[],library:[],plans:[],prefs:{approval:true,notifications:true,timezone:'Asia/Kolkata'},notifications:[]});
 test('original account rules preserve input and reject duplicates',()=>{
@@ -39,7 +39,7 @@ test('authenticated tenant cannot read or update another tenant via supplied own
  }});
  const endpoint='https://example.invalid/api/workspace?owner_id='+b;
  const read=await api(new Request(endpoint,{headers:{Authorization:'Bearer a'}}));
- assert.equal(read.status,200);const readData=await read.json();assert.deepEqual(readData.state.accounts,[]);assert.deepEqual(readData.planningInsights.accounts,[]);
+ assert.equal(read.status,200);const readData=await read.json();assert.deepEqual(readData.state.accounts,[]);assert.deepEqual(readData.planningInsights.accounts,[]);assert.deepEqual(readData.platformGuidance,platformGuidance);
  const write=await api(new Request(endpoint,{method:'POST',headers:{Authorization:'Bearer a','Content-Type':'application/json'},body:JSON.stringify({owner_id:b,version:0,op:{type:'account',platform:'LinkedIn',label:'Tenant A'}})}));
  assert.equal(write.status,200);assert.equal(rows.get(a).version,1);assert.equal(rows.get(b).version,0);assert.equal(rows.get(b).payload.accounts[0].label,'Tenant B');
  assert.deepEqual(calls.map(c=>c.method),['GET','GET','POST']);
@@ -65,7 +65,7 @@ test('preview router serves shell, protects workspace and rejects unknown paths'
  assert.match(root.headers.get('content-security-policy'),/frame-ancestors 'none'/);
  const html=await root.text();
  assert.ok(html.includes('synthetic-public'));assert.ok(!html.includes('synthetic-server-secret'));
- assert.match(html,/cloud-reference-form/);assert.match(html,/edit-cloud-reference/);assert.ok(html.includes('opts(d.shared,d.targets)'));assert.ok(html.includes('opts(d.individual[id],[id])'));assert.ok(html.includes('r.id===refs[i]&&cloudReferenceFits(r,acct(account))'));
+ assert.match(html,/cloud-reference-form/);assert.match(html,/edit-cloud-reference/);assert.ok(html.includes('opts(d.shared,d.targets)'));assert.ok(html.includes('opts(d.individual[id],[id])'));assert.ok(html.includes('r.id===refs[i]&&cloudReferenceFits(r,acct(account))'));assert.ok(html.includes('if(step>0)content+=cloudComposerGuidance(d);'));
  const {Script}=await import('node:vm');
  const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];assert.ok(scripts.length>0);for(const [,source] of scripts)new Script(source);
  assert.equal((await preview(new Request('https://preview.invalid/api/workspace'))).status,401);
@@ -273,11 +273,18 @@ test('cloud reference editor renders metadata, escapes labels and submits revisi
  assert.match(runInContext("opts('', ['a'])",context),/Private label/);
  assert.doesNotMatch(runInContext("opts('', ['b'])",context),/Private label/);
  assert.match(runInContext("opts('', ['a','b'])",context),/No matching references/);
- context.insights=buildPlanningInsights(context.state);
- runInContext('cloudPlanningInsights=insights;filterPlatform="YouTube"',context);
+ context.insights=buildPlanningInsights(context.state);context.guidance=platformGuidance;
+ runInContext('cloudPlanningInsights=insights;cloudPlatformGuidance=guidance;filterPlatform="YouTube"',context);
  assert.match(runInContext('analytics()',context),/Synthetic Video/);
  assert.doesNotMatch(runInContext('analytics()',context),/Synthetic Other/);
  assert.match(runInContext('analytics()',context),/Video: 1/);
+ assert.match(runInContext('analytics()',context),/1 documented \/ 0 review \/ 0 unknown/);
+ assert.match(runInContext('library()',context),/Documented format/);
+ assert.match(runInContext('library()',context),/Official documentation/);
+ assert.match(runInContext("cloudComposerGuidance({targets:['a'],mode:'shared',shared:'r1'})",context),/Documented format/);
+ assert.match(runInContext("cloudGuidanceItem('YouTube','image','<test>')",context),/Format review suggested/);
+ assert.match(runInContext("cloudGuidanceItem('Facebook','video')",context),/No guidance yet/);
+ assert.match(runInContext("cloudGuidanceItem('YouTube','image','<test>')",context),/&lt;test&gt;/);
  assert.match(runInContext('analytics()',context),/No performance data is available/);
  assert.match(runInContext('library()',context),/&lt;b&gt;Private label/);
  assert.match(runInContext('library()',context),/Ready for planning/);
@@ -331,4 +338,41 @@ test('planning insights separate platform coverage, legacy references, destinati
  result=buildPlanningInsights(s,{now:()=>stamp});
  assert.equal(result.accounts[0].attention,2);assert.equal(result.accounts[1].attention,2);
  assert.equal(result.accounts[1].readyReferences,0);
+});
+
+test('source-backed format guidance is conservative, scoped, and never blocks planning',()=>{
+ assert.equal(formatGuidanceFor('LinkedIn','text'),'documented');
+ assert.equal(formatGuidanceFor('LinkedIn Page','carousel'),'review');
+ assert.equal(formatGuidanceFor('Instagram','text'),'review');
+ assert.equal(formatGuidanceFor('Instagram Standalone','carousel'),'documented');
+ assert.equal(formatGuidanceFor('YouTube','video'),'documented');
+ assert.equal(formatGuidanceFor('YouTube','image'),'review');
+ assert.equal(formatGuidanceFor('Threads','carousel'),'documented');
+ assert.equal(formatGuidanceFor('Facebook','video'),'unknown');
+ assert.equal(formatGuidanceFor('YouTube','other'),'unknown');
+ assert.equal(formatGuidanceFor('__proto__','text'),'unknown');
+ assert.equal(formatGuidanceFor('YouTube','constructor'),'unknown');
+ for(const profile of Object.values(platformGuidance)){
+  assert.equal(profile.reviewedOn,'2026-12-22');
+  assert.ok(['developers.google.com','developers.facebook.com','learn.microsoft.com'].includes(new URL(profile.source).hostname));
+ }
+ let s=fresh();const op=x=>{s=applyStudioCommand(s,x)};
+ for(const platform of ['LinkedIn','YouTube','Instagram','Threads','Facebook'])op({type:'account',platform,label:'Synthetic'});
+ for(const format of ['text','image','video','carousel','link','other'])op({type:'reference',label:format,metadata:{format,stage:'ready',platforms:[]}});
+ op({type:'reference',label:'Legacy'});
+ const expected=[[3,2,1],[1,4,1],[3,2,1],[4,1,1],[0,0,6]];
+ const snapshot=structuredClone(s),rows=buildPlanningInsights(s).accounts;
+ for(const [i,row] of rows.entries()){
+  assert.equal(row.readyReferences,6);assert.equal(row.legacyReferences,1);
+  assert.deepEqual(Object.values(row.formatGuidance),expected[i]);
+ }
+ assert.deepEqual(s,snapshot);
+ const youtube=s.accounts[1],text=s.library[0];
+ op({type:'plan',mode:'shared',when:'now',approval:true,targets:[{account:youtube.id,reference:text.id,revision:text.revision}]});
+ const plan=s.plans.at(-1);
+ assert.equal(isPlanStale(s,plan),false);
+ op({type:'approve',id:plan.id});
+ assert.equal(s.plans.at(-1).status,'approved');
+ assert.equal(s.accounts[1].connected,false);
+ assert.ok(!Object.hasOwn(s,'platformGuidance'));
 });

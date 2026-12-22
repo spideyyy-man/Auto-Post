@@ -1,5 +1,5 @@
 // The Studio backend is the authority; no browser-local data import.
-let studioVersion=null,studioBusy=false,studioReady=false,cloudPlanningInsights=null;
+let studioVersion=null,studioBusy=false,studioReady=false,cloudPlanningInsights=null,cloudPlatformGuidance=null;
 
 let studioLocked=[],studioPriorFocus=null;
 function setStudioBusy(value,op){
@@ -27,8 +27,8 @@ async function studioRequest(op){
  try{
   const r=await fetch('/api/workspace',{method:op?'POST':'GET',headers:{'Authorization':'Bearer '+STUDIO_TOKEN,...(op?{'content-type':'application/json'}:{})},...(op?{body:JSON.stringify({op,version:studioVersion})}:{})});
   const data=await r.json();
-  if(!r.ok){if(r.status===409){const refresh=await fetch('/api/workspace',{headers:{'Authorization':'Bearer '+STUDIO_TOKEN}});if(refresh.ok){const current=await refresh.json();state=current.state;studioVersion=current.version;cloudPlanningInsights=current.planningInsights;render()}}throw Error(data.error||'Could not save or load the workspace. Try again.')}
-  state=data.state;studioVersion=data.version;cloudPlanningInsights=data.planningInsights;studioReady=true;render();
+  if(!r.ok){if(r.status===409){const refresh=await fetch('/api/workspace',{headers:{'Authorization':'Bearer '+STUDIO_TOKEN}});if(refresh.ok){const current=await refresh.json();state=current.state;studioVersion=current.version;cloudPlanningInsights=current.planningInsights;cloudPlatformGuidance=current.platformGuidance;render()}}throw Error(data.error||'Could not save or load the workspace. Try again.')}
+  state=data.state;studioVersion=data.version;cloudPlanningInsights=data.planningInsights;cloudPlatformGuidance=data.platformGuidance;studioReady=true;render();
   const notice=document.querySelector('.notice');if(notice)notice.textContent='Studio: private reference library. External gallery and publishing are disabled.';
   return data;
  }catch(e){notify(e.message);return null}finally{setStudioBusy(false,op)}
@@ -38,11 +38,31 @@ const cloudStages={draft:'Draft',ready:'Ready for planning','needs-changes':'Nee
 function cloudReferenceFits(r,a){
  return Boolean(a?.enabled&&r&&r.eligible!==false&&(!r.metadata||(r.metadata.stage==='ready'&&(!r.metadata.platforms.length||r.metadata.platforms.includes(a.platform)))));
 }
+const cloudGuidanceLabels={documented:'Documented format',review:'Format review suggested',unknown:'No guidance yet'};
+function cloudFormatAdvice(platform,format){
+ const profile=cloudPlatformGuidance&&Object.hasOwn(cloudPlatformGuidance,platform)?cloudPlatformGuidance[platform]:null;
+ const advice=profile&&Object.hasOwn(profile.formats,format)?profile.formats[format]:null;
+ if(!advice)return {status:'unknown',note:format?'No reviewed guidance for this platform and format.':'Add reference metadata to view format guidance.'};
+ return {...advice,scope:profile.scope,source:profile.source,reviewedOn:profile.reviewedOn};
+}
+function cloudGuidanceItem(platform,format,name=platform){
+ const a=cloudFormatAdvice(platform,format);
+ const source=a.source?'<small>'+esc(a.scope)+' · reviewed '+esc(a.reviewedOn)+' · <a href="'+esc(a.source)+'" target="_blank" rel="noopener noreferrer">Official documentation</a></small>':'';
+ return '<div class="card stack"><div class="row between"><strong>'+esc(name)+'</strong><span class="tag '+(a.status==='documented'?'good':a.status==='review'?'warn':'neutral')+'">'+esc(cloudGuidanceLabels[a.status])+'</span></div><small>'+esc(a.note)+'</small>'+source+'</div>';
+}
+function cloudLibraryGuidance(r){
+ const m=r.metadata;if(!m?.platforms.length)return '';
+ return '<details style="margin-top:12px"><summary>Platform format guidance</summary><div class="stack" style="margin-top:8px">'+m.platforms.map(p=>cloudGuidanceItem(p,m.format)).join('')+'</div></details>';
+}
+function cloudComposerGuidance(d){
+ const rows=d.targets.map(id=>{const a=acct(id),ref=state.library.find(r=>r.id===(d.mode==='shared'?d.shared:d.individual[id]));return a&&ref?cloudGuidanceItem(a.platform,ref.metadata?.format,a.platform+' / '+a.label):''}).filter(Boolean);
+ return rows.length?'<div class="stack"><h3>Platform format guidance</h3><small>Advisory only. A documented format does not verify media, permissions or account eligibility. These notes do not block planning.</small>'+rows.join('')+'</div>':'';
+}
 library=()=>{
  const refs=state.library;
  return '<div class="card"><div class="row between"><h2>Content library</h2><button data-act="add-reference" class="primary">+ Add reference</button></div><p class="muted">Organize references by content format, planning status and intended platforms. Post bodies and media are not stored. Platform selection is your planning preference, not a live platform compatibility check.</p><div class="divider"></div><div class="row" style="margin-bottom:16px"><span class="tag">'+refs.filter(r=>r.metadata?.stage==='ready').length+' ready for planning</span><span class="tag">'+refs.filter(r=>r.metadata&&r.metadata.stage!=='ready').length+' not ready</span><span class="tag">'+refs.filter(r=>!r.metadata).length+' legacy references</span></div>'+(refs.length?'<div class="grid">'+refs.map(r=>{
   const m=r.metadata;
-  return '<div class="card"><div class="empty">'+esc(m?cloudFormats[m.format]:'Content reference')+'</div><h3 style="margin-top:12px">'+esc(r.label)+'</h3><small>Revision '+esc(r.revision)+'</small><p><span class="tag '+(m?.stage==='ready'?'good':m?'warn':'neutral')+'">'+esc(m?cloudStages[m.stage]:'Legacy placeholder')+'</span></p><p class="muted">'+esc(m?(m.platforms.join(', ')||'Any planning platform'):'No metadata yet')+'</p><div class="row" style="margin-top:12px"><button data-act="edit-cloud-reference" data-id="'+esc(r.id)+'">Edit details</button><button data-act="use-reference" data-id="'+esc(r.id)+'" '+(r.eligible===false?'disabled':'')+'>Use for a post</button></div></div>';
+  return '<div class="card"><div class="empty">'+esc(m?cloudFormats[m.format]:'Content reference')+'</div><h3 style="margin-top:12px">'+esc(r.label)+'</h3><small>Revision '+esc(r.revision)+'</small><p><span class="tag '+(m?.stage==='ready'?'good':m?'warn':'neutral')+'">'+esc(m?cloudStages[m.stage]:'Legacy placeholder')+'</span></p><p class="muted">'+esc(m?(m.platforms.join(', ')||'Any planning platform'):'No metadata yet')+'</p>'+cloudLibraryGuidance(r)+'<div class="row" style="margin-top:12px"><button data-act="edit-cloud-reference" data-id="'+esc(r.id)+'">Edit details</button><button data-act="use-reference" data-id="'+esc(r.id)+'" '+(r.eligible===false?'disabled':'')+'>Use for a post</button></div></div>';
  }).join('')+'</div>':empty('No references yet. Add one to start planning.'))+'</div>';
 };
 function openCloudReference(r){
@@ -95,9 +115,9 @@ analytics=()=>{
  const group='<div class="card"><div class="row between"><h2>Planning analytics</h2>'+scope.controls+'</div><p class="muted">Internal workspace activity only. Each planned destination is counted once per account; one shared plan can count for multiple destinations.</p></div>';
  if(!cloudPlanningInsights)return group+'<div class="card stack">'+empty('Planning data unavailable until the workspace loads.')+'</div>';
  const stats='<div class="grid" style="margin-top:14px">'+kpi('Open plan destinations',total(open),'Non-draft, non-cancelled plans')+kpi('Awaiting approval',total(r=>r.targets.review),'Destination reviews')+kpi('Needs attention',total(r=>r.attention),'Changes requested, stale plans or planned times passed')+kpi('Draft destinations',total(r=>r.targets.draft),'Not scheduled')+'</div>';
- const detail='<div class="card stack"><h2>Content coverage by account</h2><p class="muted">Ready references match the intended platforms you selected. Legacy placeholders are shown separately; actual platform compatibility is not verified.</p>'+(rows.length?'<div class="tablewrap" role="region" aria-label="Planning coverage" tabindex="0"><table><thead><tr><th>Account</th><th>Ready references</th><th>Legacy</th><th>Ready formats</th><th>Open destinations</th><th>Needs attention</th></tr></thead><tbody>'+rows.map(r=>{
+ const detail='<div class="card stack"><h2>Content coverage by account</h2><p class="muted">Ready references match your intended platforms. Format guidance is advisory and does not verify permissions, media or live compatibility. Legacy placeholders are separate.</p>'+(rows.length?'<div class="tablewrap" role="region" aria-label="Planning coverage" tabindex="0"><table><thead><tr><th>Account</th><th>Ready references</th><th>Legacy</th><th>Ready formats</th><th>Format guidance</th><th>Open destinations</th><th>Needs attention</th></tr></thead><tbody>'+rows.map(r=>{
   const a=scope.accounts.find(x=>x.id===r.id),formats=Object.entries(r.formats).filter(([,n])=>n>0).map(([f,n])=>cloudFormats[f]+': '+n).join(', ');
-  return '<tr><td>'+esc(a.label)+'<br><small>'+esc(a.platform+(a.enabled?'':' / disabled'))+'</small></td><td>'+esc(r.readyReferences)+'</td><td>'+esc(r.legacyReferences)+'</td><td>'+esc(formats||'None')+'</td><td>'+esc(open(r))+'</td><td>'+esc(r.attention)+'</td></tr>';
+  return '<tr><td>'+esc(a.label)+'<br><small>'+esc(a.platform+(a.enabled?'':' / disabled'))+'</small></td><td>'+esc(r.readyReferences)+'</td><td>'+esc(r.legacyReferences)+'</td><td>'+esc(formats||'None')+'</td><td>'+esc(r.formatGuidance?.documented??0)+' documented / '+esc(r.formatGuidance?.review??0)+' review / '+esc(r.formatGuidance?.unknown??0)+' unknown</td><td>'+esc(open(r))+'</td><td>'+esc(r.attention)+'</td></tr>';
  }).join('')+'</tbody></table></div>':empty('Add a planning account to see content coverage.'))+'</div>';
  return group+stats+detail+'<div class="card stack"><h2>Live performance</h2>'+empty('Views, impressions, engagement and audience metrics require a live account connection. No performance data is available.')+'</div>';
 };
