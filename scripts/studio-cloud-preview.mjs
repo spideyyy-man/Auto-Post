@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import {createStudioCloudApi} from './studio-cloud-api.mjs';
 import {createStudioAnalysisApi} from './studio-cloud-analysis.mjs';
+import {createStudioAnalysisQuota} from './studio-cloud-quota.mjs';
 const read=name=>fs.readFileSync(new URL(name,import.meta.url),'utf8');
 export function createCloudPreview(config){
- const api=createStudioCloudApi(config),analysis=createStudioAnalysisApi(config);
+ const secured={...config,reserveAnalysisQuota:createStudioAnalysisQuota(config)};
+ const api=createStudioCloudApi(secured),analysis=createStudioAnalysisApi(secured);
  const publicConfig=JSON.stringify({supabaseUrl:config.url,supabasePublishableKey:config.publishableKey}).replace(/</g,'\\u003c');
  const auth=read('studio-cloud-auth.js'),client=read('studio-cloud-client.js');
  const login=`const cloudConfig=${publicConfig};

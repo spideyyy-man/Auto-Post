@@ -1,9 +1,9 @@
 import {createStudioCloudStore} from './studio-cloud-store.mjs';
 import {applyStudioCommand,isPlanStale,buildPlanningInsights,platformGuidance} from './studio-cloud-rules.mjs';
 // Server-only handler; caller must supply deployment secrets, never browser config.
-export function createStudioCloudApi({url,writeCapability,publishableKey,fetcher=fetch,analysisProvider}){
+export function createStudioCloudApi({url,writeCapability,publishableKey,fetcher=fetch,analysisProvider,reserveAnalysisQuota}){
  const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
- const view=row=>({version:row.version,state:{...row.payload,plans:row.payload.plans.map(p=>({...p,stale:isPlanStale(row.payload,p)}))},planningInsights:buildPlanningInsights(row.payload),platformGuidance,analysis:{providerConfigured:typeof analysisProvider==='function',maxCharacters:4000},galleryAvailable:false,publishing:false,connectionsLive:false});
+ const view=row=>({version:row.version,state:{...row.payload,plans:row.payload.plans.map(p=>({...p,stale:isPlanStale(row.payload,p)}))},planningInsights:buildPlanningInsights(row.payload),platformGuidance,analysis:{providerConfigured:typeof analysisProvider==='function'&&typeof reserveAnalysisQuota==='function',maxCharacters:4000},galleryAvailable:false,publishing:false,connectionsLive:false});
  return async function handle(req){
   try{
    const token=req.headers.get('authorization');

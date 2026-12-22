@@ -3,6 +3,6 @@ export default {async fetch(req){
  const {SUPABASE_URL:url,COS_PREVIEW_WRITE_CAPABILITY:writeCapability,SUPABASE_PUBLISHABLE_KEY:publishableKey}=process.env;
  if(!url||!writeCapability||!publishableKey)return new Response('Preview not configured',{status:503});
  const u=new URL(req.url);if(u.pathname==='/api/preview')u.pathname='/';
- // Keep live AI disabled until a specific provider, hard spend cap and durable quota are verified.
+ // Live AI stays disabled until a verified no-cost provider and its account hard cap are confirmed.
  return createCloudPreview({url,writeCapability,publishableKey})(new Request(u,req));
 }};

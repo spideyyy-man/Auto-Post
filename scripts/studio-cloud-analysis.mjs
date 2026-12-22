@@ -77,7 +77,7 @@ export function createGatewayAnalysisProvider({apiKey,model,fetcher=fetch,timeou
   return validateAiFeedback(JSON.parse(choice.message.content));
  };
 }
-export function createStudioAnalysisApi({url,publishableKey,fetcher=fetch,analysisProvider}){
+export function createStudioAnalysisApi({url,publishableKey,fetcher=fetch,analysisProvider,reserveAnalysisQuota}){
  const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
  return async req=>{
   try{
@@ -92,8 +92,16 @@ export function createStudioAnalysisApi({url,publishableKey,fetcher=fetch,analys
    const base=analyzeDraftRules(input);
    let ai={status:input.useAi?'unavailable':'not-requested'};
    if(input.useAi&&typeof analysisProvider==='function'){
-    try{ai={status:'completed',feedback:validateAiFeedback(await analysisProvider(input))}}
-    catch{ai={status:'failed'}}
+    ai={status:'quota-unavailable'};
+    if(typeof reserveAnalysisQuota==='function'){
+     let allowed;
+     try{allowed=await reserveAnalysisQuota(token)}catch{/* fail closed */}
+     if(allowed===false)ai={status:'quota-exhausted'};
+     if(allowed===true){
+      try{ai={status:'completed',feedback:validateAiFeedback(await analysisProvider(input))}}
+      catch{ai={status:'failed'}}
+     }
+    }
    }
    return reply({...base,mode:ai.status==='completed'?'ai-assisted':'rules',ai,publishing:false,stored:false});
   }catch(e){return reply({error:[400,413].includes(e.status)?e.message:'Analysis request failed'},[400,413].includes(e.status)?e.status:500)}

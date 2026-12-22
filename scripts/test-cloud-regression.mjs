@@ -401,14 +401,14 @@ test('draft rules provide measured metrics, format advice and checks without sto
  assert.throws(()=>validateAiFeedback({...syntheticFeedback,improvements:[]}));
 });
 test('analysis route authenticates, bounds inputs and only uses an explicitly requested provider',async()=>{
- const calls=[];let aiCalls=0;
+ const calls=[];let aiCalls=0,quotaCalls=0;
  const fetcher=async(url,opts)=>{
   assert.equal(new URL(url).pathname,'/auth/v1/user');assert.equal(opts.headers.apikey,'mock-public');
   calls.push(opts.headers.Authorization);
   return opts.headers.Authorization==='Bearer valid'?Response.json({id:'synthetic-owner'}):new Response('',{status:401});
  };
- const api=createStudioAnalysisApi({url:'https://example.invalid',publishableKey:'mock-public',fetcher,analysisProvider:async input=>{
-  aiCalls++;assert.equal(input.useAi,true);assert.equal(input.text,syntheticDraft.text);assert.equal(Object.hasOwn(input,'owner_id'),false);return syntheticFeedback;
+ const api=createStudioAnalysisApi({url:'https://example.invalid',publishableKey:'mock-public',fetcher,reserveAnalysisQuota:async token=>{assert.equal(token,'Bearer valid');quotaCalls++;return true},analysisProvider:async input=>{
+  aiCalls++;assert.equal(aiCalls,quotaCalls);assert.equal(input.useAi,true);assert.equal(input.text,syntheticDraft.text);assert.equal(Object.hasOwn(input,'owner_id'),false);return syntheticFeedback;
  }});
  const req=(body,auth='valid',method='POST',contentType='application/json')=>new Request('https://preview.invalid/api/analysis',{method,headers:{...(auth?{Authorization:'Bearer '+auth}:{}),'Content-Type':contentType},...(method==='POST'?{body:typeof body==='string'?body:JSON.stringify(body)}:{})});
  assert.equal((await api(req(syntheticDraft,''))).status,401);assert.equal(calls.length,0);
@@ -421,12 +421,12 @@ test('analysis route authenticates, bounds inputs and only uses an explicitly re
  assert.equal((await api(req('x'.repeat(25000)))).status,413);
  assert.equal((await api(req({...syntheticDraft,owner_id:'other'}))).status,400);assert.equal(aiCalls,0);
  const local=await api(req(syntheticDraft));assert.equal(local.status,200);assert.equal(local.headers.get('cache-control'),'no-store');
- const localData=await local.json();assert.equal(localData.mode,'rules');assert.equal(localData.ai.status,'not-requested');assert.equal(localData.stored,false);assert.equal(localData.publishing,false);assert.equal(aiCalls,0);
+ const localData=await local.json();assert.equal(localData.mode,'rules');assert.equal(localData.ai.status,'not-requested');assert.equal(localData.stored,false);assert.equal(localData.publishing,false);assert.equal(aiCalls,0);assert.equal(quotaCalls,0);
  const response=await api(req({...syntheticDraft,useAi:true}));assert.equal(response.status,200);
  const data=await response.json();assert.equal(data.mode,'ai-assisted');assert.deepEqual(data.ai.feedback,syntheticFeedback);assert.equal(aiCalls,1);
  const fallback=await createStudioAnalysisApi({url:'https://example.invalid',publishableKey:'mock-public',fetcher})(req({...syntheticDraft,useAi:true}));
  assert.equal((await fallback.json()).ai.status,'unavailable');
- const broken=await createStudioAnalysisApi({url:'https://example.invalid',publishableKey:'mock-public',fetcher,analysisProvider:async()=>{throw Error('provider-secret')}})(req({...syntheticDraft,useAi:true}));
+ const broken=await createStudioAnalysisApi({url:'https://example.invalid',publishableKey:'mock-public',fetcher,reserveAnalysisQuota:async()=>true,analysisProvider:async()=>{throw Error('provider-secret')}})(req({...syntheticDraft,useAi:true}));
  const body=await broken.text();assert.ok(!body.includes('provider-secret'));assert.equal(JSON.parse(body).mode,'rules');assert.equal(JSON.parse(body).ai.status,'failed');
 });
 test('gateway adapter uses fixed destination, bounded output and validates structured model output',async()=>{
@@ -458,4 +458,37 @@ test('preview routes draft analysis without persistence and excludes server sour
  const {readFile}=await import('node:fs/promises');
  const config=JSON.parse(await readFile(new URL('../vercel.json',import.meta.url),'utf8'));
  assert.ok(config.rewrites.some(r=>r.source==='/api/analysis'&&r.destination==='/api/preview'));
+});
+
+test('AI quota RPC is server-only, scalar, bounded and fail closed',async()=>{
+ const {createStudioAnalysisQuota}=await import('./studio-cloud-quota.mjs');
+ let calls=0;
+ const config={url:'https://example.invalid',publishableKey:'mock-public',writeCapability:'mock-proof'};
+ const reserve=createStudioAnalysisQuota({...config,fetcher:async(url,opts)=>{
+  calls++;assert.equal(String(url),'https://example.invalid/rest/v1/rpc/cos_preview_reserve_ai_quota');
+  assert.deepEqual(opts.headers,{apikey:'mock-public',Authorization:'Bearer tenant','x-cos-preview-proof':'mock-proof','Content-Type':'application/json'});
+  assert.equal(opts.method,'POST');assert.equal(opts.body,'{}');assert.equal(opts.redirect,'error');assert.ok(opts.signal);
+  return Response.json(calls===1);
+ }});
+ assert.equal(await reserve('Bearer tenant'),true);assert.equal(await reserve('Bearer tenant'),false);assert.equal(calls,2);
+ assert.equal(createStudioAnalysisQuota({...config,writeCapability:''}),undefined);
+ await assert.rejects(()=>reserve('bad'));assert.equal(calls,2);
+ for(const result of [Response.json({allowed:true}),Response.json('true'),Response.json('x'.repeat(100)),new Response('denied',{status:403})]){
+  await assert.rejects(()=>createStudioAnalysisQuota({...config,fetcher:async()=>result})('Bearer tenant'));
+ }
+});
+test('quota gate refuses denied, missing, failed and malformed reservations without invoking provider',async()=>{
+ const fetcher=async()=>Response.json({id:'synthetic-owner'});
+ let calls=0,consumed=0;
+ const settings={url:'https://example.invalid',publishableKey:'mock-public',fetcher,analysisProvider:async()=>{calls++;return syntheticFeedback}};
+ const req=()=>new Request('https://preview.invalid/api/analysis',{method:'POST',headers:{Authorization:'Bearer tenant','Content-Type':'application/json'},body:JSON.stringify({...syntheticDraft,useAi:true})});
+ for(const [reserveAnalysisQuota,status] of [[undefined,'quota-unavailable'],[async()=>false,'quota-exhausted'],[async()=>{throw Error('private')},'quota-unavailable'],[async()=>({allowed:true}),'quota-unavailable']]){
+  const result=await (await createStudioAnalysisApi({...settings,reserveAnalysisQuota})(req())).json();
+  assert.equal(result.mode,'rules');assert.equal(result.ai.status,status);assert.equal(calls,0);
+ }
+ const reserveAnalysisQuota=async()=>{if(consumed===1)return false;consumed++;return true};
+ const a=createStudioAnalysisApi({...settings,reserveAnalysisQuota,analysisProvider:async()=>{calls++;throw Error('failed')}});
+ const b=createStudioAnalysisApi({...settings,reserveAnalysisQuota});
+ const responses=await Promise.all([a(req()),b(req())]);const statuses=await Promise.all(responses.map(async r=>(await r.json()).ai.status));
+ assert.ok(statuses.includes('quota-exhausted'));assert.equal(consumed,1);assert.equal(calls,1);
 });
