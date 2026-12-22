@@ -8,7 +8,8 @@ const addDays=(key,n)=>new Date(Date.parse(key+'T00:00Z')+n*DAY).toISOString().s
 const keyText=(key,opts)=>new Date(key+'T00:00Z').toLocaleDateString('en-IN',{...opts,timeZone:'UTC'});
 const weekStart=key=>addDays(key,-new Date(key+'T00:00Z').getUTCDay());
 const calViews={day:'Day',week:'Week',month:'Month',provider:'By provider',account:'By account',attention:'Needs attention'};
-let calView='month',calDate='';
+// Phones open on the week around today; a month grid is unreadable there.
+let calView=window.matchMedia?.('(max-width:680px)').matches?'week':'month',calDate='';
 const button=(act,id,label,cls='',extra='')=>'<button type="button" class="'+cls+'" data-act="'+act+'" data-id="'+esc(id)+'" '+extra+'>'+label+'</button>';
 
 const platformAttr=id=>' data-platform="'+esc((acct(id)?.platform||'').toLowerCase())+'"';
@@ -31,6 +32,10 @@ function entryButton(e,date=false){
  const time=e.at===null?'No time':(date?fmt(e.at):clock(e.at));
  return '<button type="button" class="cal-entry'+(e.attention?' attention':'')+'" data-act="cal-entry" data-id="'+esc(e.plan.id)+'"'+platformAttr(e.account)+'><strong>'+esc(time)+'</strong><span>'+esc(accountName(e.account))+'</span><span>'+esc(e.name)+'</span>'+statusTag(e)+'</button>';
 }
+// Month cells hold one line per post, two posts, then a count that opens the day.
+function monthChips(key,list){
+ return list.slice(0,2).map(e=>{const name=accountName(e.account),time=clock(e.at);return '<button type="button" class="cal-entry chip'+(e.attention?' attention':'')+'" data-act="cal-entry" data-id="'+esc(e.plan.id)+'"'+platformAttr(e.account)+' title="'+esc(time+' · '+name+' · '+e.name)+'" aria-label="'+esc(time+', '+name+', '+e.name+(e.attention?', needs attention':''))+'">'+esc(time.replace(/ ?([ap])m/i,'$1')+' '+(acct(e.account)?.label||name))+'</button>'}).join('')+(list.length>2?button('cal-day',key,'+'+(list.length-2)+' more','link cal-more','aria-label="'+(list.length-2)+' more on '+esc(keyText(key,{dateStyle:'full'}))+'"'):'');
+}
 const entryList=(list,none,date=true)=>list.length?'<div class="cal-list">'+list.map(e=>entryButton(e,date)).join('')+'</div>':empty(none);
 
 calendar=()=>{
@@ -39,7 +44,7 @@ calendar=()=>{
  const timed=all.filter(e=>e.at!==null),on=key=>timed.filter(e=>dayKey(e.at)===key),monthKey=calDate.slice(0,7);
  const inMonth=timed.filter(e=>dayKey(e.at).startsWith(monthKey)),today=dayKey(Date.now());
  let title=keyText(calDate,{month:'long',year:'numeric'}),body='';
- const dayCell=(key,label)=>'<div class="day'+(key===today?' today':'')+(on(key).length?'':' blank')+'">'+button('cal-day',key,esc(label),'link cal-date','aria-label="Open '+esc(keyText(key,{dateStyle:'full'}))+'"')+on(key).map(e=>entryButton(e)).join('')+'</div>';
+ const dayCell=(key,label)=>'<div class="day'+(key===today?' today':'')+(on(key).length?'':' blank')+'">'+button('cal-day',key,esc(label),'link cal-date','aria-label="Open '+esc(keyText(key,{dateStyle:'full'}))+'"')+(calView==='month'?monthChips(key,on(key)):on(key).map(e=>entryButton(e)).join(''))+'</div>';
  if(calView==='day'){
   title=keyText(calDate,{dateStyle:'full'});
   const list=on(calDate),cols=[...new Set(list.map(e=>e.account))],times=[...new Set(list.map(e=>e.at))];
@@ -62,7 +67,7 @@ calendar=()=>{
   body=entryList(all.filter(e=>e.attention),'Nothing needs attention.');
  }
  const drafts=all.filter(e=>e.at===null);
- return '<div class="card stack"><div class="seg cal-tabs" role="group" aria-label="Calendar view">'+Object.entries(calViews).map(([k,n])=>button('cal-view',k,n,k===calView?'selected':'','id="cal-view-'+k+'" aria-pressed="'+(k===calView)+'"')).join('')+'</div><div class="row between"><h2 aria-live="polite">'+esc(title)+'</h2>'+(calView==='attention'?'':'<div class="toolbar">'+button('cal-move','-1','‹','','id="cal-prev" aria-label="Previous"')+button('cal-move','0','Today','','id="cal-today"')+button('cal-move','1','›','','id="cal-next" aria-label="Next"')+'</div>')+'</div>'+scope.controls+body+'<small>Times are IST. Publishing is disabled.</small></div>'+(drafts.length?'<div class="card stack"><h2>Drafts without a time</h2>'+entryList(drafts,'',false)+'</div>':'');
+ return '<div class="card stack"><div class="seg cal-tabs" role="group" aria-label="Calendar view">'+Object.entries(calViews).map(([k,n])=>button('cal-view',k,n,k===calView?'selected':'','id="cal-view-'+k+'" aria-pressed="'+(k===calView)+'"')).join('')+'</div><div class="row between"><h2 aria-live="polite">'+esc(title)+'</h2>'+(calView==='attention'?'':'<div class="toolbar">'+button('cal-move','-1','‹','','id="cal-prev" aria-label="Previous"')+button('cal-move','0','Today','','id="cal-today"')+button('cal-move','1','›','','id="cal-next" aria-label="Next"')+'</div>')+'</div>'+scope.controls+body+'<small>Times are IST.</small></div>'+(drafts.length?'<div class="card stack"><h2>Drafts without a time</h2>'+entryList(drafts,'',false)+'</div>':'');
 };
 function moveCalendar(step){
  if(!step){calDate=dayKey(Date.now());return}
@@ -73,12 +78,14 @@ function moveCalendar(step){
 
 const baseOverview=overview;
 overview=()=>{
+ // Before the first account there is nothing to report, only a way in.
+ if(!state.accounts.length)return baseOverview().split('<div class="section-heading">')[0];
  const all=entries(),start=weekStart(dayKey(Date.now())),end=addDays(start,7);
  const week=all.filter(e=>e.at!==null&&e.plan.status!=='draft'&&e.plan.status!=='changes'&&dayKey(e.at)>=start&&dayKey(e.at)<end);
  const next=upcoming(all),late=all.filter(e=>e.attention),waiting=state.plans.filter(p=>p.status==='review').length;
  const tile=(view,label,n,note)=>'<button type="button" class="card tile" data-act="'+(view==='approvals'?'go-approvals':'go-calendar')+'" data-id="'+view+'"><small>'+label+'</small><span class="kpi">'+n+'</span><small>'+note+'</small></button>';
- const rows=state.accounts.map(a=>{const mine=next.filter(e=>e.account===a.id);return '<tr'+platformAttr(a.id)+'><th scope="row">'+esc(a.label)+'<br><small>'+esc(a.platform+(a.group?' · '+a.group:'')+(a.enabled?'':' · disabled'))+'</small></th><td>'+esc(mine.length?fmt(mine[0].at):'Nothing scheduled')+'</td><td>'+mine.length+'</td><td><span class="tag">Not connected</span></td></tr>'}).join('');
- return baseOverview().split('<div class="summary-strip"')[0]+'<div class="grid dash">'+tile('week','Scheduled this week',week.length,'Account posts, Sunday to Saturday')+tile('approvals','Awaiting approval',waiting,'Plans to review')+tile('attention','Needs attention',late.length,'Changes, stale content or passed times')+'</div>'+dueNow()+'<div class="section-heading"><h2>Up next</h2>'+button('go-calendar','month','Open calendar →','link')+'</div><div class="card">'+entryList(next.slice(0,5),'No upcoming posts.')+'</div><div class="section-heading"><h2>Accounts</h2></div><div class="card">'+(rows?'<div class="tablewrap" role="region" aria-label="Accounts" tabindex="0"><table><thead><tr><th>Account</th><th>Next post</th><th>Upcoming</th><th>Connection</th></tr></thead><tbody>'+rows+'</tbody></table></div>':empty('No planning accounts yet.'))+'</div>';
+ const rows=state.accounts.map(a=>{const mine=next.filter(e=>e.account===a.id);return '<tr'+platformAttr(a.id)+'><th scope="row">'+esc(a.label)+'<br><small>'+esc(a.platform+(a.group?' · '+a.group:'')+(a.enabled?'':' · disabled'))+'</small></th><td>'+esc(mine.length?fmt(mine[0].at):'Nothing scheduled')+'</td><td>'+mine.length+' upcoming</td></tr>'}).join('');
+ return '<div class="grid tiles">'+tile('approvals','Awaiting approval',waiting,'Plans to review')+tile('week','This week',week.length,'Posts, Sunday to Saturday')+tile('attention','Needs attention',late.length,'Changed or past time')+'</div>'+dueNow()+'<div class="section-heading"><h2>Up next</h2>'+button('go-calendar','month','Open calendar →','link')+'</div><div class="card">'+entryList(next.slice(0,5),'No upcoming posts.')+'</div><div class="section-heading"><h2>Accounts</h2></div><div class="card"><div class="tablewrap" role="region" aria-label="Accounts" tabindex="0"><table><thead><tr><th>Account</th><th>Next post</th><th>Queue</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>';
 };
 
 // Posting is by hand: copy the text, post it, then say so here.
@@ -98,20 +105,35 @@ function dueNow(){
  return '<div class="section-heading"><h2>Due now</h2></div><div class="card stack" id="due-now">'+(due.slice(0,5).map(([p,t])=>targetBlock(p,t)+(p.stale?'<small>Content or account changed. Open the plan before posting.</small>':'')+'<div class="row">'+button('open-plan',p.id,'Open plan','flat')+'</div>').join('')||empty('Nothing is waiting to be posted.'))+(due.length>5?button('go-calendar','attention',(due.length-5)+' more due · see all','link'):'')+'</div>';
 }
 
+let apprTab='review';
+const statusClass=p=>p.stale||p.status==='review'||p.status==='changes'?'warn':p.status==='approved'||p.status==='posted'?'good':'neutral';
+function planRow(p){
+ const open=planOpen(p),refOf=t=>state.library.find(r=>r.id===t.reference);
+ const titles=[...new Set(p.targets.map(t=>refOf(t)?.label||'Removed reference'))].join(', ');
+ const first=refOf(p.targets[0]),text=first?.text||'';
+ const targets=p.targets.map(t=>{
+  const at=t.at??p.at,r=refOf(t);
+  let end='';
+  if(t.posted)end='<span class="tag good">Posted '+esc(fmt(t.posted.at))+'</span>'+safeLink(t.posted.url,'View post');
+  else if(open)end=(r?.text&&!p.stale?smallButton('copy-text','Copy text','data-id="'+esc(r.id)+'"'):'')+safeLink(r?.link,'Open media link')+button('mark-posted',p.id,'Mark as posted','','data-account="'+esc(t.account)+'"');
+  return '<li class="approval-target"'+platformAttr(t.account)+'><span><strong>'+esc(accountName(t.account))+'</strong> <small>'+esc(at?fmt(at):'No time set')+'</small></span><span class="row">'+end+'</span></li>';
+ }).join('');
+ const main=p.status==='review'?(pastDue(p)?button('cal-entry',p.id,'Reschedule','primary'):button('approve',p.id,'Approve plan','primary',p.stale?'disabled title="Content or account changed. Edit the plan."':''))+button('changes',p.id,'Request changes'):open&&pastDue(p)?button('cal-entry',p.id,'Reschedule'):'';
+ const gone=p.status==='cancelled';
+ const edit=gone?button('restore',p.id,'Restore'):p.status==='posted'?'':button('edit-plan',p.id,'Edit');
+ const rest=(gone||p.status==='posted'?'':button('cancel',p.id,'Cancel plan','flat'))+(['draft','changes','posted','cancelled'].includes(p.status)?button('delete-plan',p.id,'Delete','flat'):'');
+ return '<article class="item plan" '+(focusedPlanId===p.id?'id="focused-plan" tabindex="-1"':'')+'><div class="item-main"><div class="row"><h3>'+esc(titles)+'</h3><span class="tag '+statusClass(p)+'">'+esc(p.stale&&!['changes','cancelled'].includes(p.status)?'Needs review':statusLabel(p.status))+'</span></div>'+(text?'<p class="clamp">'+esc(text)+'</p>':'')+(p.note?'<p><strong>Changes requested:</strong> '+esc(p.note)+'</p>':'')+'<ul class="targets">'+targets+'</ul></div><div class="item-actions">'+main+edit+(rest?'<details class="more"><summary>More</summary><div class="stack">'+rest+'</div></details>':'')+'</div></article>';
+}
 approvals=()=>{
  const time=p=>Math.min(...p.targets.map(t=>t.at??p.at??Infinity));
- const all=state.plans.filter(p=>p.status!=='cancelled'),open=all.filter(p=>p.status!=='posted');
- const items=(focusedPlanId?all.filter(p=>p.id===focusedPlanId):open).sort((a,b)=>Number(b.status==='review')-Number(a.status==='review')||time(a)-time(b));
- const cancelled=state.plans.filter(p=>p.status==='cancelled'),posted=all.filter(p=>p.status==='posted');
- const rows=p=>p.targets.map(t=>targetBlock(p,t)).join('');
- const reviewActions=p=>(pastDue(p)?button('cal-entry',p.id,'Reschedule','primary'):button('approve',p.id,'Approve plan','primary',p.stale?'disabled title="Content or account changed. Edit the plan."':''))+button('changes',p.id,'Request changes');
- const actions=p=>p.status==='posted'?button('delete-plan',p.id,'Delete','flat'):(p.status==='review'?reviewActions(p):'')+button('edit-plan',p.id,'Edit / reschedule')+button('cancel',p.id,'Cancel plan','flat')+(['draft','changes'].includes(p.status)?button('delete-plan',p.id,'Delete','flat'):'');
- const card=p=>'<div class="card stack" '+(focusedPlanId===p.id?'id="focused-plan" tabindex="-1"':'')+'><div class="row between"><strong>'+p.targets.length+(p.targets.length===1?' account':' accounts')+'</strong><span class="tag '+(p.stale||p.status==='review'||p.status==='changes'?'warn':p.status==='approved'||p.status==='posted'?'good':'neutral')+'">'+esc(p.stale&&p.status!=='changes'?'Needs review':statusLabel(p.status))+'</span></div>'+(p.note?'<p><strong>Changes requested:</strong> '+esc(p.note)+'</p>':'')+rows(p)+'<div class="row">'+actions(p)+'</div></div>';
- const group=(title,list,body)=>list.length&&!focusedPlanId?'<details><summary>'+title+' ('+list.length+')</summary><div class="stack">'+list.map(body).join('')+'</div></details>':'';
- const note=n=>'<div class="card stack"><span class="tag">'+(n.read?'Read':'New')+'</span><span>'+esc(n.text)+'</span><small>'+esc(fmt(n.at))+'</small><div class="row">'+(state.plans.some(p=>p.id===n.plan&&p.status!=='cancelled')?button('open-plan',n.plan,'Open plan'):'')+button('clear-notifications',n.id,'Clear','flat')+'</div></div>';
- return '<div class="two"><div class="card stack"><div class="row between"><h2>'+(focusedPlanId?'Selected plan':'Posts to review')+'</h2>'+(focusedPlanId?'<button class="flat" data-act="all-plans">All plans</button>':'')+'</div>'+(items.map(card).join('')||empty('No posts to review.'))+
-  group('Posted',posted,card)+group('Cancelled plans',cancelled,p=>'<div class="card stack">'+rows(p)+'<div class="row">'+button('restore',p.id,'Restore')+button('delete-plan',p.id,'Delete','flat')+'</div></div>')+
-  '</div><div class="card"><div class="row between"><h2>Notifications</h2><span class="row"><button data-act="read-notifications">Mark all as read</button>'+(state.notifications.length?'<button class="flat" data-act="clear-notifications">Clear all</button>':'')+'</span></div>'+(state.notifications.map(note).join('')||empty('No notifications yet.'))+'</div></div>';
+ if(focusedPlanId){
+  const one=state.plans.find(p=>p.id===focusedPlanId);
+  return '<div class="card"><div class="row between"><h2>Selected plan</h2><button class="flat" data-act="all-plans">All plans</button></div><div class="rows">'+(one?planRow(one):empty('This plan is no longer available.'))+'</div></div>';
+ }
+ const lists={review:state.plans.filter(p=>p.status==='review'),scheduled:state.plans.filter(planOpen),all:state.plans};
+ const items=[...lists[apprTab]].sort((a,b)=>apprTab==='all'?time(b)-time(a):time(a)-time(b));
+ const names={review:'To review',scheduled:'Scheduled',all:'All'},none={review:'Nothing is waiting for your review.',scheduled:'Nothing is scheduled.',all:'No plans yet.'};
+ return '<div class="card"><div class="seg appr-tabs" role="group" aria-label="Plan status">'+Object.entries(names).map(([k,n])=>button('appr-tab',k,n+' <span class="tag">'+lists[k].length+'</span>',k===apprTab?'selected':'','id="appr-'+k+'" aria-pressed="'+(k===apprTab)+'"')).join('')+'</div><div class="rows">'+(items.map(planRow).join('')||empty(none[apprTab]))+'</div></div>';
 };
 
 const baseSettings=settings;
@@ -178,7 +200,7 @@ savePlan=async()=>{
  const bad=d.when==='later'&&targets.map(t=>planError(t.at??at)).find(Boolean);if(bad)return notify(bad);
  if(await studioRequest({type:d.editing?'update-plan':'plan',...(d.editing&&{id:d.editing}),mode:d.mode,targets,at,when:d.when,approval:d.approval})){
   if(at)calDate=dayKey(at);
-  draft=null;goto(d.when==='draft'?'Overview':d.approval?'Approvals':'Calendar');notify('Plan saved. Publishing is disabled.');
+  draft=null;goto(d.when==='draft'?'Overview':d.approval?'Approvals':'Calendar');notify('Plan saved.');
  }
 };
 
@@ -198,7 +220,8 @@ document.addEventListener('click',e=>{
   'cal-day':()=>{calDate=id;calView='day';render();$('cal-view-day')?.focus()},
   'cal-entry':()=>openEntryDialog(plan()),
   'go-calendar':()=>{calView=id;calDate=dayKey(Date.now());goto('Calendar')},
-  'go-approvals':()=>goto('Approvals'),
+  'go-approvals':()=>{apprTab='review';goto('Approvals')},
+  'appr-tab':()=>{apprTab=id;render();$('appr-'+id)?.focus()},
   'edit-plan':()=>{close();editPlan(plan())},
   'view-plan':()=>{close();showPlan(id)},
   'rename-account':()=>openAccount(acct(id),'rename'),
@@ -283,7 +306,7 @@ function publisherCard(){
  const p=publisherInfo.publishing,a=publisherInfo.alerts;
  const remove=p.hasKey?'<button type="button" class="flat" data-act="publisher-remove-key">Remove saved key</button>':'';
  let html=title;
- if(!p.enabled)html+='<p class="muted">Publishing is disabled on this deployment.</p>'+remove;
+ if(!p.enabled)html+='<p class="muted">Direct publishing is not switched on here.</p>'+remove;
  else{
   html+=(p.dryRun?'<p class="tag warn">Dry run: nothing is submitted to Postiz.</p>':'')+
    '<form id="publisher-key-form" class="stack"><label>Postiz API key'+(p.hasKey?' (saved; enter a new one to replace it)':'')+'<input type="password" id="publisher-key" autocomplete="off" minlength="8" maxlength="500" required></label><div class="row"><button type="submit">Save key</button>'+remove+'</div></form>';
