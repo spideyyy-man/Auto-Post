@@ -10,18 +10,20 @@ function localBase(value){
 export function localPublishers({env=process.env,fetcher=fetch}={}){
  const postiz=localBase(env.POSTIZ_BASE_URL),wa=localBase(env.OPENWA_BASE_URL),variant=env.OPENWA_VARIANT,session=env.OPENWA_SESSION_ID;
  const postizConfigured=!!(postiz&&env.POSTIZ_API_KEY);
+ const postizDeployment=postiz?(new URL(postiz).port==='4017'?'lite':new URL(postiz).port==='4007'?'legacy':'custom-local'):null;
+ const postizMeta={deployment:postizDeployment,endpoint:postiz||null};
  const waConfigured=!!(wa&&env.OPENWA_API_KEY&&(['easy-api','gateway'].includes(variant))&&(variant!=='gateway'||/^[\w-]{1,100}$/.test(session||'')));
  async function get(url,headers){
   const r=await fetcher(url,{method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(8000)});
   if(!r.ok)throw fail('HTTP '+r.status,503);return await r.json();
  }
  async function postizStatus(){
-  if(!postizConfigured)return {configured:false,state:'not-configured',channels:[],publishing:false};
+  if(!postizConfigured)return {...postizMeta,configured:false,state:'not-configured',channels:[],publishing:false};
   try{
    const j=await get(postiz+'/public/v1/integrations',{authorization:env.POSTIZ_API_KEY});
    if(!Array.isArray(j))throw Error('Unexpected channel list');
-   return {configured:true,state:'connected',channels:j.filter(x=>typeof x.id==='string').map(x=>({id:x.id,name:String(x.name||'Channel').slice(0,120),platform:String(x.identifier||''),disabled:!!x.disabled})),publishing:false};
-  }catch{return {configured:true,state:'unverified',channels:[],publishing:false};}
+   return {...postizMeta,configured:true,state:'connected',channels:j.filter(x=>typeof x.id==='string').map(x=>({id:x.id,name:String(x.name||'Channel').slice(0,120),platform:String(x.identifier||''),disabled:!!x.disabled})),publishing:false};
+  }catch{return {...postizMeta,configured:true,state:'unverified',channels:[],publishing:false};}
  }
  async function waStatus(){
   if(!waConfigured)return {configured:false,state:'not-configured',variant:null,sending:false};

@@ -74,7 +74,7 @@ export function serviceAdmin(){
     if(await probe(8080))detail='A local service already responds on the OpenWA endpoint. No duplicate launch.';
     else{
      if(managedWA&&managedWA.exitCode===null&&!managedWA.killed)throw fail('Managed launcher already started.');
-     memory(1400);
+     memory(4096);
      const child=spawn('powershell.exe',['-NoProfile','-File',path.join(waRoot,'start-openwa.ps1')],{cwd:waRoot,detached:true,stdio:'ignore',windowsHide:true});
      managedWA=child;child.on('error',()=>{last={ok:false,detail:'OpenWA launcher failed to start.'};managedWA=null;});
      child.on('exit',code=>{if(managedWA===child){managedWA=null;last={ok:code===0,detail:'OpenWA launcher exited with code '+code};}});
