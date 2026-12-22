@@ -198,3 +198,17 @@ dialog.panel h3{margin:var(--space-4) 0 var(--space-2)}
 @media(prefers-color-scheme:dark){
  .hero .eyebrow{color:var(--muted)!important}
 }
+
+/* Account rows stay on one line where there is room. */
+.connection-list>.connection-row>div{flex:1 1 7rem}
+.connection-row button,.connection-row .choice{padding:var(--space-2);min-height:2.5rem;font-size:.875rem}
+#view>.two:has(.connection-list){grid-template-columns:minmax(0,2.4fr) minmax(15rem,1fr)}
+dialog .catalog-grid{grid-template-columns:minmax(0,1fr)}
+@media(max-width:1050px){#view>.two:has(.connection-list){grid-template-columns:minmax(0,1fr)}}
+@media(max-width:680px){
+ .top{justify-content:space-between}
+ .top>div:first-child{flex:1 1 0}
+ .toolbar select{padding-inline:var(--space-2);font-size:.875rem}
+ [data-library=format],[data-library=stage],[data-library=category]{flex:1 1 9rem!important}
+ .report-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2)}
+}
