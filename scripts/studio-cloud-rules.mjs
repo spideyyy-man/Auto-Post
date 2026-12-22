@@ -246,7 +246,7 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
      const next=planFields(p,done.length&&Array.isArray(op.targets)?op.targets.filter(t=>!done.includes(t?.account)):op.targets);
      splitPosted(p);Object.assign(p,next);delete p.note;requestReview(p);break
     }
-    case 'approve':{const p=plan(op.id);if(!p||p.status!=='review')fail('This plan is no longer awaiting approval.',409);if(p.when==='later'&&p.targets.some(t=>timeOf(p,t)<=now()))fail('The planned time has passed. Edit the plan or create a new one.',409);if(p.targets.some(t=>{const r=ref(t.reference);return !referenceFitsAccount(r,account(t.account),t.revision)}))fail('The content or an account changed. Create a new plan before approving.',409);p.status='approved';delete p.note;notice(s,'Plan approved. Publishing is disabled.',p.id);break}
+    case 'approve':{const p=plan(op.id);if(!p||p.status!=='review')fail('This plan is no longer awaiting approval.',409);if(p.when==='later'&&p.targets.some(t=>timeOf(p,t)<=now()))fail('The planned time has passed. Edit the plan or create a new one.',409);if(p.targets.some(t=>{const r=ref(t.reference);return !referenceFitsAccount(r,account(t.account),t.revision)}))fail('The content or an account changed. Create a new plan before approving.',409);p.status='approved';delete p.note;notice(s,'Plan approved.',p.id);break}
     case 'changes':{
      const p=plan(op.id);if(!p||p.status!=='review')fail('This plan is no longer awaiting approval.',409);
      const note=op.note===undefined?'':postText(op.note).trim();if(note.length>500)fail('Keep the note to 500 characters.');
