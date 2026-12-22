@@ -31,7 +31,12 @@ try{
  await shot('sign-in');await dark(true);await shot('sign-in-dark');await dark(false);
  await page.fill('[name=email]','test@example.invalid');await page.fill('[name=password]','synthetic');
  await page.click('#cloud-login button');await page.waitForSelector('#cloud-login',{state:'hidden'});
- const nav=name=>page.click('.nav[data-page="'+name+'"]');
+ // Phones keep some pages behind "More".
+ const nav=async name=>{
+  const tab=page.locator('.nav[data-page="'+name+'"]');
+  if(await tab.isVisible())return tab.click();
+  await page.click('[data-act=more]');await page.click('[data-command-page="'+name+'"]');
+ };
  const save=()=>page.click('#workspace-dialog button[type=submit]');
  const closed=()=>page.waitForSelector('#workspace-dialog',{state:'hidden'});
 
@@ -45,7 +50,7 @@ try{
 
  await page.click('[data-act=cloud-analyze-draft]');
  await page.fill('#cloud-analysis-text','We ship the new planner today. Does your team review drafts? Read the notes.');
- await page.selectOption('#cloud-analysis-voice',{label:'House'});await page.selectOption('#cloud-analysis-repurpose',['X','Threads']);
+ await page.selectOption('#cloud-analysis-voice',{label:'House'});for(const p of ['X','Threads'])await page.check('#cloud-analysis-repurpose input[value="'+p+'"]');
  await page.fill('#cloud-analysis-compare','We ship the new planner today.');await save();
  await page.waitForSelector('text=Editorial checklist score');await shot('analysis');
  await page.keyboard.press('Escape');await closed();
@@ -73,7 +78,7 @@ try{
  const istTime=days=>new Date(Date.now()+days*86400000+19800000).toISOString().slice(0,16);
  await nav('Create Post');await page.click('[data-target]');await page.click('[data-step=next]');
  await page.selectOption('#shared',{index:1});await page.click('[data-step=next]');
- await page.fill('#time',istTime(2));await page.click('[data-act=save-plan]');await page.waitForSelector('text=Posts to review');
+ await page.fill('#time',istTime(2));await page.click('[data-act=save-plan]');await page.waitForSelector('.appr-tabs');
  await nav('Calendar');
  const views=['day','week','month','provider','account','attention'];
  const tour=async size=>{
@@ -104,6 +109,8 @@ try{
  await dark(false);await page.setViewportSize({width:1440,height:900});
  await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:'http://127.0.0.1:4599'});
  await nav('Create Post');await page.click('[data-target]');await page.click('[data-step=next]');
+ await page.fill('#post-text','Typed in the composer');
+ assert.match(await page.textContent('#post-counts'),/LinkedIn 21 \/ 3000/);
  await page.click('[data-act=add-reference]');
  await page.fill('#cloud-ref-name','Hand post');await page.selectOption('#cloud-ref-format','text');
  assert.equal(await page.inputValue('#cloud-ref-stage'),'ready');
@@ -113,9 +120,9 @@ try{
  await page.click('#cloud-login button');await page.waitForSelector('#cloud-login',{state:'hidden'});
  await nav('Create Post');assert.equal(await page.inputValue('#shared'),row.payload.library.at(-1).id,'draft survives reload');
  await page.click('[data-step=next]');await page.selectOption('#when','now');await page.click('[data-act=save-plan]');
- await page.waitForSelector('text=Posts to review');
+ await page.waitForSelector('.appr-tabs');
  const id=row.payload.plans.at(-1).id,mine=act=>'#view [data-act='+act+'][data-id="'+id+'"]';
- await page.click(mine('approve'));await page.waitForSelector(mine('mark-posted'));
+ await page.click(mine('approve'));await page.click('#appr-scheduled');await page.waitForSelector(mine('mark-posted'));
  await page.click('#view [data-act=copy-text]');
  await page.waitForFunction(async()=>(await navigator.clipboard.readText()).replaceAll('\r','')==='Written here.\nPosted by hand.');
  await nav('Overview');await page.waitForSelector('#due-now [data-act=mark-posted]');await shot('due-now');

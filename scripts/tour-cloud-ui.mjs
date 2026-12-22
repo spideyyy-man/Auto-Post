@@ -120,7 +120,8 @@ async function overflow(name){
  });
  for(const f of found)note('['+mode+'] overflow at '+name+': '+f);
 }
-const snap=(name,full=true)=>page.screenshot({path:out+'/'+mode+'-'+name+'.png',fullPage:full,animations:'disabled'});
+// Full-page shots would paint the fixed bottom bar over the middle of long pages.
+const snap=(name,full=true)=>page.screenshot({style:full?'@media(max-width:680px){body .shell>aside,.stage-actions{position:static!important}}':'',path:out+'/'+mode+'-'+name+'.png',fullPage:full,animations:'disabled'});
 const shot=(name,full)=>step('shot '+name,async()=>{await page.waitForTimeout(80);await snap(name,full);await overflow(name)});
 // Dialogs scroll inside themselves, so capture the top and, when taller than the window, the bottom.
 async function dialogShot(name){
@@ -130,7 +131,7 @@ async function dialogShot(name){
 const reset=name=>page.evaluate(n=>{
  const d=document.querySelector('#workspace-dialog');if(d.open)d.close();
  document.querySelector('#toast').hidden=true;
- draft=null;step=0;focusedPlanId=null;filterPlatform='all';filterAccount='all';calView='month';calDate='';
+ draft=null;step=0;focusedPlanId=null;filterPlatform='all';filterAccount='all';calView=innerWidth<=680?'week':'month';calDate='';apprTab='review';
  goto(n==='Overview'?'Library':'Overview');goto(n);scrollTo(0,0);
 },name);
 const slug=n=>n.toLowerCase().replaceAll(' ','-');
@@ -151,6 +152,7 @@ async function composer(){
  await step('composer now',async()=>{await page.selectOption('#when','now');await shot('composer-3-now')});
  await step('composer resume banner',async()=>{await page.evaluate(()=>goto('Library'));await shot('library-unfinished-post',false)});
  await step('start over dialog',async()=>{await page.evaluate(()=>goto('Create Post'));await tap('[data-act=new-composition]');await dialogShot('start-new-post')});
+ await step('composer editor',async()=>{await reset('Create Post');await page.locator('[data-target]').nth(0).check();await page.locator('[data-target]').nth(6).check();await tap('[data-step=next]');await page.fill('#post-text','We ship the new planner today. '.repeat(10)+'https://example.invalid/notes');await shot('composer-2-editor')});
  await step('edit saved plan',async()=>{await reset('Approvals');await tap('[data-act=edit-plan]');await shot('composer-editing')});
 }
 async function calendar(){
@@ -163,7 +165,7 @@ async function calendar(){
  });
  await step('reschedule dialog',async()=>{await reset('Calendar');await tap('#view .cal-entry');await dialogShot('reschedule')});
  await step('open in approvals',async()=>{await tap('[data-act=view-plan]');await shot('approvals-selected')});
- await step('cancelled plans',async()=>{await reset('Approvals');await tap('#view details summary');await shot('approvals-cancelled')});
+ await step('cancelled plans',async()=>{await reset('Approvals');await tap('#appr-all');await shot('approvals-cancelled')});
 }
 async function dialogs(){
  const dialog=(name,at,selector,then)=>step('dialog '+name,async()=>{await reset(at);await tap(selector);await dialogShot(name);if(then)await then()});
@@ -175,7 +177,7 @@ async function dialogs(){
  await dialog('edit-voice','Library','[data-act=edit-voice][data-id]');
  await dialog('analyze-empty','Library','[data-act=cloud-analyze-draft]',async()=>{
   await page.fill('#cloud-analysis-text','We ship the new planner today. Does your team review drafts before they go out? Read the notes. #launch');
-  await page.selectOption('#cloud-analysis-voice',{index:1});await page.selectOption('#cloud-analysis-repurpose',['X','Threads']);
+  await page.selectOption('#cloud-analysis-voice',{index:1});for(const p of ['X','Threads'])await page.check('#cloud-analysis-repurpose input[value="'+p+'"]');
   await tap('#cloud-analysis-form button[type=submit]');await page.waitForSelector('text=Editorial checklist score');
   await page.locator('#cloud-analysis-result').scrollIntoViewIfNeeded();await shot('dialog-analyze-result',false);
   await page.evaluate(()=>{const d=document.querySelector('#workspace-dialog');d.style.maxHeight='none';d.style.position='absolute';d.style.top='0';d.style.margin='0 auto'});
@@ -193,6 +195,7 @@ async function dialogs(){
  await dialog('group-account','Settings','[data-act=group-account]');
  await dialog('search','Overview','#command');
  await step('inbox',async()=>{await reset('Overview');await tap('#bell');await shot('inbox-button-lands-on',false)});
+ if(mode.startsWith('mobile'))await step('more menu',async()=>{await reset('Overview');await tap('[data-act=more]');await shot('more-menu',false)});
  await step('keyboard focus',async()=>{await reset('Overview');for(let i=0;i<4;i++)await page.keyboard.press('Tab');await shot('keyboard-focus',false)});
 }
 // A button is dead when a click changes nothing a user could see and sends nothing.
