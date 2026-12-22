@@ -67,7 +67,7 @@ function composerExtras(d){
  return html+'<details class="composer-help"><summary>Platform guidance and draft analysis</summary><div class="stack">'+cloudComposerGuidance(d)+cloudAnalysisLaunch()+'</div></details>';
 }
 const composerPlain=composer;
-composer=()=>composerPlain().replace('Approval requests appear in your inbox. Publishing is disabled.','Approval requests appear in your inbox.').replace(/<p class="muted" style="[^"]*">Planning only\. Publishing is disabled\.<\/p>/,'').replace('Write the post in the reference, then copy it from here when it is time.','').replace('Content reference for all accounts','Start from saved content').replace('Select a content reference','New post');
+composer=()=>composerPlain().replace(draft?.mode==='shared'?/<button data-act="add-reference" class="flat">[^<]*<\/button>/:'','').replace('Use one reference for all selected accounts, or choose a different one for each.','Write one post for all selected accounts, or choose saved content for each.').replace('Approval requests appear in your inbox. Publishing is disabled.','Approval requests appear in your inbox.').replace(/<p class="muted" style="[^"]*">Planning only\. Publishing is disabled\.<\/p>/,'').replace('Write the post in the reference, then copy it from here when it is time.','').replace('Content reference for all accounts','Start from saved content').replace('Select a content reference','New post');
 async function savePost(){
  const d=draft,{r,text,link}=editorValues(d),url=link.trim();
  if(!text.trim()&&!url){notify('Write some text or add a link first.');return false}

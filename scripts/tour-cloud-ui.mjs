@@ -121,7 +121,7 @@ async function overflow(name){
  for(const f of found)note('['+mode+'] overflow at '+name+': '+f);
 }
 // Full-page shots would paint the fixed bottom bar over the middle of long pages.
-const snap=(name,full=true)=>page.screenshot({style:full?'@media(max-width:680px){body .shell>aside,.stage-actions{position:static!important}}':'',path:out+'/'+mode+'-'+name+'.png',fullPage:full,animations:'disabled'});
+const snap=(name,full=true)=>page.screenshot({style:full?'.stage-actions{position:static!important}@media(max-width:680px){body .shell>aside{position:static!important}}':'',path:out+'/'+mode+'-'+name+'.png',fullPage:full,animations:'disabled'});
 const shot=(name,full)=>step('shot '+name,async()=>{await page.waitForTimeout(80);await snap(name,full);await overflow(name)});
 // Dialogs scroll inside themselves, so capture the top and, when taller than the window, the bottom.
 async function dialogShot(name){
@@ -193,7 +193,7 @@ async function dialogs(){
  await dialog('add-account','Settings','[data-act=browse-platforms]',async()=>{await tap('[data-act=add-account][data-platform-name=LinkedIn]');await dialogShot('add-account-name')});
  await dialog('rename-account','Settings','[data-act=rename-account]');
  await dialog('group-account','Settings','[data-act=group-account]');
- await dialog('search','Overview','#command');
+ if(mode.startsWith('desktop'))await dialog('search','Overview','#command');
  await step('inbox',async()=>{await reset('Overview');await tap('#bell');await shot('inbox-button-lands-on',false)});
  if(mode.startsWith('mobile'))await step('more menu',async()=>{await reset('Overview');await tap('[data-act=more]');await shot('more-menu',false)});
  await step('keyboard focus',async()=>{await reset('Overview');for(let i=0;i<4;i++)await page.keyboard.press('Tab');await shot('keyboard-focus',false)});
@@ -207,7 +207,7 @@ async function deadButtons(){
    await page.evaluate(()=>startCloudStudio());await reset(name);
    const button=page.locator('#view button,.top button').nth(i);
    if(i>=await page.locator('#view button,.top button').count())break;
-   const info=await button.evaluate(b=>({skip:b.disabled||!b.offsetParent||b.getAttribute('aria-pressed')==='true'||b.getAttribute('aria-current')!==null||b.dataset.act==='sign-out',
+   const info=await button.evaluate(b=>({skip:b.disabled||!b.offsetParent||!b.checkVisibility()||b.getAttribute('aria-pressed')==='true'||b.getAttribute('aria-current')!==null||b.dataset.act==='sign-out',
     key:(b.dataset.act||b.dataset.page||b.dataset.step||'')+'|'+b.textContent.trim().slice(0,30)}));
    if(info.skip||tried.has(info.key))continue;
    tried.add(info.key);

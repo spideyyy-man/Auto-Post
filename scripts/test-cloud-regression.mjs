@@ -66,7 +66,7 @@ test('preview router serves shell, protects workspace and rejects unknown paths'
  assert.match(root.headers.get('content-security-policy'),/frame-ancestors 'none'/);
  const html=await root.text();
  assert.ok(html.includes('synthetic-public'));assert.ok(!html.includes('synthetic-server-secret'));
- assert.match(html,/cloud-reference-form/);assert.match(html,/edit-cloud-reference/);assert.ok(html.includes('opts(d.shared,d.targets)'));assert.ok(html.includes('opts(d.individual[id],[id])'));assert.ok(html.includes('r.id===refs[i]&&cloudReferenceFits(r,acct(account))'));assert.ok(html.includes('if(step>0)content+=cloudComposerGuidance(d)+cloudAnalysisLaunch();'));assert.match(html,/cloud-analysis-form/);
+ assert.match(html,/cloud-reference-form/);assert.match(html,/edit-cloud-reference/);assert.ok(html.includes('opts(d.shared,d.targets)'));assert.ok(html.includes('opts(d.individual[id],[id])'));assert.ok(html.includes('r.id===refs[i]&&cloudReferenceFits(r,acct(account))'));assert.ok(html.includes('if(step>0)content+=composerExtras(d);'));assert.match(html,/cloud-analysis-form/);
  const {Script}=await import('node:vm');
  const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];assert.ok(scripts.length>0);for(const [,source] of scripts)new Script(source);
  assert.equal((await preview(new Request('https://preview.invalid/api/workspace'))).status,401);
@@ -303,7 +303,7 @@ test('cloud reference editor renders metadata, escapes labels and submits revisi
  assert.equal(element('workspace-dialog').open,true);
  assert.match(element('dialog-content').innerHTML,/Revision|revision/);
  element('cloud-ref-name').value='Revised';element('cloud-ref-format').value='video';
- element('cloud-ref-stage').value='ready';element('cloud-ref-platforms').selectedOptions=[{value:'YouTube'}];
+ element('cloud-ref-stage').value='ready';context.document.querySelectorAll=()=>[{value:'YouTube'}];
  const e={target:{id:'cloud-reference-form'},preventDefault(){},stopImmediatePropagation(){}};
  for(const handler of handlers.submit)await handler(e);
  assert.deepEqual(commands,[{type:'update-reference',id:'r1',revision:4,label:'Revised',metadata:{format:'video',stage:'ready',platforms:['YouTube']}}]);

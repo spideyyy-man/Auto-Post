@@ -161,6 +161,11 @@ dialog.panel h3{margin:var(--space-4) 0 var(--space-2)}
 .day button.cal-date,.day button.cal-more{min-height:2.5rem;margin:0}
 .day button.cal-entry.chip{display:block;min-height:2.5rem;margin:0;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:2.4rem}
 
+.item.due{border-left:4px solid var(--platform);padding-left:var(--space-3);align-items:center}
+.rows>.item:first-child,#due-now>.item:first-child{border-top:0}
+.toolbar select{max-width:16rem}
+.nav-more svg{stroke-width:3}
+@media(min-width:1051px){.item-actions{flex-wrap:nowrap;max-width:none;align-items:flex-start}}
 @media(min-width:681px) and (max-width:1050px){.item{flex-wrap:wrap}}
 @media(max-width:900px){.cal-grid.month .day{display:flex}.cal-grid.month .day.blank:not(.today){display:none}}
 @media(max-width:680px){
@@ -174,7 +179,9 @@ dialog.panel h3{margin:var(--space-4) 0 var(--space-2)}
  .top>div:first-child{flex:1 1 auto}
  .top h1{font-size:1.5rem}
  .top p,#command,#create{display:none}
- .top .actions{width:auto}
+ .top .actions{width:auto;margin-left:auto}
+ .item.due{align-items:stretch}
+ .toolbar select{flex:1 1 0;min-width:0}
  #toast{bottom:5rem;right:var(--space-4);left:var(--space-4);max-width:none}
  .stage-actions{bottom:4.25rem}
  .item{flex-direction:column;align-items:stretch}

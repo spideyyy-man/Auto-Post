@@ -109,12 +109,10 @@ try{
  await dark(false);await page.setViewportSize({width:1440,height:900});
  await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:'http://127.0.0.1:4599'});
  await nav('Create Post');await page.click('[data-target]');await page.click('[data-step=next]');
- await page.fill('#post-text','Typed in the composer');
- assert.match(await page.textContent('#post-counts'),/LinkedIn 21 \/ 3000/);
- await page.click('[data-act=add-reference]');
- await page.fill('#cloud-ref-name','Hand post');await page.selectOption('#cloud-ref-format','text');
- assert.equal(await page.inputValue('#cloud-ref-stage'),'ready');
- await page.fill('#cloud-ref-text','Written here.\nPosted by hand.');await save();await closed();
+ await page.fill('#post-text','Written here.\nPosted by hand.');
+ assert.match(await page.textContent('#post-counts'),/LinkedIn 29 \/ 3000/);
+ await page.click('[data-act=save-post]');await page.waitForSelector('text=Save changes');
+ assert.equal(row.payload.library.at(-1).text,'Written here.\nPosted by hand.');
  assert.equal(await page.inputValue('#shared'),row.payload.library.at(-1).id);
  await page.reload();await page.fill('[name=email]','test@example.invalid');await page.fill('[name=password]','synthetic');
  await page.click('#cloud-login button');await page.waitForSelector('#cloud-login',{state:'hidden'});

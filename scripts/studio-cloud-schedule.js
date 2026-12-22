@@ -85,7 +85,7 @@ overview=()=>{
  const next=upcoming(all),late=all.filter(e=>e.attention),waiting=state.plans.filter(p=>p.status==='review').length;
  const tile=(view,label,n,note)=>'<button type="button" class="card tile" data-act="'+(view==='approvals'?'go-approvals':'go-calendar')+'" data-id="'+view+'"><small>'+label+'</small><span class="kpi">'+n+'</span><small>'+note+'</small></button>';
  const rows=state.accounts.map(a=>{const mine=next.filter(e=>e.account===a.id);return '<tr'+platformAttr(a.id)+'><th scope="row">'+esc(a.label)+'<br><small>'+esc(a.platform+(a.group?' · '+a.group:'')+(a.enabled?'':' · disabled'))+'</small></th><td>'+esc(mine.length?fmt(mine[0].at):'Nothing scheduled')+'</td><td>'+mine.length+' upcoming</td></tr>'}).join('');
- return '<div class="grid tiles">'+tile('approvals','Awaiting approval',waiting,'Plans to review')+tile('week','This week',week.length,'Posts, Sunday to Saturday')+tile('attention','Needs attention',late.length,'Changed or past time')+'</div>'+dueNow()+'<div class="section-heading"><h2>Up next</h2>'+button('go-calendar','month','Open calendar →','link')+'</div><div class="card">'+entryList(next.slice(0,5),'No upcoming posts.')+'</div><div class="section-heading"><h2>Accounts</h2></div><div class="card"><div class="tablewrap" role="region" aria-label="Accounts" tabindex="0"><table><thead><tr><th>Account</th><th>Next post</th><th>Queue</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>';
+ return dueNow()+'<div class="grid tiles dash">'+tile('approvals','Awaiting approval',waiting,'Plans to review')+tile('week','This week',week.length,'Posts, Sunday to Saturday')+tile('attention','Needs attention',late.length,'Changed or past time')+'</div><div class="section-heading"><h2>Up next</h2>'+button('go-calendar','month','Open calendar →','link')+'</div><div class="card">'+entryList(next.slice(0,5),'No upcoming posts.')+'</div><div class="section-heading"><h2>Accounts</h2></div><div class="card"><div class="tablewrap" role="region" aria-label="Accounts" tabindex="0"><table><thead><tr><th>Account</th><th>Next post</th><th>Queue</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>';
 };
 
 // Posting is by hand: copy the text, post it, then say so here.
@@ -102,7 +102,11 @@ function targetBlock(p,t){
 }
 function dueNow(){
  const due=state.plans.filter(planOpen).flatMap(p=>p.targets.filter(t=>!t.posted&&(t.at??p.at)<=Date.now()).map(t=>[p,t])).sort(([p,t],[q,u])=>(t.at??p.at)-(u.at??q.at));
- return '<div class="section-heading"><h2>Due now</h2></div><div class="card stack" id="due-now">'+(due.slice(0,5).map(([p,t])=>targetBlock(p,t)+(p.stale?'<small>Content or account changed. Open the plan before posting.</small>':'')+'<div class="row">'+button('open-plan',p.id,'Open plan','flat')+'</div>').join('')||empty('Nothing is waiting to be posted.'))+(due.length>5?button('go-calendar','attention',(due.length-5)+' more due · see all','link'):'')+'</div>';
+ const row=([p,t])=>{
+  const r=state.library.find(x=>x.id===t.reference);
+  return '<div class="item due approval-target"'+platformAttr(t.account)+'><div class="item-main"><h3>'+esc(r?.label||'Removed reference')+'</h3><small>'+esc(accountName(t.account)+' · '+fmt(t.at??p.at))+'</small>'+(p.stale?'<small>Content or account changed. Open the plan before posting.</small>':'')+'</div><div class="item-actions">'+(r?.text&&!p.stale?smallButton('copy-text','Copy text','data-id="'+esc(r.id)+'"'):'')+safeLink(r?.link,'Media link')+button('mark-posted',p.id,'Mark as posted','primary','data-account="'+esc(t.account)+'"')+button('open-plan',p.id,'Open','flat')+'</div></div>';
+ };
+ return '<div class="section-heading"><h2>Due now</h2></div><div class="card" id="due-now">'+(due.slice(0,5).map(row).join('')||empty('Nothing is waiting to be posted.'))+(due.length>5?button('go-calendar','attention',(due.length-5)+' more due · see all','link'):'')+'</div>';
 }
 
 let apprTab='review';
