@@ -60,21 +60,46 @@ function cloudLibraryGuidance(r){
 }
 function cloudComposerGuidance(d){
  const rows=d.targets.map(id=>{const a=acct(id),ref=state.library.find(r=>r.id===(d.mode==='shared'?d.shared:d.individual[id]));return a&&ref?cloudGuidanceItem(a.platform,ref.metadata?.format,a.platform+' / '+a.label):''}).filter(Boolean);
- return rows.length?'<div class="stack"><h3>Platform format guidance</h3><small>Advisory only. A documented format does not verify media, permissions or account eligibility. These notes do not block planning.</small>'+rows.join('')+'</div>':'';
+ const chosen=[...new Set(d.targets.map(id=>d.mode==='shared'?d.shared:d.individual[id]))].map(id=>state.library.find(r=>r.id===id)).filter(Boolean);
+ const posts=chosen.map(r=>'<div class="card stack"><div class="row between"><strong>'+esc(r.label)+'</strong>'+smallButton('edit-cloud-reference',r.text?'Edit post':'Write post','data-id="'+esc(r.id)+'"')+'</div>'+cloudPost(r,false)+'</div>').join('');
+ return posts+(rows.length?'<div class="stack"><h3>Platform format guidance</h3><small>Advisory only. A documented format does not verify media, permissions or account eligibility. These notes do not block planning.</small>'+rows.join('')+'</div>':'');
+}
+// The stored post, shown wherever someone has to read or copy it.
+const smallButton=(act,label,attrs)=>'<button type="button" class="flat" data-act="'+act+'" '+attrs+'>'+label+'</button>';
+const safeLink=(url,label)=>/^https:\/\//.test(url||'')?'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+label+'</a>':'';
+function cloudPost(r,copy=true){
+ if(!r?.text&&!r?.link)return '';
+ return '<div class="stack post-block">'+(r.text?'<div class="post-text" tabindex="0" role="group" aria-label="Post text">'+esc(r.text)+'</div>':'')+
+  '<div class="row">'+(r.text&&copy?smallButton('copy-text','Copy text','data-id="'+esc(r.id)+'"'):'')+safeLink(r.link,'Open media link')+'</div></div>';
+}
+async function copyText(value){
+ try{await navigator.clipboard.writeText(value);notify('Copied.')}catch{notify('Copying is blocked here. Select the text and copy it.')}
 }
 function cloudAnalysisLaunch(){
  return '<div class="card stack"><div class="row between"><div><h3>Draft analysis</h3><small>Review a draft before planning. No content is saved or published.</small></div><button data-act="cloud-analyze-draft" class="flat">Analyze draft</button></div></div>';
 }
+// Kept while the page is open, so closing the window loses neither the draft nor the results.
+let analysisForm=null;
 function openCloudAnalysis(){
  if(studioBusy)return;
+ if(analysisForm){
+  dialogContext={kind:'analysis'};$('dialog-content').replaceChildren(analysisForm);$('workspace-dialog').showModal();
+  $('cloud-analysis-voice').innerHTML='<option value="">None</option>'+cloudOptions((state.voices||[]).map(v=>[v.id,v.name]),$('cloud-analysis-voice').value);
+  return $('cloud-analysis-text').focus();
+ }
  const target=draft?.targets?.length===1?acct(draft.targets[0]):null;
  const preferred=target?.platform||'general';
  const reference=target?state.library.find(r=>r.id===(draft.mode==='shared'?draft.shared:draft.individual[target.id])):null;
  const selected=reference?.metadata?.format||'text';
  const options=(values,active)=>Object.entries(values).map(([k,v])=>'<option value="'+esc(k)+'" '+(k===active?'selected':'')+'>'+esc(v)+'</option>').join('');
  dialogContext={kind:'analysis'};
- $('dialog-content').innerHTML='<form id="cloud-analysis-form" class="stack"><h2 id="dialog-title">Analyze a draft</h2><p class="muted">Get editorial feedback and format guidance. Draft text is processed for this request, not saved to your workspace. Avoid confidential or personal details.</p><label>Draft text<textarea id="cloud-analysis-text" rows="6" maxlength="4000" required placeholder="Enter draft text to review"></textarea></label><label>Platform<select id="cloud-analysis-platform">'+options({general:'General',...Object.fromEntries(platforms.map(p=>[p,p]))},preferred)+'</select></label><label>Content format<select id="cloud-analysis-format">'+options(cloudFormats,selected)+'</select></label><label>Goal<select id="cloud-analysis-goal">'+options({inform:'Inform',educate:'Educate',announce:'Announce',engage:'Engage'},'inform')+'</select></label><label>Brand voice<select id="cloud-analysis-voice"><option value="">None</option>'+cloudOptions((state.voices||[]).map(v=>[v.id,v.name]),'')+'</select></label><label>Adapt for platforms (optional, up to 8)<select id="cloud-analysis-repurpose" multiple size="4">'+cloudOptions(['LinkedIn','X','Threads','Instagram','Bluesky','Mastodon','Facebook','YouTube'].map(p=>[p,p]),'')+'</select></label><label>Compare with an earlier draft (optional)<textarea id="cloud-analysis-compare" rows="3" maxlength="4000"></textarea></label>'+(cloudAnalysisConfig.providerConfigured?'<label class="choice"><input type="checkbox" id="cloud-analysis-ai">Send this draft to the configured AI provider for additional feedback</label><small>Leave unchecked to use server-side rules only.</small>':'<small>Rule-based analysis available. Live AI provider is not configured.</small>')+'<div class="row between"><button type="button" data-dialog-close>Close</button><button type="submit" class="primary">Analyze draft</button></div><div id="cloud-analysis-result" role="status" aria-live="polite"></div></form>';
+ $('dialog-content').innerHTML='<form id="cloud-analysis-form" class="stack"><h2 id="dialog-title">Analyze a draft</h2><p class="muted">Get editorial feedback and format guidance. Draft text is processed for this request, not saved to your workspace. Avoid confidential or personal details.</p><label>Draft text<textarea id="cloud-analysis-text" rows="6" maxlength="4000" required placeholder="Enter draft text to review"></textarea></label><div class="row">'+analysisActions('cloud-analysis-text')+'</div><label>Platform<select id="cloud-analysis-platform">'+options({general:'General',...Object.fromEntries(platforms.map(p=>[p,p]))},preferred)+'</select></label><label>Content format<select id="cloud-analysis-format">'+options(cloudFormats,selected)+'</select></label><label>Goal<select id="cloud-analysis-goal">'+options({inform:'Inform',educate:'Educate',announce:'Announce',engage:'Engage'},'inform')+'</select></label><label>Brand voice<select id="cloud-analysis-voice"><option value="">None</option>'+cloudOptions((state.voices||[]).map(v=>[v.id,v.name]),'')+'</select></label><label>Adapt for platforms (optional, up to 8)<select id="cloud-analysis-repurpose" multiple size="4">'+cloudOptions(['LinkedIn','X','Threads','Instagram','Bluesky','Mastodon','Facebook','YouTube'].map(p=>[p,p]),'')+'</select></label><label>Compare with an earlier draft (optional)<textarea id="cloud-analysis-compare" rows="3" maxlength="4000"></textarea></label>'+(cloudAnalysisConfig.providerConfigured?'<label class="choice"><input type="checkbox" id="cloud-analysis-ai">Send this draft to the configured AI provider for additional feedback</label><small>Leave unchecked to use server-side rules only.</small>':'<small>Rule-based analysis available. Live AI provider is not configured.</small>')+'<div class="row between"><button type="button" data-dialog-close>Close</button><button type="submit" class="primary">Analyze draft</button></div><div id="cloud-analysis-result" role="status" aria-live="polite"></div></form>';
+ analysisForm=$('cloud-analysis-form');
  $('workspace-dialog').showModal();$('cloud-analysis-text').focus();
+}
+function analysisActions(box,platform=''){
+ const attrs='data-box="'+esc(box)+'" data-platform-name="'+esc(platform)+'"';
+ return smallButton('copy-draft','Copy',attrs)+smallButton('use-draft','Use as post',attrs);
 }
 function cloudInsights(r){
  const card=(title,body)=>'<div class="card stack"><h3>'+title+'</h3>'+body+'</div>',li=rows=>'<ul>'+rows.map(x=>'<li>'+x+'</li>').join('')+'</ul>';
@@ -84,7 +109,7 @@ function cloudInsights(r){
  if(r.readability)html+=card('Readability','<p>'+esc(r.readability.averageSentenceWords)+' words per sentence · '+esc(r.readability.longSentences)+' long'+(r.readability.readingEase===null?'':' · reading ease '+esc(r.readability.readingEase))+'</p><small>'+esc(r.readability.note)+'</small>');
  if(r.voiceChecks?.length)html+=card('Brand voice',li(r.voiceChecks.map(c=>'<strong>'+esc(c.label)+'</strong>'+(c.status==='review'?' <span class="tag warn">Review</span>':'')+' '+esc(c.note))));
  if(r.hooks?.length)html+=card('Opening ideas from your own words',li(r.hooks.map(h=>esc(h.text)+'<br><small>'+esc(h.why)+'</small>')));
- if(r.variants?.length)html+=card('Adapted drafts (rule-based, not saved)',r.variants.map(v=>'<label>'+esc(v.platform)+(v.limit?' · limit '+esc(v.limit):'')+'<textarea rows="4" readonly>'+esc(v.draft)+'</textarea><small>'+esc(v.notes.join(' '))+'</small></label>').join(''));
+ if(r.variants?.length)html+=card('Adapted drafts (rule-based, not saved)',r.variants.map((v,i)=>'<label>'+esc(v.platform)+(v.limit?' · limit '+esc(v.limit):'')+'<textarea rows="4" readonly id="cloud-variant-'+i+'">'+esc(v.draft)+'</textarea><small>'+esc(v.notes.join(' '))+'</small></label><div class="row">'+analysisActions('cloud-variant-'+i,v.platform)+'</div>').join(''));
  return html;
 }
 function renderCloudAnalysis(result){
@@ -95,8 +120,16 @@ function renderCloudAnalysis(result){
  return '<div class="stack"><h3>'+esc(mode)+'</h3>'+(note?'<p class="muted">'+esc(note)+'</p>':'')+'<div class="grid">'+[['Characters',m.characters],['Words',m.words],['Paragraphs',m.paragraphs],['Hashtags',m.hashtags]].map(([l,n])=>'<div class="card"><small>'+esc(l)+'</small><strong>'+esc(n)+'</strong></div>').join('')+'</div>'+cloudInsights(result)+'<div class="card stack"><h3>Editorial checks</h3>'+result.checks.map(c=>'<div><strong>'+esc(c.label)+'</strong> <span class="tag '+(c.status==='review'?'warn':'neutral')+'">'+esc(c.status==='review'?'Review':'Check')+'</span><p class="muted">'+esc(c.note)+'</p></div>').join('')+'</div><div class="card stack"><h3>Format guidance</h3><span class="tag '+(g.status==='review'?'warn':g.status==='documented'?'good':'neutral')+'">'+esc(cloudGuidanceLabels[g.status])+'</span><p>'+esc(g.note)+'</p></div>'+feedback+'<small>Suggestions only. No engagement prediction, live platform verification, or publishing.</small></div>';
 }
 document.addEventListener('click',e=>{
- const b=e.target.closest('button');if(!b||b.disabled||b.dataset.act!=='cloud-analyze-draft')return;
- e.preventDefault();e.stopImmediatePropagation();openCloudAnalysis();
+ const b=e.target.closest('button');if(!b||b.disabled)return;
+ const {act,id,box,platformName}=b.dataset;
+ if(!['cloud-analyze-draft','copy-text','copy-draft','use-draft'].includes(act))return;
+ e.preventDefault();e.stopImmediatePropagation();
+ if(act==='cloud-analyze-draft')return openCloudAnalysis();
+ if(act==='copy-text')return copyText(state.library.find(r=>r.id===id)?.text||'');
+ const text=$(box).value;
+ if(!text.trim())return notify('Write some text first.');
+ if(act==='copy-draft')return copyText(text);
+ openCloudReference({label:text.trim().split('\n')[0].slice(0,60),text,metadata:{format:'text',stage:'ready',platforms:platforms.includes(platformName)?[platformName]:[]}});
 },true);
 document.addEventListener('submit',async e=>{
  if(e.target.id!=='cloud-analysis-form')return;
@@ -120,15 +153,13 @@ document.addEventListener('submit',async e=>{
 },true);
 $('workspace-dialog').addEventListener('close',()=>{
  studioStale=false;
- if(dialogContext?.kind==='analysis'){
-  $('dialog-content').innerHTML='';dialogContext=null;
- }
+ if(dialogContext?.kind==='analysis')dialogContext=null;
 });
 library=()=>{
  const refs=state.library;
- return cloudAnalysisLaunch()+'<div class="card" style="margin-top:16px"><div class="row between"><h2>Content library</h2><button data-act="add-reference" class="primary">+ Add reference</button></div><p class="muted">Organize references by content format, planning status and intended platforms. Post bodies and media are not stored. Platform selection is your planning preference, not a live platform compatibility check.</p><div class="divider"></div><div class="row" style="margin-bottom:16px"><span class="tag">'+refs.filter(r=>r.metadata?.stage==='ready').length+' ready for planning</span><span class="tag">'+refs.filter(r=>r.metadata&&r.metadata.stage!=='ready').length+' not ready</span><span class="tag">'+refs.filter(r=>!r.metadata).length+' legacy references</span></div>'+cloudLibraryFilters(refs)+(refs.length?'<div class="grid">'+refs.map(r=>{
+ return cloudAnalysisLaunch()+'<div class="card" style="margin-top:16px"><div class="row between"><h2>Content library</h2><button data-act="add-reference" class="primary">+ Add reference</button></div><p class="muted">Write each post here and organize it by format, planning status and intended platforms. Media files are not uploaded; add a link to them. Platform selection is your planning preference, not a live platform compatibility check.</p><div class="divider"></div><div class="row" style="margin-bottom:16px"><span class="tag">'+refs.filter(r=>r.metadata?.stage==='ready').length+' ready for planning</span><span class="tag">'+refs.filter(r=>r.metadata&&r.metadata.stage!=='ready').length+' not ready</span><span class="tag">'+refs.filter(r=>!r.metadata).length+' legacy references</span></div>'+cloudLibraryFilters(refs)+(refs.length?'<div class="grid">'+refs.map(r=>{
   const m=r.metadata;
-  return '<div class="card" data-ref data-search="'+esc((r.label+' '+(m?.category||'')+' '+(m?.platforms.join(' ')||'')).toLowerCase())+'" data-format="'+esc(m?.format||'')+'" data-stage="'+esc(m?.stage||'')+'" data-category="'+esc(m?.category||'')+'"><div class="empty">'+esc(m?cloudFormats[m.format]:'Content reference')+'</div><h3 style="margin-top:12px">'+esc(r.label)+'</h3><small>Revision '+esc(r.revision)+'</small><p><span class="tag '+(m?.stage==='ready'?'good':m?'warn':'neutral')+'">'+esc(m?cloudStages[m.stage]:'Legacy placeholder')+'</span></p><p class="muted">'+esc((m?.category?m.category+' · ':'')+(m?(m.platforms.join(', ')||'Any planning platform'):'No metadata yet'))+'</p>'+cloudLibraryGuidance(r)+'<div class="row" style="margin-top:12px"><button data-act="edit-cloud-reference" data-id="'+esc(r.id)+'">Edit details</button><button data-act="use-reference" data-id="'+esc(r.id)+'" '+(r.eligible===false?'disabled':'')+'>Use for a post</button><button class="flat" data-act="delete-reference" data-id="'+esc(r.id)+'">Delete</button></div></div>';
+  return '<div class="card" data-ref data-search="'+esc((r.label+' '+(m?.category||'')+' '+(m?.platforms.join(' ')||'')).toLowerCase())+'" data-format="'+esc(m?.format||'')+'" data-stage="'+esc(m?.stage||'')+'" data-category="'+esc(m?.category||'')+'"><div class="empty">'+esc(m?cloudFormats[m.format]:'Content reference')+'</div><h3 style="margin-top:12px">'+esc(r.label)+'</h3><small>Revision '+esc(r.revision)+'</small><p><span class="tag '+(m?.stage==='ready'?'good':m?'warn':'neutral')+'">'+esc(m?cloudStages[m.stage]:'Legacy placeholder')+'</span></p><p class="muted">'+esc((m?.category?m.category+' · ':'')+(m?(m.platforms.join(', ')||'Any planning platform'):'No metadata yet'))+'</p>'+cloudPost(r)+cloudLibraryGuidance(r)+'<div class="row" style="margin-top:12px"><button data-act="edit-cloud-reference" data-id="'+esc(r.id)+'">Edit details</button><button data-act="use-reference" data-id="'+esc(r.id)+'" '+(r.eligible===false?'disabled':'')+'>Use for a post</button><button class="flat" data-act="delete-reference" data-id="'+esc(r.id)+'">Delete</button></div></div>';
  }).join('')+'</div><p class="muted" id="library-none" hidden>No references match these filters.</p>':empty('No references yet. Add one to start planning.'))+'</div>'+cloudReusables();
 };
 const libraryFilter={search:'',format:'',stage:'',category:''};
@@ -148,8 +179,14 @@ function applyLibraryFilter(){
  }
  const none=$('library-none');if(none)none.hidden=shown>0||!cards.length;
 }
+const composerKey='cos-composer-draft';
+// An unfinished post survives a reload. Nothing is written before the workspace has loaded.
+function keepComposer(){
+ if(!studioReady)return;
+ try{if(draft&&(draft.targets.length||draft.shared||draft.time))localStorage.setItem(composerKey,JSON.stringify({draft,step}));else localStorage.removeItem(composerKey)}catch{}
+}
 const renderStudio=render;
-render=()=>{renderStudio();if(page==='Library')applyLibraryFilter()};
+render=()=>{renderStudio();if(page==='Library')applyLibraryFilter();keepComposer()};
 for(const type of ['input','change'])document.addEventListener(type,e=>{const key=e.target.dataset?.library;if(key){libraryFilter[key]=e.target.value;applyLibraryFilter()}});
 function cloudReusables(){
  const row=(name,note,actions)=>'<div class="row between"><span><strong>'+esc(name)+'</strong><br><small>'+esc(note)+'</small></span><span class="row">'+actions+'</span></div>';
@@ -177,8 +214,18 @@ document.addEventListener('click',async e=>{
  if(act==='use-template'){const t=state.templates.find(x=>x.id===id);if(t)openCloudReference({label:t.label,metadata:t.metadata});return}
  if(act==='save-template'){if(!$('cloud-ref-name').value.trim()||!$('cloud-ref-format').value)return notify('Add a name and format first.');if(await studioRequest({type:'save-template',label:$('cloud-ref-name').value,metadata:cloudMetadataInput()}))notify('Template saved.');return}
  if(act==='restore-reference'){const r=state.library.find(x=>x.id===id);if(await studioRequest({type:act,id,revision:r?.revision,restore:Number(b.dataset.restore)})){$('workspace-dialog').close();notify('Version restored as a new revision.')}return}
- // Deletion needs a second press.
- if(!b.dataset.confirm){b.dataset.confirm='1';b.textContent='Confirm delete';return}
+ // Deletion needs a second press, which says what else it touches.
+ if(!b.dataset.confirm){
+  b.dataset.confirm='1';b.textContent='Confirm delete';
+  const key={'delete-account':'account','delete-reference':'reference'}[act];
+  if(key){
+   const used=state.plans.filter(p=>p.targets.some(t=>t[key]===id)),active=used.filter(p=>['review','planned','approved'].includes(p.status)).length;
+   const count=used.length+(used.length===1?' plan':' plans');
+   b.textContent='Confirm delete ('+count+' affected)';
+   notify(active?count+' affected, '+active+' still active. Cancel the active ones first.':count+' affected. Press again to delete.');
+  }
+  return;
+ }
  if(await studioRequest({type:act,id}))notify('Deleted.');
 },true);
 function cloudHistory(r){
@@ -194,7 +241,7 @@ function openCloudReference(r){
  const m=r?.metadata;
  dialogContext={kind:'cloud-reference',id:r?.id,revision:r?.revision};
  const options=(values,selected)=>Object.entries(values).map(([key,name])=>'<option value="'+esc(key)+'" '+(key===selected?'selected':'')+'>'+esc(name)+'</option>').join('');
- $('dialog-content').innerHTML='<form id="cloud-reference-form" class="stack"><h2 id="dialog-title">'+(r?.id?'Edit content reference':'Add content reference')+'</h2><p class="muted">'+(r?.id?'Editing a reference creates a new revision. Plans using an older revision will need review.':'Add organizing details without storing the post body or media.')+'</p><label>Name<input id="cloud-ref-name" maxlength="100" required value="'+esc(r?.label||'')+'"></label><label>Category (optional)<input id="cloud-ref-category" maxlength="40" value="'+esc(m?.category||'')+'"></label><label>Content format<select id="cloud-ref-format" required><option value="">Choose format</option>'+options(cloudFormats,m?.format)+'</select></label><label>Planning status<select id="cloud-ref-stage">'+options(cloudStages,m?.stage||'draft')+'</select></label><label>Intended platforms (optional)<select id="cloud-ref-platforms" multiple size="5">'+platforms.map(p=>'<option value="'+esc(p)+'" '+(m?.platforms.includes(p)?'selected':'')+'>'+esc(p)+'</option>').join('')+'</select></label><small>Leave all unselected for any platform. Use Ctrl/Command to select multiple or deselect. Ready means ready for planning, not publishing.</small><div class="row between"><button type="button" data-dialog-close>Cancel</button><button type="submit" class="primary">Save reference</button></div>'+(r?.id?cloudHistory(r):'')+'<button type="button" class="flat" data-act="save-template">Save these details as a template</button></form>';
+ $('dialog-content').innerHTML='<form id="cloud-reference-form" class="stack"><h2 id="dialog-title">'+(r?.id?'Edit content reference':'Add content reference')+'</h2><p class="muted">'+(r?.id?'Editing a reference creates a new revision. Plans using an older revision will need review.':'Write the post and say where it is meant to go.')+'</p><label>Name<input id="cloud-ref-name" maxlength="100" required value="'+esc(r?.label||'')+'"></label><label>Post text (optional)<textarea id="cloud-ref-text" rows="7" maxlength="10000">'+esc(r?.text||'')+'</textarea></label><label>Media link (optional)<input id="cloud-ref-link" type="url" maxlength="500" placeholder="https://" value="'+esc(r?.link||'')+'"></label><label>Category (optional)<input id="cloud-ref-category" maxlength="40" value="'+esc(m?.category||'')+'"></label><label>Content format<select id="cloud-ref-format" required><option value="">Choose format</option>'+options(cloudFormats,m?.format)+'</select></label><label>Planning status<select id="cloud-ref-stage">'+options(cloudStages,m?.stage||(draft&&page==='Create Post'?'ready':'draft'))+'</select></label><label>Intended platforms (optional)<select id="cloud-ref-platforms" multiple size="5">'+platforms.map(p=>'<option value="'+esc(p)+'" '+(m?.platforms.includes(p)?'selected':'')+'>'+esc(p)+'</option>').join('')+'</select></label><small>Leave all unselected for any platform. Use Ctrl/Command to select multiple or deselect. Ready means ready for planning, not publishing.</small><div class="row between"><button type="button" data-dialog-close>Cancel</button><button type="submit" class="primary">Save reference</button></div>'+(r?.id?cloudHistory(r):'')+'<button type="button" class="flat" data-act="save-template">Save these details as a template</button></form>';
  $('workspace-dialog').showModal();$('cloud-ref-name').focus();
 }
 createReference=()=>openCloudReference();
@@ -207,13 +254,17 @@ document.addEventListener('submit',async e=>{
  if(e.target.id!=='cloud-reference-form')return;
  e.preventDefault();e.stopImmediatePropagation();
  const c=dialogContext;if(c?.kind!=='cloud-reference')return;
- const metadata=cloudMetadataInput();
- const result=await studioRequest({type:c.id?'update-reference':'reference',id:c.id,revision:c.revision,label:$('cloud-ref-name').value,metadata});
+ const metadata=cloudMetadataInput(),old=c.id?state.library.find(x=>x.id===c.id):null;
+ const text=$('cloud-ref-text').value,link=$('cloud-ref-link').value.trim();
+ const result=await studioRequest({type:c.id?'update-reference':'reference',id:c.id,revision:c.revision,label:$('cloud-ref-name').value,metadata,...(text!==(old?.text||'')&&{text}),...(link!==(old?.link||'')&&{link})});
  if(result){
   $('workspace-dialog').close();
-  if(!c.id&&draft&&page==='Create Post'&&draft.mode==='shared'){
-   const last=state.library.at(-1);
-   if(last&&draft.targets.every(id=>cloudReferenceFits(last,acct(id)))){draft.shared=last.id;render();}
+  const last=state.library.at(-1);
+  if(!c.id&&last&&draft&&page==='Create Post'){
+   if(draft.mode==='shared'){if(draft.targets.every(id=>cloudReferenceFits(last,acct(id))))draft.shared=last.id}
+   // Per account: fill the accounts that have no usable choice yet.
+   else for(const id of draft.targets)if(cloudReferenceFits(last,acct(id))&&!cloudReferenceFits(state.library.find(r=>r.id===draft.individual[id]),acct(id)))draft.individual[id]=last.id;
+   render();
   }
   notify('Reference saved. Publishing is disabled.');
  }
@@ -266,9 +317,9 @@ document.addEventListener('submit',async e=>{
 },true);
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b||b.disabled)return;
- const a=b.dataset.act;if(!['approve','changes','cancel','read-notifications'].includes(a))return;
+ const a=b.dataset.act;if(!['approve','cancel','restore','read-notifications','clear-notifications'].includes(a))return;
  e.stopImmediatePropagation();e.preventDefault();
- if(await studioRequest({type:a,id:b.dataset.id}))notify('Review updated. Nothing has been published.');
+ if(await studioRequest({type:a,id:b.dataset.id}))notify('Updated. Nothing has been published.');
 },true);
 document.addEventListener('change',async e=>{
  const t=e.target;

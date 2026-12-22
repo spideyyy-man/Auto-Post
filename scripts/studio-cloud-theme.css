@@ -112,3 +112,4 @@ dialog:has(#cloud-login)::backdrop{background:radial-gradient(50rem 30rem at 50%
  dialog::backdrop{background:#000a}
 }
 @media(forced-colors:active){.cal-grid.week .day::before{background:CanvasText}}
+.post-text{white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto;text-align:left}
