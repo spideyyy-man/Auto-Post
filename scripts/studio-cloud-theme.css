@@ -70,7 +70,7 @@ dialog:has(#cloud-login)::backdrop{background:radial-gradient(50rem 30rem at 50%
 @media(max-width:900px){.cal-grid{grid-template-columns:minmax(0,1fr)}.cal-grid .weekday,.cal-grid .pad,.cal-grid.month .day.blank:not(.today){display:none}.cal-grid .day{min-height:0}}
 @media(max-width:680px){
  .cal-grid.week .day{padding-left:5.25rem}.cal-grid.week .day::before{left:4.25rem}.cal-grid.week .day::after{left:calc(4.25rem - 5px)}
- .cal-grid.week .day .cal-date{width:3.6rem;padding:0}.cal-grid.week .day button.cal-entry{flex-basis:100%}
+ .cal-grid.week .day .cal-date{width:3.6rem;padding:0;font-size:.75rem;white-space:normal;overflow:visible;text-overflow:clip}.cal-grid.week .day button.cal-entry{flex-basis:100%}
 }
 
 /* Motion: entrance and hover only, and only when the viewer allows it. */
