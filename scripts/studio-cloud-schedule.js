@@ -11,6 +11,7 @@ const calViews={day:'Day',week:'Week',month:'Month',provider:'By provider',accou
 let calView='month',calDate='';
 const button=(act,id,label,cls='',extra='')=>'<button type="button" class="'+cls+'" data-act="'+act+'" data-id="'+esc(id)+'" '+extra+'>'+label+'</button>';
 
+const platformAttr=id=>' data-platform="'+esc((acct(id)?.platform||'').toLowerCase())+'"';
 // One entry per destination; a target time overrides the plan time.
 function entries(){
  return state.plans.filter(p=>p.status!=='cancelled').flatMap(p=>p.targets.map(t=>{
@@ -27,7 +28,7 @@ function statusTag(e){
 }
 function entryButton(e,date=false){
  const time=e.at===null?'No time':(date?fmt(e.at):clock(e.at));
- return '<button type="button" class="cal-entry'+(e.attention?' attention':'')+'" data-act="cal-entry" data-id="'+esc(e.plan.id)+'"><strong>'+esc(time)+'</strong><span>'+esc(accountName(e.account))+'</span><span>'+esc(e.name)+'</span>'+statusTag(e)+'</button>';
+ return '<button type="button" class="cal-entry'+(e.attention?' attention':'')+'" data-act="cal-entry" data-id="'+esc(e.plan.id)+'"'+platformAttr(e.account)+'><strong>'+esc(time)+'</strong><span>'+esc(accountName(e.account))+'</span><span>'+esc(e.name)+'</span>'+statusTag(e)+'</button>';
 }
 const entryList=(list,none,date=true)=>list.length?'<div class="cal-list">'+list.map(e=>entryButton(e,date)).join('')+'</div>':empty(none);
 
@@ -41,20 +42,20 @@ calendar=()=>{
  if(calView==='day'){
   title=keyText(calDate,{dateStyle:'full'});
   const list=on(calDate),cols=[...new Set(list.map(e=>e.account))],times=[...new Set(list.map(e=>e.at))];
-  body=list.length?'<div class="tablewrap" role="region" aria-label="Day schedule" tabindex="0"><table><thead><tr><th scope="col">Time (IST)</th>'+cols.map(id=>'<th scope="col">'+esc(accountName(id))+'</th>').join('')+'</tr></thead><tbody>'+times.map(at=>'<tr><th scope="row">'+esc(clock(at))+'</th>'+cols.map(id=>'<td>'+list.filter(e=>e.at===at&&e.account===id).map(e=>entryButton(e)).join('')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':empty('Nothing scheduled on this day.');
+  body=list.length?'<div class="tablewrap" role="region" aria-label="Day schedule" tabindex="0"><table><thead><tr><th scope="col">Time (IST)</th>'+cols.map(id=>'<th scope="col"'+platformAttr(id)+'>'+esc(accountName(id))+'</th>').join('')+'</tr></thead><tbody>'+times.map(at=>'<tr><th scope="row">'+esc(clock(at))+'</th>'+cols.map(id=>'<td>'+list.filter(e=>e.at===at&&e.account===id).map(e=>entryButton(e)).join('')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':empty('Nothing scheduled on this day.');
  }else if(calView==='week'){
   const start=weekStart(calDate),days=Array.from({length:7},(_,i)=>addDays(start,i));
   title=keyText(start,{day:'numeric',month:'short'})+' – '+keyText(days[6],{day:'numeric',month:'short',year:'numeric'});
-  body='<div class="cal-grid">'+days.map(k=>dayCell(k,keyText(k,{weekday:'short',day:'numeric'}))).join('')+'</div>';
+  body='<div class="cal-grid week">'+days.map(k=>dayCell(k,keyText(k,{weekday:'short',day:'numeric'}))).join('')+'</div>';
  }else if(calView==='month'){
   const first=monthKey+'-01',next=new Date(Date.UTC(Number(monthKey.slice(0,4)),Number(monthKey.slice(5)),1)).toISOString().slice(0,10);
   const count=Math.round((Date.parse(next)-Date.parse(first))/DAY),pad=new Date(first+'T00:00Z').getUTCDay();
   body='<div class="cal-grid month">'+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>'<div class="weekday">'+d+'</div>').join('')+'<div class="pad"></div>'.repeat(pad)+Array.from({length:count},(_,i)=>dayCell(addDays(first,i),String(i+1))).join('')+'</div>'+(inMonth.length?'':'<p class="muted cal-none">Nothing scheduled this month.</p>');
  }else if(calView==='provider'){
   const names=[...new Set(scope.accounts.map(a=>a.platform))];
-  body=names.map(p=>'<section class="cal-group"><h3>'+esc(p)+'</h3>'+entryList(inMonth.filter(e=>acct(e.account)?.platform===p),'Nothing scheduled this month.')+'</section>').join('')||empty('Add a planning account in Settings.');
+  body=names.map(p=>'<section class="cal-group" data-platform="'+esc(p.toLowerCase())+'"><h3>'+esc(p)+'</h3>'+entryList(inMonth.filter(e=>acct(e.account)?.platform===p),'Nothing scheduled this month.')+'</section>').join('')||empty('Add a planning account in Settings.');
  }else if(calView==='account'){
-  body=scope.accounts.map(a=>'<section class="cal-group"><h3>'+esc(a.platform+' · '+a.label+(a.enabled?'':' (disabled)'))+'</h3>'+entryList(inMonth.filter(e=>e.account===a.id),'Nothing scheduled this month.')+'</section>').join('')||empty('Add a planning account in Settings.');
+  body=scope.accounts.map(a=>'<section class="cal-group"'+platformAttr(a.id)+'><h3>'+esc(a.platform+' · '+a.label+(a.enabled?'':' (disabled)'))+'</h3>'+entryList(inMonth.filter(e=>e.account===a.id),'Nothing scheduled this month.')+'</section>').join('')||empty('Add a planning account in Settings.');
  }else{
   title='All dates';
   body=entryList(all.filter(e=>e.attention),'Nothing needs attention.');
@@ -75,7 +76,7 @@ overview=()=>{
  const week=all.filter(e=>e.at!==null&&e.plan.status!=='draft'&&e.plan.status!=='changes'&&dayKey(e.at)>=start&&dayKey(e.at)<end);
  const next=upcoming(all),late=all.filter(e=>e.attention),waiting=state.plans.filter(p=>p.status==='review').length;
  const tile=(view,label,n,note)=>'<button type="button" class="card tile" data-act="'+(view==='approvals'?'go-approvals':'go-calendar')+'" data-id="'+view+'"><small>'+label+'</small><span class="kpi">'+n+'</span><small>'+note+'</small></button>';
- const rows=state.accounts.map(a=>{const mine=next.filter(e=>e.account===a.id);return '<tr><th scope="row">'+esc(a.label)+'<br><small>'+esc(a.platform+(a.group?' · '+a.group:'')+(a.enabled?'':' · disabled'))+'</small></th><td>'+esc(mine.length?fmt(mine[0].at):'Nothing scheduled')+'</td><td>'+mine.length+'</td><td><span class="tag">Not connected</span></td></tr>'}).join('');
+ const rows=state.accounts.map(a=>{const mine=next.filter(e=>e.account===a.id);return '<tr'+platformAttr(a.id)+'><th scope="row">'+esc(a.label)+'<br><small>'+esc(a.platform+(a.group?' · '+a.group:'')+(a.enabled?'':' · disabled'))+'</small></th><td>'+esc(mine.length?fmt(mine[0].at):'Nothing scheduled')+'</td><td>'+mine.length+'</td><td><span class="tag">Not connected</span></td></tr>'}).join('');
  return baseOverview().split('<div class="summary-strip"')[0]+'<div class="grid dash">'+tile('week','Scheduled this week',week.length,'Account posts, Sunday to Saturday')+tile('approvals','Awaiting approval',waiting,'Plans to review')+tile('attention','Needs attention',late.length,'Changes, stale content or passed times')+'</div><div class="section-heading"><h2>Up next</h2>'+button('go-calendar','month','Open calendar →','link')+'</div><div class="card">'+entryList(next.slice(0,5),'No upcoming posts.')+'</div><div class="section-heading"><h2>Accounts</h2></div><div class="card">'+(rows?'<div class="tablewrap" role="region" aria-label="Accounts" tabindex="0"><table><thead><tr><th>Account</th><th>Next post</th><th>Upcoming</th><th>Connection</th></tr></thead><tbody>'+rows+'</tbody></table></div>':empty('No planning accounts yet.'))+'</div>';
 };
 
@@ -83,14 +84,14 @@ approvals=()=>{
  const time=p=>Math.min(...p.targets.map(t=>t.at??p.at??Infinity));
  const all=state.plans.filter(p=>p.status!=='cancelled'),items=(focusedPlanId?all.filter(p=>p.id===focusedPlanId):all).sort((a,b)=>Number(b.status==='review')-Number(a.status==='review')||time(a)-time(b));
  const cancelled=state.plans.filter(p=>p.status==='cancelled');
- const rows=p=>p.targets.map(t=>{const at=t.at??p.at;return '<div class="row between"><span>'+esc(accountName(t.account))+'<br><small>'+esc(state.library.find(r=>r.id===t.reference)?.label||'Removed reference')+'</small></span><small>'+esc(at?fmt(at):'No time set')+'</small></div>'}).join('');
+ const rows=p=>p.targets.map(t=>{const at=t.at??p.at;return '<div class="row between approval-target"'+platformAttr(t.account)+'><span>'+esc(accountName(t.account))+'<br><small>'+esc(state.library.find(r=>r.id===t.reference)?.label||'Removed reference')+'</small></span><small>'+esc(at?fmt(at):'No time set')+'</small></div>'}).join('');
  const card=p=>'<div class="card stack" '+(focusedPlanId===p.id?'id="focused-plan" tabindex="-1"':'')+'><div class="row between"><strong>'+p.targets.length+(p.targets.length===1?' account':' accounts')+'</strong><span class="tag '+(p.stale||p.status==='review'||p.status==='changes'?'warn':p.status==='approved'?'good':'neutral')+'">'+esc(p.stale&&p.status!=='changes'?'Needs review':statusLabel(p.status))+'</span></div>'+rows(p)+'<div class="row">'+(p.status==='review'?button('approve',p.id,'Approve plan','primary',p.stale?'disabled title="Content or account changed. Edit the plan."':'')+button('changes',p.id,'Request changes'):'')+button('edit-plan',p.id,'Edit / reschedule')+button('cancel',p.id,'Cancel plan','flat')+(['draft','changes'].includes(p.status)?button('delete-plan',p.id,'Delete','flat'):'')+'</div></div>';
  return '<div class="two"><div class="card stack"><div class="row between"><h2>'+(focusedPlanId?'Selected plan':'Posts to review')+'</h2>'+(focusedPlanId?'<button class="flat" data-act="all-plans">All plans</button>':'')+'</div>'+(items.map(card).join('')||empty('No posts to review.'))+(cancelled.length&&!focusedPlanId?'<details><summary>Cancelled plans ('+cancelled.length+')</summary><div class="stack">'+cancelled.map(p=>'<div class="card stack">'+rows(p)+'<div class="row">'+button('delete-plan',p.id,'Delete')+'</div></div>').join('')+'</div></details>':'')+'</div><div class="card"><div class="row between"><h2>Notifications</h2><button data-act="read-notifications">Mark all as read</button></div>'+(state.notifications.map(n=>'<div class="card stack"><span class="tag">'+(n.read?'Read':'New')+'</span><span>'+esc(n.text)+'</span><small>'+esc(fmt(n.at))+'</small></div>').join('')||empty('No notifications yet.'))+'</div></div>';
 };
 
 const baseSettings=settings;
 settings=()=>{
- const row=a=>'<div class="connection-row">'+icon(a.platform)+'<div><strong>'+esc(a.label)+'</strong><br><small>Not connected'+(a.enabled?'':' · disabled')+'</small></div><label class="choice"><input type="checkbox" data-enable="'+esc(a.id)+'" '+(a.enabled?'checked':'')+'>Enabled</label>'+button('rename-account',a.id,'Rename','','aria-label="Rename '+esc(a.label)+'"')+button('group-account',a.id,'Group','','aria-label="Set group for '+esc(a.label)+'"')+button('delete-account',a.id,'Delete','flat','aria-label="Delete '+esc(a.label)+'"')+'</div>';
+ const row=a=>'<div class="connection-row"'+platformAttr(a.id)+'>'+icon(a.platform)+'<div><strong>'+esc(a.label)+'</strong><br><small>Not connected'+(a.enabled?'':' · disabled')+'</small></div><label class="choice"><input type="checkbox" data-enable="'+esc(a.id)+'" '+(a.enabled?'checked':'')+'>Enabled</label>'+button('rename-account',a.id,'Rename','','aria-label="Rename '+esc(a.label)+'"')+button('group-account',a.id,'Group','','aria-label="Set group for '+esc(a.label)+'"')+button('delete-account',a.id,'Delete','flat','aria-label="Delete '+esc(a.label)+'"')+'</div>';
  const list=[...new Set(state.accounts.map(a=>a.platform))].sort().map(p=>{
   const mine=state.accounts.filter(a=>a.platform===p);
   return '<h3>'+esc(p)+'</h3>'+[...new Set(mine.map(a=>a.group||''))].sort().map(g=>(g?'<small>Group: '+esc(g)+'</small>':'')+mine.filter(a=>(a.group||'')===g).sort((a,b)=>a.label.localeCompare(b.label)).map(row).join('')).join('');
@@ -191,12 +192,3 @@ document.addEventListener('submit',async e=>{
 
 const startStudio=window.startCloudStudio;
 window.startCloudStudio=async()=>{const result=await startStudio();if(result)goto(routeFromHash(window.location.hash),{history:false});return result};
-
-const scheduleStyle=document.createElement('style');
-scheduleStyle.textContent=`.cal-tabs{flex-wrap:wrap;margin:0}.cal-tabs button{flex:1 1 auto}
-.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}.cal-grid .day{min-width:0}.cal-date{min-height:28px;padding:0 4px;font-weight:650}
-.cal-list{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr))}.cal-group{display:grid;gap:8px}
-.cal-entry{display:grid;justify-items:start;gap:2px;width:100%;text-align:left;margin-top:6px;padding:8px;min-width:0;border-left:3px solid var(--accent);font-size:.8125rem;line-height:1.35;overflow-wrap:anywhere}.cal-list .cal-entry{margin:0;align-content:start}.cal-entry.attention{border-left-color:var(--danger)}
-.cal-grid .cal-entry .tag{white-space:normal;padding:2px 6px}.tile{display:grid;justify-items:start;text-align:left}.dash{margin-top:var(--section-gap)}.connection-row{flex-wrap:wrap}
-@media(max-width:900px){.cal-grid{grid-template-columns:minmax(0,1fr)}.cal-grid .weekday,.cal-grid .pad,.cal-grid.month .day.blank:not(.today){display:none}.cal-grid .day{min-height:0}}`;
-document.head.append(scheduleStyle);

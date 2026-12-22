@@ -26,9 +26,11 @@ try{
  page.on('pageerror',e=>errors.push(e.message));
  await page.route(origin+'/**',route=>route.fulfill({json:{access_token:'synthetic'},headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'}}));
  await page.goto('http://127.0.0.1:4599/');
+ const shot=name=>page.screenshot({path:'browser-evidence/'+name+'.png',fullPage:true,animations:'disabled'});
+ const dark=on=>page.emulateMedia({colorScheme:on?'dark':'light'});
+ await shot('sign-in');await dark(true);await shot('sign-in-dark');await dark(false);
  await page.fill('[name=email]','test@example.invalid');await page.fill('[name=password]','synthetic');
  await page.click('#cloud-login button');await page.waitForSelector('#cloud-login',{state:'hidden'});
- const shot=name=>page.screenshot({path:'browser-evidence/'+name+'.png',fullPage:true});
  const nav=name=>page.click('.nav[data-page="'+name+'"]');
  const save=()=>page.click('#workspace-dialog button[type=submit]');
  const closed=()=>page.waitForSelector('#workspace-dialog',{state:'hidden'});
@@ -89,6 +91,15 @@ try{
  await nav('Overview');await shot('dashboard-desktop');
  await page.setViewportSize({width:390,height:844});await shot('dashboard-mobile');
  await nav('Calendar');await tour('mobile');
+ await dark(true);
+ for(const [size,viewport] of [['desktop',{width:1440,height:900}],['mobile',{width:390,height:844}]]){
+  await page.setViewportSize(viewport);
+  for(const name of ['Overview','Library','Create Post','Calendar','Workflows','Approvals','Analytics','Settings']){
+   await nav(name);await shot('dark-'+name.toLowerCase().replace(' ','-')+'-'+size);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name+' overflows in dark at '+size);
+  }
+  await nav('Calendar');for(const view of ['week','day']){await page.click('#cal-view-'+view);await shot('dark-calendar-'+view+'-'+size)}
+ }
  assert.deepEqual(errors,[]);
 }catch(e){
  for(const context of browser.contexts())for(const page of context.pages())await page.screenshot({path:'browser-evidence/failure.png',fullPage:true});
