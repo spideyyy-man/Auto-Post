@@ -1,0 +1,44 @@
+// The app on this computer only: no hosting, no accounts. Data is kept in data/local-workspace.json.
+// Publishing and alerts stay off. Listens on 127.0.0.1 and has no password.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createCloudPreview} from './studio-cloud-preview.mjs';
+
+const port=Number(process.env.COS_LOCAL_PORT||4600);
+const file=process.env.COS_LOCAL_DATA||fileURLToPath(new URL('../data/local-workspace.json',import.meta.url));
+// An unreadable file throws here rather than being replaced with an empty workspace.
+let row=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{version:0,payload:{accounts:[],library:[],plans:[],notifications:[],prefs:{approval:true,notifications:true,timezone:'Asia/Kolkata'}}};
+function save(next){
+ fs.mkdirSync(path.dirname(file),{recursive:true});
+ if(fs.existsSync(file))fs.copyFileSync(file,file+'.bak');
+ fs.writeFileSync(file+'.tmp',JSON.stringify(next));fs.renameSync(file+'.tmp',file);
+ row=next;
+}
+// Stands in for Supabase sign-in and storage.
+const fetcher=async(target,options={})=>{
+ const p=new URL(target).pathname;
+ if(p==='/auth/v1/user')return Response.json({id:'00000000-0000-4000-8000-000000000000'});
+ if(p==='/rest/v1/cos_studio_state')return Response.json([row]);
+ if(p!=='/rest/v1/rpc/cos_preview_write')return new Response('{}',{status:404});
+ const {p_version,p_payload}=JSON.parse(options.body);
+ if(p_version===null)return Response.json(row);
+ if(p_version!==row.version)return Response.json(null);
+ save({version:p_version+1,payload:p_payload});return Response.json(row);
+};
+const app=createCloudPreview({url:'https://local.invalid',writeCapability:'local',publishableKey:'local',fetcher});
+const hosts=['127.0.0.1:'+port,'localhost:'+port];
+
+http.createServer(async(req,res)=>{
+ try{
+  // Refuses other host names, so a web page cannot reach this through DNS rebinding.
+  if(!hosts.includes(req.headers.host)){res.writeHead(403);return res.end()}
+  const chunks=[];let size=0;
+  for await(const c of req){if((size+=c.length)>131072){res.writeHead(413);return res.end()}chunks.push(c)}
+  const r=await app(new Request('http://'+req.headers.host+req.url,{method:req.method,headers:req.headers,body:chunks.length?Buffer.concat(chunks):undefined}));
+  let body=Buffer.from(await r.arrayBuffer());
+  if(req.url==='/')body=body.toString().replace('</script>',()=>"\ngate.close();STUDIO_TOKEN='local';window.startCloudStudio();\n</script>");
+  res.writeHead(r.status,Object.fromEntries(r.headers));res.end(body);
+ }catch{res.writeHead(500);res.end()}
+}).listen(port,'127.0.0.1',()=>console.log('Content OS is running at http://127.0.0.1:'+port+'  (close this window to stop)'));
