@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {applyStudioCommand,isPlanStale,buildPlanningInsights,platformGuidance,formatGuidanceFor} from './studio-cloud-rules.mjs';
 import {createStudioCloudApi} from './studio-cloud-api.mjs';
+import {createStudioAnalysisApi,createGatewayAnalysisProvider,validateAnalysisInput,analyzeDraftRules,validateAiFeedback} from './studio-cloud-analysis.mjs';
 const fresh=()=>({accounts:[],library:[],plans:[],prefs:{approval:true,notifications:true,timezone:'Asia/Kolkata'},notifications:[]});
 test('original account rules preserve input and reject duplicates',()=>{
  const original=fresh();const next=applyStudioCommand(original,{type:'account',platform:'LinkedIn',label:'Demo'});
@@ -39,7 +40,7 @@ test('authenticated tenant cannot read or update another tenant via supplied own
  }});
  const endpoint='https://example.invalid/api/workspace?owner_id='+b;
  const read=await api(new Request(endpoint,{headers:{Authorization:'Bearer a'}}));
- assert.equal(read.status,200);const readData=await read.json();assert.deepEqual(readData.state.accounts,[]);assert.deepEqual(readData.planningInsights.accounts,[]);assert.deepEqual(readData.platformGuidance,platformGuidance);
+ assert.equal(read.status,200);const readData=await read.json();assert.deepEqual(readData.state.accounts,[]);assert.deepEqual(readData.planningInsights.accounts,[]);assert.deepEqual(readData.platformGuidance,platformGuidance);assert.deepEqual(readData.analysis,{providerConfigured:false,maxCharacters:4000});
  const write=await api(new Request(endpoint,{method:'POST',headers:{Authorization:'Bearer a','Content-Type':'application/json'},body:JSON.stringify({owner_id:b,version:0,op:{type:'account',platform:'LinkedIn',label:'Tenant A'}})}));
  assert.equal(write.status,200);assert.equal(rows.get(a).version,1);assert.equal(rows.get(b).version,0);assert.equal(rows.get(b).payload.accounts[0].label,'Tenant B');
  assert.deepEqual(calls.map(c=>c.method),['GET','GET','POST']);
@@ -65,7 +66,7 @@ test('preview router serves shell, protects workspace and rejects unknown paths'
  assert.match(root.headers.get('content-security-policy'),/frame-ancestors 'none'/);
  const html=await root.text();
  assert.ok(html.includes('synthetic-public'));assert.ok(!html.includes('synthetic-server-secret'));
- assert.match(html,/cloud-reference-form/);assert.match(html,/edit-cloud-reference/);assert.ok(html.includes('opts(d.shared,d.targets)'));assert.ok(html.includes('opts(d.individual[id],[id])'));assert.ok(html.includes('r.id===refs[i]&&cloudReferenceFits(r,acct(account))'));assert.ok(html.includes('if(step>0)content+=cloudComposerGuidance(d);'));
+ assert.match(html,/cloud-reference-form/);assert.match(html,/edit-cloud-reference/);assert.ok(html.includes('opts(d.shared,d.targets)'));assert.ok(html.includes('opts(d.individual[id],[id])'));assert.ok(html.includes('r.id===refs[i]&&cloudReferenceFits(r,acct(account))'));assert.ok(html.includes('if(step>0)content+=cloudComposerGuidance(d)+cloudAnalysisLaunch();'));assert.match(html,/cloud-analysis-form/);
  const {Script}=await import('node:vm');
  const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];assert.ok(scripts.length>0);for(const [,source] of scripts)new Script(source);
  assert.equal((await preview(new Request('https://preview.invalid/api/workspace'))).status,401);
@@ -281,6 +282,15 @@ test('cloud reference editor renders metadata, escapes labels and submits revisi
  assert.match(runInContext('analytics()',context),/1 documented \/ 0 review \/ 0 unknown/);
  assert.match(runInContext('library()',context),/Documented format/);
  assert.match(runInContext('library()',context),/Official documentation/);
+ assert.match(runInContext('library()',context),/Analyze draft/);
+ context.analysisResult={metrics:{characters:20,words:3,paragraphs:1,hashtags:0},checks:[{label:'Opening',status:'review',note:'<script>unsafe</script>'}],formatGuidance:{status:'unknown',note:'No guidance yet'},ai:{status:'failed'},mode:'rules'};
+ assert.match(runInContext('renderCloudAnalysis(analysisResult)',context),/Rule-based analysis/);
+ assert.match(runInContext('renderCloudAnalysis(analysisResult)',context),/&lt;script&gt;unsafe/);
+ assert.doesNotMatch(runInContext('renderCloudAnalysis(analysisResult)',context),/<script>/);
+ runInContext('openCloudAnalysis()',context);
+ assert.match(element('dialog-content').innerHTML,/Live AI provider is not configured/);
+ assert.doesNotMatch(element('dialog-content').innerHTML,/id="cloud-analysis-ai"/);
+ element('workspace-dialog').close();
  assert.match(runInContext("cloudComposerGuidance({targets:['a'],mode:'shared',shared:'r1'})",context),/Documented format/);
  assert.match(runInContext("cloudGuidanceItem('YouTube','image','<test>')",context),/Format review suggested/);
  assert.match(runInContext("cloudGuidanceItem('Facebook','video')",context),/No guidance yet/);
@@ -375,4 +385,77 @@ test('source-backed format guidance is conservative, scoped, and never blocks pl
  assert.equal(s.plans.at(-1).status,'approved');
  assert.equal(s.accounts[1].connected,false);
  assert.ok(!Object.hasOwn(s,'platformGuidance'));
+});
+
+const syntheticDraft={text:'A useful lesson. Explain the main idea.\n\nTry one simple example. #Learning #learning',platform:'YouTube',format:'text',goal:'educate',useAi:false};
+const syntheticFeedback={summary:'The draft has a clear teaching goal.',strengths:['Short paragraphs.'],improvements:['Clarify the example.']};
+test('draft rules provide measured metrics, format advice and checks without storing text',()=>{
+ const input=validateAnalysisInput(syntheticDraft),result=analyzeDraftRules(input);
+ assert.equal(result.metrics.paragraphs,2);assert.equal(result.metrics.hashtags,2);
+ assert.equal(result.formatGuidance.status,'review');
+ assert.equal(result.checks.find(c=>c.label==='Hashtags').status,'review');
+ assert.ok(result.metrics.words>0);assert.ok(!JSON.stringify(result).includes(syntheticDraft.text));
+ assert.equal(analyzeDraftRules(validateAnalysisInput({...syntheticDraft,platform:'general'})).formatGuidance.status,'unknown');
+ for(const bad of [{...syntheticDraft,text:' '},{...syntheticDraft,text:'x'.repeat(4001)},{...syntheticDraft,goal:'invalid'},{...syntheticDraft,format:'unknown'},{...syntheticDraft,useAi:'true'},{...syntheticDraft,model:'attacker/model'}])assert.throws(()=>validateAnalysisInput(bad),e=>e.status===400);
+ assert.throws(()=>validateAiFeedback({...syntheticFeedback,tool:'publish'}));
+ assert.throws(()=>validateAiFeedback({...syntheticFeedback,improvements:[]}));
+});
+test('analysis route authenticates, bounds inputs and only uses an explicitly requested provider',async()=>{
+ const calls=[];let aiCalls=0;
+ const fetcher=async(url,opts)=>{
+  assert.equal(new URL(url).pathname,'/auth/v1/user');assert.equal(opts.headers.apikey,'mock-public');
+  calls.push(opts.headers.Authorization);
+  return opts.headers.Authorization==='Bearer valid'?Response.json({id:'synthetic-owner'}):new Response('',{status:401});
+ };
+ const api=createStudioAnalysisApi({url:'https://example.invalid',publishableKey:'mock-public',fetcher,analysisProvider:async input=>{
+  aiCalls++;assert.equal(input.useAi,true);assert.equal(input.text,syntheticDraft.text);assert.equal(Object.hasOwn(input,'owner_id'),false);return syntheticFeedback;
+ }});
+ const req=(body,auth='valid',method='POST',contentType='application/json')=>new Request('https://preview.invalid/api/analysis',{method,headers:{...(auth?{Authorization:'Bearer '+auth}:{}),'Content-Type':contentType},...(method==='POST'?{body:typeof body==='string'?body:JSON.stringify(body)}:{})});
+ assert.equal((await api(req(syntheticDraft,''))).status,401);assert.equal(calls.length,0);
+ assert.equal((await api(req({...syntheticDraft,useAi:true},'bad'))).status,401);assert.equal(aiCalls,0);
+ assert.equal((await api(req(null,'valid','GET'))).status,405);
+ assert.equal((await api(req(syntheticDraft,'valid','POST','text/plain'))).status,415);
+ assert.equal((await api(req(syntheticDraft,'valid','POST','application/jsonx'))).status,415);
+ assert.equal((await api(req('{'))).status,400);
+ assert.equal((await api(req({...syntheticDraft,text:'x'.repeat(4001)}))).status,400);
+ assert.equal((await api(req('x'.repeat(25000)))).status,413);
+ assert.equal((await api(req({...syntheticDraft,owner_id:'other'}))).status,400);assert.equal(aiCalls,0);
+ const local=await api(req(syntheticDraft));assert.equal(local.status,200);assert.equal(local.headers.get('cache-control'),'no-store');
+ const localData=await local.json();assert.equal(localData.mode,'rules');assert.equal(localData.ai.status,'not-requested');assert.equal(localData.stored,false);assert.equal(localData.publishing,false);assert.equal(aiCalls,0);
+ const response=await api(req({...syntheticDraft,useAi:true}));assert.equal(response.status,200);
+ const data=await response.json();assert.equal(data.mode,'ai-assisted');assert.deepEqual(data.ai.feedback,syntheticFeedback);assert.equal(aiCalls,1);
+ const fallback=await createStudioAnalysisApi({url:'https://example.invalid',publishableKey:'mock-public',fetcher})(req({...syntheticDraft,useAi:true}));
+ assert.equal((await fallback.json()).ai.status,'unavailable');
+ const broken=await createStudioAnalysisApi({url:'https://example.invalid',publishableKey:'mock-public',fetcher,analysisProvider:async()=>{throw Error('provider-secret')}})(req({...syntheticDraft,useAi:true}));
+ const body=await broken.text();assert.ok(!body.includes('provider-secret'));assert.equal(JSON.parse(body).mode,'rules');assert.equal(JSON.parse(body).ai.status,'failed');
+});
+test('gateway adapter uses fixed destination, bounded output and validates structured model output',async()=>{
+ let calls=0;
+ const provider=createGatewayAnalysisProvider({apiKey:'synthetic-key',model:'synthetic/model',fetcher:async(url,req)=>{
+  calls++;assert.equal(url,'https://ai-gateway.vercel.sh/v1/chat/completions');assert.equal(req.method,'POST');assert.equal(req.redirect,'error');assert.ok(req.signal);assert.equal(req.headers.Authorization,'Bearer synthetic-key');
+  const body=JSON.parse(req.body);assert.equal(body.model,'synthetic/model');assert.equal(body.max_tokens,500);assert.equal(body.stream,false);assert.equal(body.response_format.type,'json_schema');assert.equal(body.tools,undefined);
+  assert.deepEqual(JSON.parse(body.messages[1].content),{draft:syntheticDraft.text,platform:'YouTube',format:'text',goal:'educate'});
+  return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(syntheticFeedback)}}]});
+ }});
+ assert.deepEqual(await provider({...syntheticDraft,useAi:true}),syntheticFeedback);assert.equal(calls,1);
+ const invalid=createGatewayAnalysisProvider({apiKey:'synthetic-key',model:'synthetic/model',fetcher:async()=>Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({...syntheticFeedback,command:'publish'})}}]})});
+ await assert.rejects(()=>invalid({...syntheticDraft,useAi:true}));
+ const truncated=createGatewayAnalysisProvider({apiKey:'synthetic-key',model:'synthetic/model',fetcher:async()=>Response.json({choices:[{finish_reason:'length',message:{content:'{}'}}]})});
+ await assert.rejects(()=>truncated({...syntheticDraft,useAi:true}));
+ const oversized=createGatewayAnalysisProvider({apiKey:'synthetic-key',model:'synthetic/model',fetcher:async()=>Response.json({padding:'x'.repeat(33000)})});
+ await assert.rejects(()=>oversized({...syntheticDraft,useAi:true}));
+ assert.throws(()=>createGatewayAnalysisProvider({apiKey:'synthetic-key',model:'https://example.invalid'}));
+});
+test('preview routes draft analysis without persistence and excludes server source',async()=>{
+ const {createCloudPreview}=await import('./studio-cloud-preview.mjs');
+ const preview=createCloudPreview({url:'https://example.invalid',writeCapability:'synthetic-server',publishableKey:'synthetic-public',fetcher:async(url)=>{
+  assert.equal(new URL(url).pathname,'/auth/v1/user');return Response.json({id:'synthetic-owner'});
+ }});
+ assert.equal((await preview(new Request('https://preview.invalid/api/analysis'))).status,401);
+ const res=await preview(new Request('https://preview.invalid/api/analysis',{method:'POST',headers:{Authorization:'Bearer valid','Content-Type':'application/json'},body:JSON.stringify(syntheticDraft)}));
+ assert.equal(res.status,200);assert.equal((await res.json()).mode,'rules');
+ assert.equal((await preview(new Request('https://preview.invalid/scripts/studio-cloud-analysis.mjs'))).status,404);
+ const {readFile}=await import('node:fs/promises');
+ const config=JSON.parse(await readFile(new URL('../vercel.json',import.meta.url),'utf8'));
+ assert.ok(config.rewrites.some(r=>r.source==='/api/analysis'&&r.destination==='/api/preview'));
 });

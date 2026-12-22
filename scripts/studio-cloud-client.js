@@ -1,5 +1,5 @@
 // The Studio backend is the authority; no browser-local data import.
-let studioVersion=null,studioBusy=false,studioReady=false,cloudPlanningInsights=null,cloudPlatformGuidance=null;
+let studioVersion=null,studioBusy=false,studioReady=false,cloudPlanningInsights=null,cloudPlatformGuidance=null,cloudAnalysisConfig={providerConfigured:false,maxCharacters:4000};
 
 let studioLocked=[],studioPriorFocus=null;
 function setStudioBusy(value,op){
@@ -27,8 +27,8 @@ async function studioRequest(op){
  try{
   const r=await fetch('/api/workspace',{method:op?'POST':'GET',headers:{'Authorization':'Bearer '+STUDIO_TOKEN,...(op?{'content-type':'application/json'}:{})},...(op?{body:JSON.stringify({op,version:studioVersion})}:{})});
   const data=await r.json();
-  if(!r.ok){if(r.status===409){const refresh=await fetch('/api/workspace',{headers:{'Authorization':'Bearer '+STUDIO_TOKEN}});if(refresh.ok){const current=await refresh.json();state=current.state;studioVersion=current.version;cloudPlanningInsights=current.planningInsights;cloudPlatformGuidance=current.platformGuidance;render()}}throw Error(data.error||'Could not save or load the workspace. Try again.')}
-  state=data.state;studioVersion=data.version;cloudPlanningInsights=data.planningInsights;cloudPlatformGuidance=data.platformGuidance;studioReady=true;render();
+  if(!r.ok){if(r.status===409){const refresh=await fetch('/api/workspace',{headers:{'Authorization':'Bearer '+STUDIO_TOKEN}});if(refresh.ok){const current=await refresh.json();state=current.state;studioVersion=current.version;cloudPlanningInsights=current.planningInsights;cloudPlatformGuidance=current.platformGuidance;cloudAnalysisConfig=current.analysis||cloudAnalysisConfig;render()}}throw Error(data.error||'Could not save or load the workspace. Try again.')}
+  state=data.state;studioVersion=data.version;cloudPlanningInsights=data.planningInsights;cloudPlatformGuidance=data.platformGuidance;cloudAnalysisConfig=data.analysis||cloudAnalysisConfig;studioReady=true;render();
   const notice=document.querySelector('.notice');if(notice)notice.textContent='Studio: private reference library. External gallery and publishing are disabled.';
   return data;
  }catch(e){notify(e.message);return null}finally{setStudioBusy(false,op)}
@@ -58,9 +58,52 @@ function cloudComposerGuidance(d){
  const rows=d.targets.map(id=>{const a=acct(id),ref=state.library.find(r=>r.id===(d.mode==='shared'?d.shared:d.individual[id]));return a&&ref?cloudGuidanceItem(a.platform,ref.metadata?.format,a.platform+' / '+a.label):''}).filter(Boolean);
  return rows.length?'<div class="stack"><h3>Platform format guidance</h3><small>Advisory only. A documented format does not verify media, permissions or account eligibility. These notes do not block planning.</small>'+rows.join('')+'</div>':'';
 }
+function cloudAnalysisLaunch(){
+ return '<div class="card stack"><div class="row between"><div><h3>Draft analysis</h3><small>Review a draft before planning. No content is saved or published.</small></div><button data-act="cloud-analyze-draft" class="flat">Analyze draft</button></div></div>';
+}
+function openCloudAnalysis(){
+ if(studioBusy)return;
+ const target=draft?.targets?.length===1?acct(draft.targets[0]):null;
+ const preferred=target?.platform||'general';
+ const reference=target?state.library.find(r=>r.id===(draft.mode==='shared'?draft.shared:draft.individual[target.id])):null;
+ const selected=reference?.metadata?.format||'text';
+ const options=(values,active)=>Object.entries(values).map(([k,v])=>'<option value="'+esc(k)+'" '+(k===active?'selected':'')+'>'+esc(v)+'</option>').join('');
+ dialogContext={kind:'analysis'};
+ $('dialog-content').innerHTML='<form id="cloud-analysis-form" class="stack"><h2 id="dialog-title">Analyze a draft</h2><p class="muted">Get editorial feedback and format guidance. Draft text is processed for this request, not saved to your workspace. Avoid confidential or personal details.</p><label>Draft text<textarea id="cloud-analysis-text" rows="6" maxlength="4000" required placeholder="Enter draft text to review"></textarea></label><label>Platform<select id="cloud-analysis-platform">'+options({general:'General',...Object.fromEntries(platforms.map(p=>[p,p]))},preferred)+'</select></label><label>Content format<select id="cloud-analysis-format">'+options(cloudFormats,selected)+'</select></label><label>Goal<select id="cloud-analysis-goal">'+options({inform:'Inform',educate:'Educate',announce:'Announce',engage:'Engage'},'inform')+'</select></label>'+(cloudAnalysisConfig.providerConfigured?'<label class="choice"><input type="checkbox" id="cloud-analysis-ai">Send this draft to the configured AI provider for additional feedback</label><small>Leave unchecked to use server-side rules only.</small>':'<small>Rule-based analysis available. Live AI provider is not configured.</small>')+'<div class="row between"><button type="button" data-dialog-close>Close</button><button type="submit" class="primary">Analyze draft</button></div><div id="cloud-analysis-result" role="status" aria-live="polite"></div></form>';
+ $('workspace-dialog').showModal();$('cloud-analysis-text').focus();
+}
+function renderCloudAnalysis(result){
+ const m=result.metrics,a=result.ai,g=result.formatGuidance;
+ const mode=result.mode==='ai-assisted'?'AI-assisted analysis':'Rule-based analysis';
+ const note=a.status==='failed'?'AI feedback unavailable for this request. Showing rule-based results.':a.status==='unavailable'?'AI provider is not configured. Showing rule-based results.':'';
+ const feedback=a.status==='completed'&&a.feedback?'<div class="card stack"><h3>AI editorial feedback</h3><p>'+esc(a.feedback.summary)+'</p><h4>Strengths</h4><ul>'+a.feedback.strengths.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul><h4>Suggested improvements</h4><ul>'+a.feedback.improvements.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>':'';
+ return '<div class="stack"><h3>'+esc(mode)+'</h3>'+(note?'<p class="muted">'+esc(note)+'</p>':'')+'<div class="grid">'+[['Characters',m.characters],['Words',m.words],['Paragraphs',m.paragraphs],['Hashtags',m.hashtags]].map(([l,n])=>'<div class="card"><small>'+esc(l)+'</small><strong>'+esc(n)+'</strong></div>').join('')+'</div><div class="card stack"><h3>Editorial checks</h3>'+result.checks.map(c=>'<div><strong>'+esc(c.label)+'</strong> <span class="tag '+(c.status==='review'?'warn':'neutral')+'">'+esc(c.status==='review'?'Review':'Check')+'</span><p class="muted">'+esc(c.note)+'</p></div>').join('')+'</div><div class="card stack"><h3>Format guidance</h3><span class="tag '+(g.status==='review'?'warn':g.status==='documented'?'good':'neutral')+'">'+esc(cloudGuidanceLabels[g.status])+'</span><p>'+esc(g.note)+'</p></div>'+feedback+'<small>Suggestions only. No engagement prediction, live platform verification, or publishing.</small></div>';
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b||b.disabled||b.dataset.act!=='cloud-analyze-draft')return;
+ e.preventDefault();e.stopImmediatePropagation();openCloudAnalysis();
+},true);
+document.addEventListener('submit',async e=>{
+ if(e.target.id!=='cloud-analysis-form')return;
+ e.preventDefault();e.stopImmediatePropagation();
+ if(studioBusy||!studioReady||dialogContext?.kind!=='analysis')return;
+ const result=$('cloud-analysis-result'),input={text:$('cloud-analysis-text').value,platform:$('cloud-analysis-platform').value,format:$('cloud-analysis-format').value,goal:$('cloud-analysis-goal').value,useAi:cloudAnalysisConfig.providerConfigured&&$('cloud-analysis-ai')?.checked===true};
+ setStudioBusy(true,false);result.textContent='Analyzing draft…';
+ try{
+  const r=await fetch('/api/analysis',{method:'POST',headers:{Authorization:'Bearer '+STUDIO_TOKEN,'Content-Type':'application/json'},body:JSON.stringify(input),signal:AbortSignal.timeout(16000)});
+  const data=await r.json();if(!r.ok)throw Error(data.error||'Analysis unavailable');
+  result.innerHTML=renderCloudAnalysis(data);
+ }catch(e){result.textContent=e.message==='Analysis unavailable'?'Analysis unavailable. Try again.':'Unable to analyze this draft. Check the input and your session, then try again.'}
+ finally{setStudioBusy(false,false)}
+},true);
+$('workspace-dialog').addEventListener('close',()=>{
+ if(dialogContext?.kind==='analysis'){
+  $('dialog-content').innerHTML='';dialogContext=null;
+ }
+});
 library=()=>{
  const refs=state.library;
- return '<div class="card"><div class="row between"><h2>Content library</h2><button data-act="add-reference" class="primary">+ Add reference</button></div><p class="muted">Organize references by content format, planning status and intended platforms. Post bodies and media are not stored. Platform selection is your planning preference, not a live platform compatibility check.</p><div class="divider"></div><div class="row" style="margin-bottom:16px"><span class="tag">'+refs.filter(r=>r.metadata?.stage==='ready').length+' ready for planning</span><span class="tag">'+refs.filter(r=>r.metadata&&r.metadata.stage!=='ready').length+' not ready</span><span class="tag">'+refs.filter(r=>!r.metadata).length+' legacy references</span></div>'+(refs.length?'<div class="grid">'+refs.map(r=>{
+ return cloudAnalysisLaunch()+'<div class="card"><div class="row between"><h2>Content library</h2><button data-act="add-reference" class="primary">+ Add reference</button></div><p class="muted">Organize references by content format, planning status and intended platforms. Post bodies and media are not stored. Platform selection is your planning preference, not a live platform compatibility check.</p><div class="divider"></div><div class="row" style="margin-bottom:16px"><span class="tag">'+refs.filter(r=>r.metadata?.stage==='ready').length+' ready for planning</span><span class="tag">'+refs.filter(r=>r.metadata&&r.metadata.stage!=='ready').length+' not ready</span><span class="tag">'+refs.filter(r=>!r.metadata).length+' legacy references</span></div>'+(refs.length?'<div class="grid">'+refs.map(r=>{
   const m=r.metadata;
   return '<div class="card"><div class="empty">'+esc(m?cloudFormats[m.format]:'Content reference')+'</div><h3 style="margin-top:12px">'+esc(r.label)+'</h3><small>Revision '+esc(r.revision)+'</small><p><span class="tag '+(m?.stage==='ready'?'good':m?'warn':'neutral')+'">'+esc(m?cloudStages[m.stage]:'Legacy placeholder')+'</span></p><p class="muted">'+esc(m?(m.platforms.join(', ')||'Any planning platform'):'No metadata yet')+'</p>'+cloudLibraryGuidance(r)+'<div class="row" style="margin-top:12px"><button data-act="edit-cloud-reference" data-id="'+esc(r.id)+'">Edit details</button><button data-act="use-reference" data-id="'+esc(r.id)+'" '+(r.eligible===false?'disabled':'')+'>Use for a post</button></div></div>';
  }).join('')+'</div>':empty('No references yet. Add one to start planning.'))+'</div>';
