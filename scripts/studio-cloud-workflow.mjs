@@ -65,7 +65,7 @@ function advance(run,id,at){
   if(node.type==='condition'){const yes=matches(node,run.context);record(run,node,yes?'then':'else','',at);id=yes?node.then:node.else;continue}
   if(node.type==='notify')effects.push({type:'notify',text:node.text});
   if(node.type==='message'){
-   const fill={reference:reference.label??'',platform:account?.platform??reference.platforms.join(', ')};
+   const fill={reference:reference.label??'',platform:account?.platform??(reference.platforms.join(', ')||'any platform')};
    effects.push({type:'message-preview',channel:node.channel,text:node.text.replace(/\{(reference|platform)\}/g,(_,k)=>fill[k])});
   }
   if(node.type==='draft-plan'){

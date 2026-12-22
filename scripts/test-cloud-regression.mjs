@@ -264,7 +264,7 @@ test('cloud reference editor renders metadata, escapes labels and submits revisi
   state:{...fresh(),library:[ref],accounts:[{id:'a',label:'Synthetic Video',platform:'YouTube',enabled:true},{id:'b',label:'Synthetic Other',platform:'LinkedIn',enabled:true}]},
   filterPlatform:'all',filterAccount:'all',analytics(){},kpi:(l,v)=>l+': '+v,
   platforms:['LinkedIn','YouTube'],draft:null,page:'Library',dialogContext:null,
-  library(){},createReference(){},opts(){},savePlan(){},empty:s=>s,render(){},notify(){},
+  library(){},createReference(){},opts(){},savePlan(){},empty:s=>s,render(){},notify(){},pages:[],names:{},routeNames:{},glyphs:{},
   $:element,esc:v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),
   document:{addEventListener:(name,fn)=>{(handlers[name]??=[]).push(fn)}},window:{},
   command:op=>{commands.push(JSON.parse(JSON.stringify(op)));return {state:{}}}
