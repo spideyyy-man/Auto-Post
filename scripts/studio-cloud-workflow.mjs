@@ -96,6 +96,8 @@ export function retryRun(run,context,{now=Date.now}={}){
  const next=expect(run,['failed']);
  // Counted on the run, not from history, which is capped.
  if((next.retries??0)>=3)fail('This run has reached its retry limit.',409);
+ // An approval covers one revision only.
+ if(next.history.some(h=>h.outcome==='approved')&&context?.reference?.revision!==next.context.reference.revision)fail('The content changed after this run was approved. Cancel it and run again.',409);
  next.retries=(next.retries??0)+1;next.context=snapshot(context);
  return advance(next,next.at,now());
 }

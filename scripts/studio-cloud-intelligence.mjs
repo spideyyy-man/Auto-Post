@@ -1,5 +1,5 @@
 // Deterministic editorial rules only: no AI inference and no engagement prediction.
-const fail=message=>{throw Object.assign(Error(message),{status:400})};
+const fail=message=>{throw Object.assign(Error(message),{status:400,code:400})};
 const tones=['plain','formal','friendly','bold'];
 const limits={LinkedIn:3000,'LinkedIn Page':3000,X:280,Threads:500,Instagram:2200,'Instagram Standalone':2200,Bluesky:300,Mastodon:500};
 const limitFor=p=>Object.hasOwn(limits,p)?limits[p]:null;

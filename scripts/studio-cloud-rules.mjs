@@ -48,6 +48,14 @@ function contentMetadata(value){
  if(typeof category!=='string'||category.trim().length>40||/[\r\n]/.test(category))fail('Enter a category of up to 40 characters.');
  return {format:value.format,stage:value.stage,platforms:platforms.filter(p=>value.platforms.includes(p)),...(category.trim()?{category:category.trim()}:{})};
 }
+// Cancelled plans never count against the cap for good: the oldest makes room.
+function roomForPlan(s){
+ if(s.plans.length<500)return true;
+ const i=s.plans.findIndex(p=>p.status==='cancelled');if(i<0)return false;
+ s.plans.splice(i,1);return true;
+}
+const live=['review','planned','approved'];
+const timeOf=(p,t)=>t.at??p.at;
 const remember=(r,at)=>{r.history=[{revision:r.revision,label:r.label,metadata:r.metadata??null,at},...(r.history||[])].slice(0,10)};
 // The engine only describes side effects; apply the safe, internal-only ones here.
 function applyRun(s,{run,effects},notice,now){
@@ -58,7 +66,7 @@ function applyRun(s,{run,effects},notice,now){
   if(e.type==='draft-plan'){
    const r=s.library.find(x=>x.id===e.reference),a=s.accounts.find(x=>x.id===e.account);
    if(!referenceFitsAccount(r,a,e.revision)){skip('Draft plan not created: the reference or account is not eligible.');continue}
-   if(s.plans.length>=500){skip('Draft plan not created: plan limit reached.');continue}
+   if(!roomForPlan(s)){skip('Draft plan not created: plan limit reached.');continue}
    s.plans.push({id:randomUUID(),mode:'shared',targets:[{account:a.id,reference:r.id,revision:r.revision}],at:null,when:'draft',approval:true,status:'draft',created:now()});
   }
  }
@@ -96,14 +104,14 @@ export function buildPlanningInsights(state,{now=Date.now}={}){
   }
   return {id:a.id,platform:a.platform,enabled:a.enabled,readyReferences,legacyReferences,formats,formatGuidance,targets:{draft:0,review:0,planned:0,approved:0,changes:0,cancelled:0},attention:0};
  });
- const byId=new Map(rows.map(r=>[r.id,r])),at=now();
+ const byId=new Map(rows.map(r=>[r.id,r])),current=now();
  for(const p of state.plans){
-  const attention=p.status==='changes'||(['review','planned','approved'].includes(p.status)&&(isPlanStale(state,p)||(p.when==='later'&&Number.isSafeInteger(p.at)&&p.at<=at)));
+  const attention=p.status==='changes'||(live.includes(p.status)&&isPlanStale(state,p));
   for(const t of p.targets){
    const row=byId.get(t.account);
    if(!row||!Object.hasOwn(row.targets,p.status))continue;
    row.targets[p.status]++;
-   if(attention)row.attention++;
+   if(attention||(live.includes(p.status)&&p.when==='later'&&Number.isSafeInteger(timeOf(p,t))&&timeOf(p,t)<=current))row.attention++;
   }
  }
  return {accounts:rows};
@@ -116,10 +124,34 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
    const account=id=>s.accounts.find(a=>a.id===id);
    const ref=id=>[...s.library,...sources().items].find(r=>r.id===id);
    const plan=id=>s.plans.find(p=>p.id===id);
+   const uniqueName=(name,{platform,id})=>s.accounts.some(a=>a.platform===platform&&a.id!==id&&a.label.toLowerCase()===name.toLowerCase())&&fail('An account with this name already exists for this platform.',409);
+   const existing=id=>account(id)??fail('Account no longer exists.',409);
+   const dropTargets=(key,id,name)=>{
+    if(s.plans.some(p=>live.includes(p.status)&&p.targets.some(t=>t[key]===id)))fail('A plan in review, planned or approved uses this '+name+'. Cancel that plan first.',409);
+    for(const p of s.plans)p.targets=p.targets.filter(t=>t[key]!==id);
+    s.plans=s.plans.filter(p=>p.targets.length);
+   };
+   // Shared by plan and update-plan; self is the plan being replaced.
+   const planFields=self=>{
+    if(!Array.isArray(op.targets)||op.targets.length<1||op.targets.length>150||!['shared','individual'].includes(op.mode)||!['draft','later','now'].includes(op.when)||typeof op.approval!=='boolean')fail('Check the selected accounts and scheduling options.');
+    if(op.targets.some(t=>!t||typeof t!=='object'||typeof t.account!=='string'||typeof t.reference!=='string'||!Number.isSafeInteger(t.revision)))fail('Choose current references and accounts.');
+    if(new Set(op.targets.map(t=>t.account)).size!==op.targets.length)fail('Select each account only once.');
+    const later=op.when==='later';
+    const targets=op.targets.map(t=>{const a=account(t.account),r=ref(t.reference);if(!referenceFitsAccount(r,a,t.revision))fail('Choose enabled accounts and current references ready for their intended platforms.',409);return {account:a.id,reference:r.id,revision:r.revision,...(later&&t.at!==undefined?{at:t.at}:{})}});
+    if(op.mode==='shared'&&new Set(targets.map(t=>t.reference)).size!==1)fail('Choose one content reference for all accounts.');
+    const at=op.when==='draft'?null:op.when==='now'?now():op.at;
+    const next={mode:op.mode,targets,at,when:op.when,approval:op.approval,status:op.when==='draft'?'draft':op.approval?'review':'planned'};
+    if(later){
+     if([at,...targets.map(t=>timeOf(next,t))].some(v=>!Number.isSafeInteger(v)||v<now()+15*60000||v>now()+366*86400000))fail('Choose a time between 15 minutes from now and one year from now.');
+     if(s.plans.some(p=>p!==self&&!['cancelled','draft','changes'].includes(p.status)&&p.targets.some(t=>targets.some(x=>x.account===t.account&&timeOf(next,x)===timeOf(p,t)))))fail('An account already has a plan at this time. Choose a different time.',409);
+    }
+    return next;
+   };
+   const requestReview=p=>{if(p.status==='review')notice(s,'Approval requested for '+p.targets.length+(p.targets.length===1?' account.':' accounts.'),p.id)};
    s.workflows??=[];s.runs??=[];s.voices??=[];s.templates??=[];
    const runIndex=id=>{const i=s.runs.findIndex(x=>x.id===id);if(i<0)fail('This run no longer exists.',409);return i};
    switch(op.type){
-    case 'account':{if(!platforms.includes(op.platform)||s.accounts.length>=150)fail('Choose a listed platform. Up to 150 planning accounts are allowed.');const name=label(op.label);if(s.accounts.some(a=>a.platform===op.platform&&a.label.toLowerCase()===name.toLowerCase()))fail('An account with this name already exists for this platform.',409);s.accounts.push({id:randomUUID(),platform:op.platform,label:name,enabled:true,connected:false});break}
+    case 'account':{if(!platforms.includes(op.platform)||s.accounts.length>=150)fail('Choose a listed platform. Up to 150 planning accounts are allowed.');const name=label(op.label);uniqueName(name,{platform:op.platform});s.accounts.push({id:randomUUID(),platform:op.platform,label:name,enabled:true,connected:false});break}
     case 'reference':{
      if(s.library.length>=200)fail('Reference limit.');
      const r={id:randomUUID(),label:label(op.label),type:'Placeholder',revision:1};
@@ -165,18 +197,18 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
     case 'delete-template':remove(s.templates,op.id,'Template');break;
     case 'enable':{const a=account(op.id);if(!a||typeof op.value!=='boolean')fail('Account setting could not be saved.');a.enabled=op.value;break}
     case 'preference':{if(!['approval','notifications'].includes(op.key)||typeof op.value!=='boolean')fail('Preference could not be saved.');s.prefs[op.key]=op.value;break}
+    case 'rename-account':{const a=existing(op.id),name=label(op.label);uniqueName(name,a);a.label=name;break}
+    case 'group-account':{const a=existing(op.id);if(typeof op.group!=='string'||op.group.trim().length>40||/[\r\n]/.test(op.group))fail('Enter a group name of up to 40 characters.');if(op.group.trim())a.group=op.group.trim();else delete a.group;break}
+    case 'delete-account':dropTargets('account',op.id,'account');remove(s.accounts,op.id,'Account');break;
+    case 'delete-reference':dropTargets('reference',op.id,'content');remove(s.library,op.id,'Content reference');break;
+    case 'delete-plan':{const p=plan(op.id);if(p&&!['draft','changes','cancelled'].includes(p.status))fail('Only draft, returned or cancelled plans can be deleted.',409);remove(s.plans,op.id,'Plan');break}
     case 'plan':{
-     if(s.plans.length>=500||!Array.isArray(op.targets)||op.targets.length<1||op.targets.length>35||!['shared','individual'].includes(op.mode)||!['draft','later','now'].includes(op.when)||typeof op.approval!=='boolean')fail('Check the selected accounts and scheduling options.');
-     if(op.targets.some(t=>!t||typeof t!=='object'||typeof t.account!=='string'||typeof t.reference!=='string'||!Number.isSafeInteger(t.revision)))fail('Choose current references and accounts.');
-     if(new Set(op.targets.map(t=>t.account)).size!==op.targets.length)fail('Select each account only once.');
-     const targets=op.targets.map(t=>{const a=account(t.account),r=ref(t.reference);if(!referenceFitsAccount(r,a,t.revision))fail('Choose enabled accounts and current references ready for their intended platforms.',409);return {account:a.id,reference:r.id,revision:r.revision}});
-     if(op.mode==='shared'&&new Set(targets.map(t=>t.reference)).size!==1)fail('Choose one content reference for all accounts.');
-     const at=op.when==='draft'?null:op.when==='now'?now():op.at;
-     if(op.when==='later'&&(!Number.isSafeInteger(at)||at<now()+15*60000||at>now()+366*86400000))fail('Choose a time between 15 minutes from now and one year from now.');
-     if(op.when==='later'&&s.plans.some(p=>!['cancelled','draft','changes'].includes(p.status)&&p.at===at&&p.targets.some(t=>targets.some(x=>x.account===t.account))))fail('An account already has a plan at this time. Choose a different time.',409);
-     const p={id:randomUUID(),mode:op.mode,targets,at,when:op.when,approval:op.approval,status:op.when==='draft'?'draft':op.approval?'review':'planned',created:now()};s.plans.push(p);if(p.status==='review')notice(s,'Approval requested for '+targets.length+(targets.length===1?' account.':' accounts.'),p.id);break
+     const p={id:randomUUID(),...planFields(),created:now()};
+     if(!roomForPlan(s))fail('Plan limit reached. Delete or cancel a plan first.');
+     s.plans.push(p);requestReview(p);break
     }
-    case 'approve':{const p=plan(op.id);if(!p||p.status!=='review')fail('This plan is no longer awaiting approval.',409);if(p.when==='later'&&p.at<=now())fail('The planned time has passed. Create a new plan.',409);if(p.targets.some(t=>{const r=ref(t.reference);return !referenceFitsAccount(r,account(t.account),t.revision)}))fail('The content or an account changed. Create a new plan before approving.',409);p.status='approved';notice(s,'Plan approved. Publishing is disabled.',p.id);break}
+    case 'update-plan':{const p=plan(op.id);if(!p||p.status==='cancelled')fail('This plan is no longer available.',409);Object.assign(p,planFields(p));requestReview(p);break}
+    case 'approve':{const p=plan(op.id);if(!p||p.status!=='review')fail('This plan is no longer awaiting approval.',409);if(p.when==='later'&&p.targets.some(t=>timeOf(p,t)<=now()))fail('The planned time has passed. Edit the plan or create a new one.',409);if(p.targets.some(t=>{const r=ref(t.reference);return !referenceFitsAccount(r,account(t.account),t.revision)}))fail('The content or an account changed. Create a new plan before approving.',409);p.status='approved';notice(s,'Plan approved. Publishing is disabled.',p.id);break}
     case 'changes':{const p=plan(op.id);if(!p||p.status!=='review')fail('This plan is no longer awaiting approval.',409);p.status='changes';notice(s,'Changes requested.',p.id);break}
     case 'cancel':{const p=plan(op.id);if(!p||p.status==='cancelled')fail('This plan is no longer available.',409);p.status='cancelled';break}
     case 'read-notifications':s.notifications.forEach(n=>n.read=true);break;

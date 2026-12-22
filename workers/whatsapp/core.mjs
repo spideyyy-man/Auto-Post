@@ -1,0 +1,77 @@
+// Send rules and HTTP handling. No Baileys import: the socket is injected.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+
+const digest=value=>crypto.createHash('sha256').update(value).digest();
+const reply=(status,state,detail,extra)=>({status,body:{state,detail,...extra}});
+
+export const parseAllowlist=value=>new Set(String(value||'').split(',').map(x=>x.trim()).filter(x=>/^[1-9]\d{6,14}$/.test(x)));
+
+// Records survive restarts so a repeated key cannot send twice. A damaged file throws: refusing to start is safer than resending.
+// shortcut: one JSON file, never pruned; move to SQLite if this ever holds more than a few thousand records.
+export function fileStore(file){
+ let data={};
+ try{data=JSON.parse(fs.readFileSync(file,'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
+ const records=new Map(Object.entries(data));
+ return {
+  get:key=>records.get(key),
+  values:()=>records.values(),
+  set(key,record){
+   records.set(key,record);
+   fs.writeFileSync(file+'.tmp',JSON.stringify(Object.fromEntries(records)),{mode:0o600});
+   fs.renameSync(file+'.tmp',file);
+  }
+ };
+}
+
+// sock: a Baileys socket (status, sendMessage). store: get/set/values.
+export function createSender({sock,allowlist,store=new Map(),limit=5,windowMs=3600000,now=Date.now,timeoutMs=10000}){
+ return async function send({to,text,key}){
+  if(typeof key!=='string'||!/^[\w-]{8,100}$/.test(key))return reply(400,'blocked','An Idempotency-Key header of 8 to 100 characters is required.');
+  if(typeof to!=='string'||typeof text!=='string'||!text.trim()||text.length>3000)return reply(400,'blocked','Send {to,text} with up to 3000 characters.');
+  if(!allowlist.has(to))return reply(403,'blocked','Recipient is not on the allowlist.');
+  const hash=digest(JSON.stringify([to,text])).toString('hex'),prior=store.get(key);
+  if(prior){
+   if(prior.hash!==hash)return reply(409,'blocked','This key was used for a different message.');
+   if(prior.state==='accepted')return reply(200,'accepted','Already sent.',{messageId:prior.messageId,duplicate:true});
+   return reply(409,'uncertain','An earlier attempt has no known outcome; check the chat.');
+  }
+  if(sock.status!=='open')return reply(503,'blocked','WhatsApp is not connected.');
+  const at=now();
+  if([...store.values()].filter(r=>r.to===to&&at-r.at<windowMs).length>=limit)return reply(429,'blocked','Rate limit for this recipient reached.');
+  // Written before sending: a crash or timeout leaves the key uncertain.
+  store.set(key,{hash,to,at,state:'uncertain'});
+  let timer;
+  try{
+   const sent=await Promise.race([sock.sendMessage(to+'@s.whatsapp.net',{text}),new Promise((_,reject)=>{timer=setTimeout(reject,timeoutMs);})]);
+   const messageId=sent?.key?.id;
+   if(messageId){
+    store.set(key,{hash,to,at,state:'accepted',messageId});
+    return reply(200,'accepted','Handed to WhatsApp; delivery is not verified.',{messageId});
+   }
+  }catch{}finally{clearTimeout(timer);}
+  return reply(502,'uncertain','Outcome unknown; check the chat.');
+ };
+}
+
+export function createHandler({token,send}){
+ if(typeof token!=='string'||token.length<32)throw Error('WA_TOKEN must be at least 32 characters.');
+ const expected=digest('Bearer '+token);
+ return async function handle(req,res){
+  let out;
+  try{
+   // Equal-length digests keep the comparison constant-time for any header.
+   if(!crypto.timingSafeEqual(digest(String(req.headers.authorization||'')),expected))out=reply(401,'blocked','Unauthorized.');
+   else if(req.method!=='POST'||req.url!=='/send')out=reply(404,'blocked','Not found.');
+   else{
+    let size=0;const chunks=[];
+    for await(const chunk of req){size+=chunk.length;if(size>16384)break;chunks.push(chunk);}
+    let body;
+    try{body=size<=16384?JSON.parse(Buffer.concat(chunks).toString('utf8')):null;}catch{}
+    out=body&&typeof body==='object'?await send({to:body.to,text:body.text,key:req.headers['idempotency-key']}):reply(400,'blocked','Invalid or oversized JSON.');
+   }
+  }catch{out=reply(500,'uncertain','Internal error.');}
+  res.writeHead(out.status,{'content-type':'application/json'});
+  res.end(JSON.stringify(out.body));
+ };
+}

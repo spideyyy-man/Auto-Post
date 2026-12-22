@@ -52,3 +52,11 @@ test('duplicate comparison handles short and non-Latin drafts',()=>{
  assert.equal(compareDrafts('','').similarity,0);
  assert.equal(compareDrafts('नमस्ते दुनिया','नमस्ते दुनिया').similarity,1);
 });
+test('invalid brand voice is a 400 in workspace saves',async()=>{
+ const {createStudioCloudApi}=await import('./studio-cloud-api.mjs');
+ const api=createStudioCloudApi({url:'https://example.invalid',writeCapability:'mock',publishableKey:'mock',fetcher:async target=>Response.json(new URL(target).pathname==='/auth/v1/user'?{id:'11111111-1111-4111-8111-111111111111'}:[{version:0,payload:{accounts:[],library:[],plans:[],prefs:{},notifications:[]}}])});
+ const post=op=>api(new Request('https://example.invalid/api/workspace',{method:'POST',headers:{Authorization:'Bearer a','Content-Type':'application/json'},body:JSON.stringify({version:0,op})}));
+ assert.equal((await post({type:'save-voice',voice:{...voice,tone:'loud'}})).status,400);
+ const missing=await post({type:'delete-voice',id:'missing'});
+ assert.equal(missing.status,409);assert.equal((await missing.json()).error,'Brand voice no longer exists.');
+});

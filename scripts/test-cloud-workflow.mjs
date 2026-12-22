@@ -57,3 +57,8 @@ test('invalid definitions are rejected',()=>{
  bad(f=>f.nodes[1].id='check');
  bad(f=>f.name=' ');
 });
+test('retry cannot reuse an approval for edited content',()=>{
+ const failed=decideRun(startRun(flow(),context(null),options).run,true,options).run;
+ const edited=context();edited.reference.revision=3;
+ assert.throws(()=>retryRun(failed,edited,options),{code:409});
+});

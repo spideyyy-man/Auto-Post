@@ -22,6 +22,6 @@ export function createStudioCloudApi({url,writeCapability,publishableKey,fetcher
    if(!Number.isSafeInteger(body.version)||body.version!==row.version)return reply({error:'Workspace changed; reload and retry'},409);
    const payload=applyStudioCommand(row.payload,body.op);
    return reply(view(await store.compareAndSwap(owner,row.version,payload)));
-  }catch(e){return reply({error:e.code===409?'Workspace changed; reload and retry':e.code===400?e.message:e instanceof SyntaxError?'Invalid JSON':'Workspace request failed'},e.code===409?409:e.code===400||e instanceof SyntaxError?400:500);}
+  }catch(e){return reply({error:e.code===409||e.code===400?e.message:e instanceof SyntaxError?'Invalid JSON':'Workspace request failed'},e.code===409?409:e.code===400||e instanceof SyntaxError?400:500);}
  };
 }

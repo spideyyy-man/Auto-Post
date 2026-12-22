@@ -56,6 +56,39 @@ try{
 
  await page.setViewportSize({width:390,height:844});await shot('workflow-mobile');
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=390),'horizontal overflow on mobile');
+
+ await page.setViewportSize({width:1440,height:900});await nav('Settings');
+ for(const name of ['Main','Spare']){
+  await page.click('[data-act=browse-platforms]');await page.click('[data-act=add-account][data-platform-name=LinkedIn]');
+  await page.fill('#entry-name',name);await save();await closed();
+ }
+ await page.click('[aria-label="Rename Main"]');await page.fill('#account-value','Brand <b>');await save();await closed();
+ assert.equal(row.payload.accounts[0].label,'Brand <b>');
+ await page.click('[aria-label="Delete Spare"]');await page.click('[aria-label="Delete Spare"]');
+ await page.waitForSelector('[aria-label="Delete Spare"]',{state:'detached'});assert.equal(row.payload.accounts.length,1);
+ await shot('accounts');
+
+ const istTime=days=>new Date(Date.now()+days*86400000+19800000).toISOString().slice(0,16);
+ await nav('Create Post');await page.click('[data-target]');await page.click('[data-step=next]');
+ await page.selectOption('#shared',{index:1});await page.click('[data-step=next]');
+ await page.fill('#time',istTime(2));await page.click('[data-act=save-plan]');await page.waitForSelector('text=Posts to review');
+ await nav('Calendar');
+ const views=['day','week','month','provider','account','attention'];
+ const tour=async size=>{
+  for(const view of views){
+   await page.click('#cal-view-'+view);
+   assert.equal(await page.locator('#view .cal-entry').count()>0,view!=='attention',view+' entries');
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),view+' overflows at '+size);
+   await shot('calendar-'+view+'-'+size);
+  }
+ };
+ await tour('desktop');
+ await page.click('#cal-view-week');await page.click('#view .cal-entry');
+ const later=istTime(3);await page.fill('[data-new-time]',later);await shot('reschedule');await save();await closed();
+ assert.equal(row.payload.plans.at(-1).at,Date.parse(later+'+05:30'));
+ await nav('Overview');await shot('dashboard-desktop');
+ await page.setViewportSize({width:390,height:844});await shot('dashboard-mobile');
+ await nav('Calendar');await tour('mobile');
  assert.deepEqual(errors,[]);
 }catch(e){
  for(const context of browser.contexts())for(const page of context.pages())await page.screenshot({path:'browser-evidence/failure.png',fullPage:true});

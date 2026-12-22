@@ -1,0 +1,6 @@
+sessions/
+node_modules/
+.env
+.env.*
+*.db*
+sent.json*
