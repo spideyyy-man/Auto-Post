@@ -207,6 +207,7 @@ dialog .catalog-grid{grid-template-columns:minmax(0,1fr)}
 @media(max-width:1050px){#view>.two:has(.connection-list){grid-template-columns:minmax(0,1fr)}}
 @media(max-width:680px){
  .top{justify-content:space-between}
+ body .top .actions{display:flex;width:auto}
  .top>div:first-child{flex:1 1 0}
  .toolbar select{padding-inline:var(--space-2);font-size:.875rem}
  [data-library=format],[data-library=stage],[data-library=category]{flex:1 1 9rem!important}
