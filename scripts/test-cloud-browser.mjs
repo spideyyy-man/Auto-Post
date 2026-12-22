@@ -100,6 +100,29 @@ try{
   }
   await nav('Calendar');for(const view of ['week','day']){await page.click('#cal-view-'+view);await shot('dark-calendar-'+view+'-'+size)}
  }
+ // Write a post, plan it, approve it, copy it and record that it went out.
+ await dark(false);await page.setViewportSize({width:1440,height:900});
+ await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:'http://127.0.0.1:4599'});
+ await nav('Create Post');await page.click('[data-target]');await page.click('[data-step=next]');
+ await page.click('[data-act=add-reference]');
+ await page.fill('#cloud-ref-name','Hand post');await page.selectOption('#cloud-ref-format','text');
+ assert.equal(await page.inputValue('#cloud-ref-stage'),'ready');
+ await page.fill('#cloud-ref-text','Written here.\nPosted by hand.');await save();await closed();
+ assert.equal(await page.inputValue('#shared'),row.payload.library.at(-1).id);
+ await page.reload();await page.fill('[name=email]','test@example.invalid');await page.fill('[name=password]','synthetic');
+ await page.click('#cloud-login button');await page.waitForSelector('#cloud-login',{state:'hidden'});
+ await nav('Create Post');assert.equal(await page.inputValue('#shared'),row.payload.library.at(-1).id,'draft survives reload');
+ await page.click('[data-step=next]');await page.selectOption('#when','now');await page.click('[data-act=save-plan]');
+ await page.waitForSelector('text=Posts to review');
+ const id=row.payload.plans.at(-1).id,mine=act=>'#view [data-act='+act+'][data-id="'+id+'"]';
+ await page.click(mine('approve'));await page.waitForSelector(mine('mark-posted'));
+ await page.click('#view [data-act=copy-text]');
+ await page.waitForFunction(async()=>(await navigator.clipboard.readText()).replaceAll('\r','')==='Written here.\nPosted by hand.');
+ await nav('Overview');await page.waitForSelector('#due-now [data-act=mark-posted]');await shot('due-now');
+ await page.click('#due-now [data-act=mark-posted]');await page.fill('#ask-value','https://example.invalid/post/1');await save();await closed();
+ assert.equal(row.payload.plans.at(-1).status,'posted');
+ assert.equal(row.payload.plans.at(-1).targets[0].posted.url,'https://example.invalid/post/1');
+ assert.equal(await page.locator('#due-now [data-act=mark-posted]').count(),0);
  assert.deepEqual(errors,[]);
 }catch(e){
  for(const context of browser.contexts())for(const page of context.pages())await page.screenshot({path:'browser-evidence/failure.png',fullPage:true});

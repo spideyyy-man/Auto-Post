@@ -339,9 +339,10 @@ test('planning insights separate platform coverage, legacy references, destinati
  assert.equal(z.readyReferences,0);assert.equal(z.legacyReferences,0);assert.equal(z.enabled,false);
  assert.deepEqual(x.targets,{draft:0,review:1,planned:0,approved:0,changes:1,cancelled:1});
  assert.deepEqual(y.targets,{draft:1,review:1,planned:0,approved:1,changes:0,cancelled:0});
- assert.equal(x.attention,1);assert.equal(y.attention,0);assert.equal(z.attention,1);
+ // An approved "due now" plan counts for attention until it is marked as posted.
+ assert.equal(x.attention,1);assert.equal(y.attention,1);assert.equal(z.attention,1);
  result=buildPlanningInsights(s,{now:()=>stamp+900000});
- assert.equal(result.accounts[0].attention,2);assert.equal(result.accounts[1].attention,1);
+ assert.equal(result.accounts[0].attention,2);assert.equal(result.accounts[1].attention,2);
  assert.deepEqual(s,before);
  assert.ok(!JSON.stringify(result).includes('Legacy'));
  command({type:'update-reference',id:image.id,revision:image.revision,label:'Updated',metadata:{format:'image',stage:'needs-changes',platforms:[]}});
