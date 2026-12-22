@@ -52,7 +52,8 @@ function snapshot(context){
 }
 const record=(run,node,outcome,note,at)=>{run.history=[...run.history,{node:node.id,type:node.type,outcome,note,at}].slice(-50)};
 function matches(node,{reference,account}){
- const hit=node.field==='platform'?account?.platform===node.value||reference.platforms.includes(node.value):reference[node.field]===node.value;
+ const same=v=>String(v??'').toLowerCase()===node.value.toLowerCase();
+ const hit=node.field==='platform'?same(account?.platform)||reference.platforms.some(same):same(reference[node.field]);
  return node.op==='equals'?hit:!hit;
 }
 // Walks from id until the run pauses, fails or ends. Mutates only the fresh run passed in.

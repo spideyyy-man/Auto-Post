@@ -77,7 +77,7 @@ export function createStudioPublisher({url,publishableKey,writeCapability,env={}
   if(typeof body.text!=='string'||!body.text.trim()||body.text.length>10000)fail('Enter the post text (up to 10000 characters).');
   if(body.version!==workspace.version)fail('Workspace changed; reload and retry.',409);
   const plan=state.plans.find(p=>p.id===body.plan),target=plan?.targets.find(t=>t.account===account.id);
-  if(!target||plan.status!=='approved'||isPlanStale(state,plan))fail('Only a current, approved plan can be sent.',409);
+  if(!target||target.posted||plan.status!=='approved'||isPlanStale(state,plan))fail('Only a current, approved plan can be sent.',409);
   const id=row.channels?.[account.id],channel=id&&(await channels()).find(c=>c.id===id);
   if(!channel||!fits(channel,account))fail('Map this account to a Postiz channel first.',409);
   return {result:await publisher.schedule({

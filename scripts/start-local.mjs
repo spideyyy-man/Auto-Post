@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createCloudPreview} from './studio-cloud-preview.mjs';
+import {validateBackup} from './studio-cloud-backup.mjs';
 
 const port=Number(process.env.COS_LOCAL_PORT||4600);
 const file=process.env.COS_LOCAL_DATA||fileURLToPath(new URL('../data/local-workspace.json',import.meta.url));
@@ -34,11 +35,23 @@ http.createServer(async(req,res)=>{
  try{
   // Refuses other host names, so a web page cannot reach this through DNS rebinding.
   if(!hosts.includes(req.headers.host)){res.writeHead(403);return res.end()}
+  const restore=req.url==='/api/restore';
   const chunks=[];let size=0;
-  for await(const c of req){if((size+=c.length)>131072){res.writeHead(413);return res.end()}chunks.push(c)}
+  for await(const c of req){if((size+=c.length)>(restore?8388608:131072)){res.writeHead(413);return res.end()}chunks.push(c)}
+  const json=(status,body,headers={})=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers});res.end(JSON.stringify(body))};
+  if(req.url==='/api/backup'&&req.method==='GET')return json(200,row,{'Content-Disposition':'attachment; filename="content-os-backup.json"'});
+  if(restore){
+   // Another site's page cannot send JSON here without a preflight, which is never granted.
+   if(req.method!=='POST'||!req.headers['content-type']?.startsWith('application/json')||(req.headers.origin&&req.headers.origin!=='http://'+req.headers.host))return json(403,{error:'Restore was refused.'});
+   let payload;
+   try{payload=validateBackup(JSON.parse(Buffer.concat(chunks).toString('utf8')))}catch{return json(400,{error:'This is not a valid backup file. Nothing was changed.'})}
+   // Kept apart from .bak, which the next save replaces.
+   if(fs.existsSync(file))fs.copyFileSync(file,file+'.before-restore');
+   save({version:row.version+1,payload});return json(200,{ok:true});
+  }
   const r=await app(new Request('http://'+req.headers.host+req.url,{method:req.method,headers:req.headers,body:chunks.length?Buffer.concat(chunks):undefined}));
   let body=Buffer.from(await r.arrayBuffer());
-  if(req.url==='/')body=body.toString().replace('</script>',()=>"\ngate.close();STUDIO_TOKEN='local';window.startCloudStudio();\n</script>");
+  if(req.url==='/')body=body.toString().replace('</script>',()=>"\nwindow.cosLocal=true;gate.close();STUDIO_TOKEN='local';window.startCloudStudio();\n</script>");
   res.writeHead(r.status,Object.fromEntries(r.headers));res.end(body);
  }catch{res.writeHead(500);res.end()}
 }).listen(port,'127.0.0.1',()=>console.log('Content OS is running at http://127.0.0.1:'+port+'  (close this window to stop)'));
