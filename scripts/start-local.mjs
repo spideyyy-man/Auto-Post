@@ -1,5 +1,5 @@
 // The app on this computer only: no hosting, no accounts. Data is kept in data/local-workspace.json.
-// Publishing and alerts stay off. Listens on 127.0.0.1 and has no password.
+// Nothing is posted anywhere until the user connects an account in Settings. Alerts stay off. Listens on 127.0.0.1 and has no password.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,6 +8,7 @@ import {createCloudPreview} from './studio-cloud-preview.mjs';
 import {validateBackup} from './studio-cloud-backup.mjs';
 import {createMediaHandler} from './studio-cloud-media.mjs';
 import {createBrands} from './studio-local-brands.mjs';
+import {createPosting} from './studio-local-posting.mjs';
 
 const port=Number(process.env.COS_LOCAL_PORT||4600);
 const file=process.env.COS_LOCAL_DATA||fileURLToPath(new URL('../data/local-workspace.json',import.meta.url));
@@ -22,7 +23,7 @@ const aiStore={
 };
 // Shown in Settings so the user can copy it into Claude.
 const mcp={script:fileURLToPath(new URL('./mcp-server.mjs',import.meta.url)),...(port!==4600&&{port})};
-const brands=createBrands(file),served=new Map();
+const brands=createBrands(file),served=new Map(),posting=createPosting({brands});
 // Read once, so a damaged data file stops the start instead of showing an empty workspace.
 brands.workspace('main');
 // Stands in for Supabase sign-in and storage, one per brand.
@@ -70,6 +71,21 @@ http.createServer(async(req,res)=>{
     return made?json(200,{brand:made,brands:brands.list()}):json(400,{error:'Unknown brand action.'});
    }catch(e){return json(e.code===409||e.code===400?e.code:400,{error:e.code?e.message:'Invalid request.'})}
   }
+  if(route==='/api/posting'){
+   try{
+    if(req.method==='GET')return json(200,posting.view(brand));
+    if(!own())return json(403,{error:'Refused.'});
+    const b=body();
+    if(b.action==='connect')return json(200,posting.connect(brand,b.account,b.fields));
+    if(b.action==='disconnect')return json(200,posting.disconnect(brand,b.account));
+    if(b.action==='auto')return json(200,posting.setAuto(brand,b.account,b.on));
+    if(b.action!=='send'||b.confirm!==true)return json(400,{error:'Unknown posting action.'});
+    // The version proves the confirmation showed the current post.
+    if(b.version!==ws.row.version)return json(409,{error:'Workspace changed. Check the post and try again.'});
+    const result=await posting.send(brand,{plan:b.plan,account:b.account,again:b.again===true});
+    return json(200,{result,...posting.view(brand)});
+   }catch(e){const known=[400,404,409].includes(e.code);return json(known?e.code:400,{error:known?e.message:'Posting request failed.'})}
+  }
   if(route==='/api/backup'&&req.method==='GET')return json(200,ws.row,{'Content-Disposition':'attachment; filename="content-os-backup'+(brand==='main'?'':'-'+brand)+'.json"'});
   if(restore){
    if(!own())return json(403,{error:'Restore was refused.'});
@@ -77,11 +93,17 @@ http.createServer(async(req,res)=>{
    try{payload=validateBackup(body())}catch{return json(400,{error:'This is not a valid backup file. Nothing was changed.'})}
    // Kept apart from .bak, which the next save replaces.
    if(fs.existsSync(ws.file))fs.copyFileSync(ws.file,ws.file+'.before-restore');
-   ws.save({version:ws.row.version+1,payload});return json(200,{ok:true});
+   ws.save({version:ws.row.version+1,payload});
+   // A restored plan must not go out by itself.
+   posting.autoOff(brand);return json(200,{ok:true});
   }
   const r=await current.app(new Request('http://'+req.headers.host+req.url,{method:req.method,headers:req.headers,body:chunks.length?Buffer.concat(chunks):undefined}));
   let out=Buffer.from(await r.arrayBuffer());
   if(route==='/')out=out.toString().replace('</script>',()=>"\nwindow.cosLocal=true;window.cosBrand="+JSON.stringify(brand)+";window.cosMcp="+JSON.stringify(mcp).replaceAll('<','')+";gate.close();STUDIO_TOKEN='local';window.startCloudStudio();\n</script>");
   res.writeHead(r.status,Object.fromEntries(r.headers));res.end(out);
  }catch{res.writeHead(500);res.end()}
-}).listen(port,'127.0.0.1',()=>console.log('Content OS is running at http://127.0.0.1:'+port+'  (close this window to stop)'));
+}).listen(port,'127.0.0.1',()=>{
+ console.log('Content OS is running at http://127.0.0.1:'+port+'  (close this window to stop)');
+ // Started only once the port is ours, so a second copy of the app never posts.
+ setInterval(()=>posting.tick(),30000);
+});

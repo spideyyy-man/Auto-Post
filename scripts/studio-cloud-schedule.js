@@ -92,6 +92,8 @@ overview=()=>{
 
 // Posting is by hand: copy the text, post it, then say so here.
 const planOpen=p=>['approved','planned'].includes(p.status);
+// Replaced by studio-cloud-post.js where an account can be posted to.
+let postNowButton=()=>'';
 const pastDue=p=>p.when==='later'&&p.targets.some(t=>!t.posted&&(t.at??p.at)<=Date.now());
 function targetBlock(p,t){
  const r=state.library.find(x=>x.id===t.reference),at=t.at??p.at;
@@ -99,14 +101,14 @@ function targetBlock(p,t){
  if(t.posted)return html+'<div class="row"><span class="tag good">Posted '+esc(fmt(t.posted.at))+'</span>'+safeLink(t.posted.url,'View post')+'</div></div>';
  if(p.status==='cancelled')return html+'</div>';
  html+=cloudPost(r,planOpen(p)&&!p.stale,acct(t.account)?.platform);
- if(planOpen(p))html+='<div class="row">'+button('mark-posted',p.id,'Mark as posted','','data-account="'+esc(t.account)+'"')+'</div>';
+ if(planOpen(p))html+='<div class="row">'+postNowButton(p,t)+button('mark-posted',p.id,'Mark as posted','','data-account="'+esc(t.account)+'"')+'</div>';
  return html+'</div>';
 }
 function dueNow(){
  const due=state.plans.filter(planOpen).flatMap(p=>p.targets.filter(t=>!t.posted&&(t.at??p.at)<=Date.now()).map(t=>[p,t])).sort(([p,t],[q,u])=>(t.at??p.at)-(u.at??q.at));
  const row=([p,t])=>{
   const r=state.library.find(x=>x.id===t.reference);
-  return '<div class="item due approval-target"'+platformAttr(t.account)+'><div class="item-main"><h3>'+esc(r?.label||'Removed reference')+'</h3><small>'+esc(accountName(t.account)+' · '+fmt(t.at??p.at))+'</small>'+mediaStrip(r?.media)+(p.stale?'<small>Content or account changed. Open the plan before posting.</small>':'')+'</div><div class="item-actions">'+(p.stale?'':copyButton(r,acct(t.account)?.platform)+commentButton(r))+safeLink(r?.link,'Media link')+button('mark-posted',p.id,'Mark as posted','primary','data-account="'+esc(t.account)+'"')+button('open-plan',p.id,'Open','flat')+'</div></div>';
+  return '<div class="item due approval-target"'+platformAttr(t.account)+'><div class="item-main"><h3>'+esc(r?.label||'Removed reference')+'</h3><small>'+esc(accountName(t.account)+' · '+fmt(t.at??p.at))+'</small>'+mediaStrip(r?.media)+(p.stale?'<small>Content or account changed. Open the plan before posting.</small>':'')+'</div><div class="item-actions">'+(p.stale?'':copyButton(r,acct(t.account)?.platform)+commentButton(r))+safeLink(r?.link,'Media link')+postNowButton(p,t)+button('mark-posted',p.id,'Mark as posted','primary','data-account="'+esc(t.account)+'"')+button('open-plan',p.id,'Open','flat')+'</div></div>';
  };
  return '<div class="section-heading"><h2>Due now</h2></div><div class="card" id="due-now">'+(due.slice(0,5).map(row).join('')||empty('Nothing is waiting to be posted.'))+(due.length>5?button('go-calendar','attention',(due.length-5)+' more due · see all','link'):'')+'</div>';
 }
@@ -122,7 +124,7 @@ function planRow(p){
   const at=t.at??p.at,r=refOf(t);
   let end='';
   if(t.posted)end='<span class="tag good">Posted '+esc(fmt(t.posted.at))+'</span>'+safeLink(t.posted.url,'View post');
-  else if(open)end=(p.stale?'':copyButton(r,acct(t.account)?.platform)+commentButton(r))+safeLink(r?.link,'Open media link')+button('mark-posted',p.id,'Mark as posted','','data-account="'+esc(t.account)+'"');
+  else if(open)end=(p.stale?'':copyButton(r,acct(t.account)?.platform)+commentButton(r))+safeLink(r?.link,'Open media link')+postNowButton(p,t)+button('mark-posted',p.id,'Mark as posted','','data-account="'+esc(t.account)+'"');
   return '<li class="approval-target"'+platformAttr(t.account)+'><span><strong>'+esc(accountName(t.account))+'</strong> <small>'+esc(at?fmt(at):'No time set')+'</small></span><span class="row">'+end+'</span></li>';
  }).join('');
  const main=p.status==='review'?(pastDue(p)?button('cal-entry',p.id,'Reschedule','primary'):button('approve',p.id,'Approve plan','primary',p.stale?'disabled title="Content or account changed. Edit the plan."':''))+button('changes',p.id,'Request changes'):open&&pastDue(p)?button('cal-entry',p.id,'Reschedule'):'';
