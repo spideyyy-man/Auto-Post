@@ -55,7 +55,7 @@ test('CSV rows are checked one by one and become drafts or plans that respect ap
  const s=seeded();
  const file=tools.csvText([['name','text','link','platform','account','date','time'],['Good','=SUM(1)\nsecond','','linkedin','main','2027-02-01','9:30'],['','','','','','',''],['Bad','t','http://x','Nope','Main','2027-02-30','10:00'],['Past','t','','','Main','2020-01-01','10:00'],['Clash','t','','','Main','2027-02-01','09:30'],['No account','t','','','','','']]);
  const options={mode:'plan',zone,now,platforms},rows=tools.importPosts(file,s,options).rows;
- assert.deepEqual(rows.map(r=>r.errors.length>0),[false,true,true,true,false]);
+ assert.deepEqual(Array.from(rows,r=>r.errors.length>0),[false,true,true,true,false]);
  assert.match(rows[1].errors.join(),/https.*Unknown platform.*date/);
  const saved=run(s,{type:'batch',ops:rows.flatMap(r=>r.ops)});
  assert.equal(saved.library[1].text,'=SUM(1)\nsecond');

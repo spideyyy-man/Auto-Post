@@ -68,6 +68,13 @@ function cloudComposerGuidance(d){
 const smallButton=(act,label,attrs)=>'<button type="button" class="flat" data-act="'+act+'" '+attrs+'>'+label+'</button>';
 const safeLink=(url,label)=>/^https:\/\//.test(url||'')?'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+label+'</a>':'';
 const copyButton=(r,platform,copy=true)=>textFor(r,platform)&&copy?smallButton('copy-text','Copy text','data-id="'+esc(r.id)+'" data-platform-name="'+esc(platform||'')+'"'):'';
+function snippetPicker(kind,box){
+ const list=(state.snippets||[]).filter(x=>x.kind===kind);if(!list.length)return '';
+ return '<label>'+(kind==='hashtags'?'Add saved hashtags':'Use a saved first comment')+'<select data-snippet="'+box+'"><option value="">Choose…</option>'+cloudOptions(list.map(x=>[x.id,x.label]),'')+'</select></label>';
+}
+function commentField(id,value){
+ return snippetPicker('comment',id)+'<label>First comment (optional, you post it yourself)<textarea id="'+id+'" rows="2" maxlength="10000">'+esc(value)+'</textarea></label>';
+}
 const commentButton=r=>r?.comment?smallButton('copy-comment','Copy first comment','data-id="'+esc(r.id)+'"'):'';
 const postBox=(text,label='Post text')=>text?'<div class="post-text" tabindex="0" role="group" aria-label="'+esc(label)+'">'+esc(text)+'</div>':'';
 // With a platform, that platform's text; without one, the main text and every platform version.

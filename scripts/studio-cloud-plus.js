@@ -101,13 +101,6 @@ async function bulk(kind,button){
 }
 
 // Saved hashtags and first comments, and spreadsheets, in the Library.
-function snippetPicker(kind,box){
- const list=(state.snippets||[]).filter(x=>x.kind===kind);if(!list.length)return '';
- return '<label>'+(kind==='hashtags'?'Add saved hashtags':'Use a saved first comment')+'<select data-snippet="'+box+'"><option value="">Choose…</option>'+cloudOptions(list.map(x=>[x.id,x.label]),'')+'</select></label>';
-}
-function commentField(id,value){
- return snippetPicker('comment',id)+'<label>First comment (optional, you post it yourself)<textarea id="'+id+'" rows="2" maxlength="10000">'+esc(value)+'</textarea></label>';
-}
 let importFile='',importMode='draft';
 const readImport=()=>importPosts(importFile,state,{mode:importMode,zone:userZone(),now:Date.now(),platforms});
 function importPreview(){
