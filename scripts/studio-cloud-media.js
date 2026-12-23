@@ -19,7 +19,7 @@ const mediaList=inDialog=>inDialog?dialogContext.media:editorValues(draft).media
 function setMedia(inDialog,list,box){
  if(inDialog)dialogContext.media=list;
  else{
-  if(draft.textFor!==draft.shared){delete draft.text;delete draft.link;delete draft.variants;delete draft.media;draft.textFor=draft.shared}
+  if(draft.textFor!==draft.shared){delete draft.text;delete draft.link;delete draft.variants;delete draft.comment;delete draft.media;draft.textFor=draft.shared}
   draft.media=list;const post=editorValues(draft);$('post-preview').innerHTML=previews(post,draft.targets);keepComposer();
  }
  box.innerHTML=mediaInner(list);

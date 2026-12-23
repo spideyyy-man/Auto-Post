@@ -106,13 +106,14 @@ function dueNow(){
  const due=state.plans.filter(planOpen).flatMap(p=>p.targets.filter(t=>!t.posted&&(t.at??p.at)<=Date.now()).map(t=>[p,t])).sort(([p,t],[q,u])=>(t.at??p.at)-(u.at??q.at));
  const row=([p,t])=>{
   const r=state.library.find(x=>x.id===t.reference);
-  return '<div class="item due approval-target"'+platformAttr(t.account)+'><div class="item-main"><h3>'+esc(r?.label||'Removed reference')+'</h3><small>'+esc(accountName(t.account)+' · '+fmt(t.at??p.at))+'</small>'+mediaStrip(r?.media)+(p.stale?'<small>Content or account changed. Open the plan before posting.</small>':'')+'</div><div class="item-actions">'+(p.stale?'':copyButton(r,acct(t.account)?.platform))+safeLink(r?.link,'Media link')+button('mark-posted',p.id,'Mark as posted','primary','data-account="'+esc(t.account)+'"')+button('open-plan',p.id,'Open','flat')+'</div></div>';
+  return '<div class="item due approval-target"'+platformAttr(t.account)+'><div class="item-main"><h3>'+esc(r?.label||'Removed reference')+'</h3><small>'+esc(accountName(t.account)+' · '+fmt(t.at??p.at))+'</small>'+mediaStrip(r?.media)+(p.stale?'<small>Content or account changed. Open the plan before posting.</small>':'')+'</div><div class="item-actions">'+(p.stale?'':copyButton(r,acct(t.account)?.platform)+commentButton(r))+safeLink(r?.link,'Media link')+button('mark-posted',p.id,'Mark as posted','primary','data-account="'+esc(t.account)+'"')+button('open-plan',p.id,'Open','flat')+'</div></div>';
  };
  return '<div class="section-heading"><h2>Due now</h2></div><div class="card" id="due-now">'+(due.slice(0,5).map(row).join('')||empty('Nothing is waiting to be posted.'))+(due.length>5?button('go-calendar','attention',(due.length-5)+' more due · see all','link'):'')+'</div>';
 }
 
 let apprTab='review';
 const statusClass=p=>p.stale||p.status==='review'||p.status==='changes'?'warn':p.status==='approved'||p.status==='posted'?'good':'neutral';
+const gone=p=>!pickable(p);
 function planRow(p){
  const open=planOpen(p),refOf=t=>state.library.find(r=>r.id===t.reference);
  const titles=[...new Set(p.targets.map(t=>refOf(t)?.label||'Removed reference'))].join(', ');
@@ -121,14 +122,13 @@ function planRow(p){
   const at=t.at??p.at,r=refOf(t);
   let end='';
   if(t.posted)end='<span class="tag good">Posted '+esc(fmt(t.posted.at))+'</span>'+safeLink(t.posted.url,'View post');
-  else if(open)end=(p.stale?'':copyButton(r,acct(t.account)?.platform))+safeLink(r?.link,'Open media link')+button('mark-posted',p.id,'Mark as posted','','data-account="'+esc(t.account)+'"');
+  else if(open)end=(p.stale?'':copyButton(r,acct(t.account)?.platform)+commentButton(r))+safeLink(r?.link,'Open media link')+button('mark-posted',p.id,'Mark as posted','','data-account="'+esc(t.account)+'"');
   return '<li class="approval-target"'+platformAttr(t.account)+'><span><strong>'+esc(accountName(t.account))+'</strong> <small>'+esc(at?fmt(at):'No time set')+'</small></span><span class="row">'+end+'</span></li>';
  }).join('');
  const main=p.status==='review'?(pastDue(p)?button('cal-entry',p.id,'Reschedule','primary'):button('approve',p.id,'Approve plan','primary',p.stale?'disabled title="Content or account changed. Edit the plan."':''))+button('changes',p.id,'Request changes'):open&&pastDue(p)?button('cal-entry',p.id,'Reschedule'):'';
- const gone=p.status==='cancelled';
- const edit=gone?button('restore',p.id,'Restore'):p.status==='posted'?'':button('edit-plan',p.id,'Edit');
- const rest=(gone||p.status==='posted'?'':button('cancel',p.id,'Cancel plan','flat'))+(['draft','changes','posted','cancelled'].includes(p.status)?button('delete-plan',p.id,'Delete','flat'):'');
- return '<article class="item plan" '+(focusedPlanId===p.id?'id="focused-plan" tabindex="-1"':'')+'><div class="item-main"><div class="row"><h3>'+esc(titles)+'</h3><span class="tag '+statusClass(p)+'">'+esc(p.stale&&!['changes','cancelled'].includes(p.status)?'Needs review':statusLabel(p.status))+'</span></div>'+(text?'<p class="clamp">'+esc(text)+'</p>':'')+mediaStrip([...new Map(p.targets.flatMap(t=>refOf(t)?.media||[]).map(m=>[m.id,m])).values()])+(p.note?'<p><strong>Changes requested:</strong> '+esc(p.note)+'</p>':'')+'<ul class="targets">'+targets+'</ul></div><div class="item-actions">'+main+edit+(rest?'<details class="more"><summary>More</summary><div class="stack">'+rest+'</div></details>':'')+'</div></article>';
+ const edit=p.status==='cancelled'?button('restore',p.id,'Restore'):p.status==='posted'?'':button('edit-plan',p.id,'Edit');
+ const rest=(gone(p)?'':button('cancel',p.id,'Cancel plan','flat'))+(['draft','changes','posted','cancelled'].includes(p.status)?button('delete-plan',p.id,'Delete','flat'):'');
+ return '<article class="item plan" '+(focusedPlanId===p.id?'id="focused-plan" tabindex="-1"':'')+'><div class="item-main"><div class="row">'+(focusedPlanId||gone(p)?'':'<label class="pick"><input type="checkbox" data-pick="'+esc(p.id)+'" '+(picked.has(p.id)?'checked':'')+' aria-label="Select plan: '+esc(titles)+'"></label>')+'<h3>'+esc(titles)+'</h3><span class="tag '+statusClass(p)+'">'+esc(p.stale&&!['changes','cancelled'].includes(p.status)?'Needs review':statusLabel(p.status))+'</span></div>'+(text?'<p class="clamp">'+esc(text)+'</p>':'')+mediaStrip([...new Map(p.targets.flatMap(t=>refOf(t)?.media||[]).map(m=>[m.id,m])).values()])+(p.note?'<p><strong>Changes requested:</strong> '+esc(p.note)+'</p>':'')+'<ul class="targets">'+targets+'</ul></div><div class="item-actions">'+main+edit+(rest?'<details class="more"><summary>More</summary><div class="stack">'+rest+'</div></details>':'')+'</div></article>';
 }
 approvals=()=>{
  const time=p=>Math.min(...p.targets.map(t=>t.at??p.at??Infinity));

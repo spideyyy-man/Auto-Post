@@ -10,6 +10,16 @@ async function saveGroups(groups){
  return done;
 }
 
+// Undo stays on screen longer than a message, and can be reached by keyboard.
+let undoTimer;
+function offerUndo(message,op){
+ let bar=$('undo-bar');
+ if(!bar){bar=document.createElement('div');bar.id='undo-bar';bar.setAttribute('role','status');document.body.append(bar)}
+ bar.innerHTML='<span>'+esc(message)+'</span><button type="button">Undo</button>';bar.hidden=false;
+ bar.querySelector('button').onclick=async()=>{bar.hidden=true;if(await studioRequest(op))notify('Undone.')};
+ clearTimeout(undoTimer);undoTimer=setTimeout(()=>{bar.hidden=true},20000);
+}
+
 // Posting times.
 function slotCard(){
  const list=[...(state.slots||[])].sort((a,b)=>accountName(a.account).localeCompare(accountName(b.account))||a.day-b.day||a.time.localeCompare(b.time));
@@ -55,6 +65,49 @@ document.addEventListener('drop',async e=>{
  if(await studioRequest(retimeOp(p,{[account]:at})))notify('Moved to '+fmt(at)+'.'+(p.approval?' It needs approval again.':''));
 });
 
+// Bulk changes on the Approvals page.
+const picked=new Set();
+const pickable=p=>p&&!['cancelled','posted'].includes(p.status);
+const approvalsBeforeBulk=approvals;
+approvals=()=>{
+ for(const id of picked)if(!pickable(state.plans.find(p=>p.id===id)))picked.delete(id);
+ const html=approvalsBeforeBulk();if(focusedPlanId||!state.plans.some(pickable))return html;
+ const bar='<div class="row bulk" role="group" aria-label="Change selected plans"><button type="button" data-act="bulk-all">Select all shown</button><span role="status" id="bulk-count">'+picked.size+' selected</span><button type="button" data-act="bulk-approve">Approve</button><label class="row">Move by days<input type="number" id="bulk-days" value="7" min="-365" max="365"></label><button type="button" data-act="bulk-move">Move</button><button type="button" class="flat" data-act="bulk-cancel">Cancel plans</button></div>';
+ return html.replace('<div class="rows">',m=>bar+m);
+};
+async function bulk(kind,button){
+ let plans=[...picked].map(id=>state.plans.find(p=>p.id===id)).filter(pickable);
+ if(!plans.length)return notify('Select one or more plans first.');
+ const chosen=plans.length;let ops;
+ if(kind==='bulk-approve'){
+  plans=plans.filter(p=>p.status==='review'&&!p.stale&&!pastDue(p));
+  ops=plans.map(p=>({type:'approve',id:p.id}));
+ }else if(kind==='bulk-cancel'){
+  if(!button.dataset.confirm){button.dataset.confirm='1';button.textContent='Confirm: cancel '+plural(chosen,'plan');return}
+  ops=plans.map(p=>({type:'cancel',id:p.id}));
+ }else{
+  const days=Number($('bulk-days').value);if(!Number.isInteger(days)||!days||Math.abs(days)>365)return notify('Enter a number of days, such as 7 or -1.');
+  const moved=plans.filter(p=>p.when==='later'&&!p.stale).map(p=>[p,Object.fromEntries(p.targets.filter(t=>!t.posted).map(t=>[t.account,onDay(t.at??p.at,nextDays(zoneInput(t.at??p.at).slice(0,10),days))]))]).filter(([,times])=>Object.values(times).every(at=>!planError(at)));
+  // The one furthest along the way goes first, so selected plans do not block each other.
+  moved.sort(([a],[b])=>days>0?b.at-a.at:a.at-b.at);
+  plans=moved.map(([p])=>p);ops=moved.map(([p,times])=>retimeOp(p,times));
+ }
+ if(!ops.length)return notify('None of the selected plans can be changed this way.');
+ if(ops.length>100)return notify('Choose up to 100 plans at a time.');
+ if(!await studioRequest({type:'batch',ops}))return;
+ picked.clear();render();
+ const message=plural(plans.length,'plan')+' changed.'+(chosen>plans.length?' '+(chosen-plans.length)+' skipped.':'');
+ if(kind==='bulk-cancel')offerUndo(message,{type:'batch',ops:plans.map(p=>({type:'restore',id:p.id}))});else notify(message);
+}
+
+// Saved hashtags and first comments, and spreadsheets, in the Library.
+function snippetPicker(kind,box){
+ const list=(state.snippets||[]).filter(x=>x.kind===kind);if(!list.length)return '';
+ return '<label>'+(kind==='hashtags'?'Add saved hashtags':'Use a saved first comment')+'<select data-snippet="'+box+'"><option value="">Choose…</option>'+cloudOptions(list.map(x=>[x.id,x.label]),'')+'</select></label>';
+}
+function commentField(id,value){
+ return snippetPicker('comment',id)+'<label>First comment (optional, you post it yourself)<textarea id="'+id+'" rows="2" maxlength="10000">'+esc(value)+'</textarea></label>';
+}
 let importFile='',importMode='draft';
 const readImport=()=>importPosts(importFile,state,{mode:importMode,zone:userZone(),now:Date.now(),platforms});
 function importPreview(){
@@ -66,6 +119,16 @@ function importPreview(){
 }
 function spreadsheetCard(){
  return '<h2>Import and export</h2><div class="row"><button type="button" data-act="csv-template">Download template</button><button type="button" data-act="csv-export">Export plans (CSV)</button></div><label>Import posts from a CSV file<input type="file" id="import-file" accept=".csv,text/csv"></label><label>Import as<select id="import-mode">'+cloudOptions([['draft','Drafts in the library'],['plan','Plans at the given account and time']],importMode)+'</select></label><small>Times are read in '+esc(userZone())+'.'+(state.prefs.approval?' Plans with a time wait for approval.':'')+'</small><div class="stack" id="import-preview">'+importPreview()+'</div>';
+}
+function snippetCard(){
+ return '<div class="row between"><h2>Hashtags and first comments</h2><button type="button" data-act="snippet-edit">+ Add</button></div>'+((state.snippets||[]).map(x=>'<div class="row between"><span><strong>'+esc(x.label)+'</strong> <span class="tag neutral">'+(x.kind==='hashtags'?'Hashtags':'First comment')+'</span><br><small>'+esc(x.text.slice(0,120))+'</small></span><span class="row"><button type="button" data-act="snippet-edit" data-id="'+esc(x.id)+'" aria-label="Edit '+esc(x.label)+'">Edit</button><button type="button" class="flat" data-act="snippet-delete" data-id="'+esc(x.id)+'" aria-label="Delete '+esc(x.label)+'">Delete</button></span></div>').join('')||empty('Save hashtag sets and first comments to reuse them.'));
+}
+const libraryBeforeExtras=library;
+library=()=>libraryBeforeExtras()+sectionCard('snippet-card',snippetCard())+sectionCard('spreadsheet-card',spreadsheetCard());
+function openSnippet(x){
+ dialogContext={kind:'snippet',id:x?.id};
+ $('dialog-content').innerHTML='<form id="snippet-form" class="stack"><h2 id="dialog-title">'+(x?'Edit saved text':'Save text to reuse')+'</h2><label>Name<input id="snippet-label" maxlength="100" required value="'+esc(x?.label||'')+'"></label><label>Kind<select id="snippet-kind">'+cloudOptions([['hashtags','Hashtags'],['comment','First comment']],x?.kind||'hashtags')+'</select></label><label>Text<textarea id="snippet-text" rows="4" maxlength="2200" required>'+esc(x?.text||'')+'</textarea></label><p id="dialog-error" role="alert"></p><div class="row between"><button type="button" data-dialog-close>Cancel</button><button type="submit" class="primary">Save</button></div></form>';
+ $('workspace-dialog').showModal();$('snippet-label').focus();
 }
 async function runImport(){
  const groups=(readImport().rows||[]).filter(r=>!r.errors.length).map(r=>r.ops);if(!groups.length)return;
@@ -101,3 +164,59 @@ function openResults(key){
  $('workspace-dialog').showModal();
 }
 
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('button');if(!b||b.disabled)return;
+ const {act,id}=b.dataset;
+ const actions={
+  'next-slot':useNextSlot,
+  'slot-delete':async()=>{if(await studioRequest({type:'delete-slot',id}))notify('Removed.')},
+  'bulk-all':()=>{for(const box of document.querySelectorAll('[data-pick]')){box.checked=true;picked.add(box.dataset.pick)}$('bulk-count').textContent=picked.size+' selected'},
+  'bulk-approve':()=>bulk(act,b),'bulk-move':()=>bulk(act,b),'bulk-cancel':()=>bulk(act,b),
+  'duplicate-reference':async()=>{if(await studioRequest({type:'duplicate-reference',id}))notify('Copy added to the library.')},
+  'csv-template':()=>download('content-os-import-template.csv',csvText([importColumns,['Example post','Delete this row and add your own.','','','LinkedIn','','','','']])),
+  'csv-export':()=>download('content-os-plans-'+dayKey(Date.now())+'.csv',exportPlans(state,userZone())),
+  'import-run':runImport,
+  'import-clear':()=>{importFile='';render()},
+  'snippet-edit':()=>openSnippet(state.snippets?.find(x=>x.id===id)),
+  'snippet-delete':async()=>{if(!b.dataset.confirm){b.dataset.confirm='1';b.textContent='Confirm delete';return}if(await studioRequest({type:'delete-snippet',id}))notify('Deleted.')},
+  'results-sheet':()=>download('content-os-results-'+dayKey(Date.now())+'.csv',resultsSheet(state,userZone())),
+  'results-edit':()=>openResults(id)
+ };
+ if(!Object.hasOwn(actions,act))return;
+ e.preventDefault();e.stopImmediatePropagation();await actions[act]();
+},true);
+document.addEventListener('change',async e=>{
+ const t=e.target;
+ if(t.dataset?.pick){t.checked?picked.add(t.dataset.pick):picked.delete(t.dataset.pick);$('bulk-count').textContent=picked.size+' selected'}
+ else if(t.id==='repeat'&&draft){draft.repeat=t.value;render()}
+ else if(t.id==='repeat-count'&&draft){draft.count=Number(t.value);keepComposer()}
+ else if(t.id==='import-mode'){importMode=t.value;$('import-preview').innerHTML=importPreview()}
+ else if(t.id==='import-file'){
+  const chosen=t.files[0];if(!chosen)return;
+  if(chosen.size>1048576)return notify('Choose a CSV file under 1 MB.');
+  importFile=await chosen.text();$('import-preview').innerHTML=importPreview();
+ }else if(t.id==='results-file'){
+  const chosen=t.files[0];if(!chosen)return;
+  if(chosen.size>1048576)return notify('Choose a CSV file under 1 MB.');
+  const result=importResults(await chosen.text(),state);
+  if(result.error)return notify(result.error);
+  const done=result.ops.length?await saveGroups(result.ops.map(o=>[o])):0;
+  const box=$('results-problems');if(box)box.innerHTML=result.errors.length?'<ul>'+result.errors.slice(0,10).map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'';
+  notify('Results saved for '+plural(done,'post')+'.');
+ }else if(t.dataset?.snippet){
+  const item=state.snippets?.find(x=>x.id===t.value),box=$(t.dataset.snippet);t.value='';
+  if(!item||!box)return;
+  box.value=item.kind==='hashtags'&&box.value.trim()?box.value.trimEnd()+'\n\n'+item.text:item.text;
+  box.dispatchEvent(new Event('input',{bubbles:true}));
+ }
+});
+document.addEventListener('submit',async e=>{
+ const form=e.target.id;if(!['slot-form','snippet-form','results-form'].includes(form))return;
+ e.preventDefault();e.stopImmediatePropagation();
+ let op;
+ if(form==='slot-form')op={type:'save-slot',slot:{account:$('slot-account').value,day:Number($('slot-day').value),time:$('slot-time').value}};
+ else if(form==='snippet-form')op={type:'save-snippet',id:dialogContext.id,snippet:{label:$('snippet-label').value,kind:$('snippet-kind').value,text:$('snippet-text').value}};
+ else op={type:'results',id:dialogContext.id,account:dialogContext.account,results:Object.fromEntries(Array.from(e.target.querySelectorAll('[data-metric]')).filter(el=>el.value!=='').map(el=>[el.dataset.metric,Number(el.value)]))};
+ if(await studioRequest(op)){if(form!=='slot-form')$('workspace-dialog').close();notify('Saved.')}
+ else if(form!=='slot-form')$('dialog-error').textContent=$('studio-feedback').textContent;
+},true);

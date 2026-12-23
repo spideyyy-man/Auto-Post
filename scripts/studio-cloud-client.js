@@ -68,13 +68,15 @@ function cloudComposerGuidance(d){
 const smallButton=(act,label,attrs)=>'<button type="button" class="flat" data-act="'+act+'" '+attrs+'>'+label+'</button>';
 const safeLink=(url,label)=>/^https:\/\//.test(url||'')?'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+label+'</a>':'';
 const copyButton=(r,platform,copy=true)=>textFor(r,platform)&&copy?smallButton('copy-text','Copy text','data-id="'+esc(r.id)+'" data-platform-name="'+esc(platform||'')+'"'):'';
+const commentButton=r=>r?.comment?smallButton('copy-comment','Copy first comment','data-id="'+esc(r.id)+'"'):'';
 const postBox=(text,label='Post text')=>text?'<div class="post-text" tabindex="0" role="group" aria-label="'+esc(label)+'">'+esc(text)+'</div>':'';
 // With a platform, that platform's text; without one, the main text and every platform version.
 function cloudPost(r,copy=true,platform){
  const own=platform?[]:Object.keys(r?.variants||{});
- if(!r?.link&&!r?.media?.length&&!own.length&&!textFor(r,platform))return '';
+ if(!r?.link&&!r?.media?.length&&!own.length&&!textFor(r,platform)&&!r?.comment)return '';
  return '<div class="stack post-block">'+postBox(textFor(r,platform))+mediaStrip(r.media,{download:copy})+
-  '<div class="row">'+copyButton(r,platform,copy)+safeLink(r.link,'Open media link')+'</div>'+
+  (r.comment?'<small>First comment</small>'+postBox(r.comment,'First comment'):'')+
+  '<div class="row">'+copyButton(r,platform,copy)+(copy?commentButton(r):'')+safeLink(r.link,'Open media link')+'</div>'+
   (own.length?'<details><summary>Platform versions ('+own.length+')</summary><div class="stack">'+own.map(p=>'<strong>'+esc(p)+'</strong>'+postBox(r.variants[p],p+' text')+(copy?'<div class="row">'+copyButton(r,p)+'</div>':'')).join('')+'</div></details>':'')+'</div>';
 }
 // One optional text per platform. Left empty, the platform uses the main text.
@@ -133,9 +135,10 @@ function renderCloudAnalysis(result){
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b||b.disabled)return;
  const {act,id,box,platformName}=b.dataset;
- if(!['cloud-analyze-draft','copy-text','copy-draft','use-draft'].includes(act))return;
+ if(!['cloud-analyze-draft','copy-comment','copy-text','copy-draft','use-draft'].includes(act))return;
  e.preventDefault();e.stopImmediatePropagation();
  if(act==='cloud-analyze-draft')return openCloudAnalysis();
+ if(act==='copy-comment')return copyText(state.library.find(r=>r.id===id)?.comment||'');
  if(act==='copy-text')return copyText(textFor(state.library.find(r=>r.id===id),platformName));
  const text=$(box).value;
  if(!text.trim())return notify('Write some text first.');
@@ -170,22 +173,22 @@ library=()=>{
  const refs=state.library;
  return '<div class="card"><div class="row between"><h2>Content library</h2><span class="row"><button data-act="cloud-analyze-draft" class="flat">Analyze draft</button><button data-act="add-reference" class="primary">+ Add content</button></span></div><p class="muted">Posts you can reuse. '+(window.cosLocal?'Attach images or video, or add a link.':'Image and video upload is available only in the app on your own computer.')+'</p><div class="row lib-counts"><span class="tag">'+refs.filter(r=>r.metadata?.stage==='ready').length+' ready for planning</span><span class="tag">'+refs.filter(r=>r.metadata&&r.metadata.stage!=='ready').length+' not ready</span><span class="tag">'+refs.filter(r=>!r.metadata).length+' legacy references</span></div>'+cloudLibraryFilters(refs)+(refs.length?'<div class="rows">'+refs.map(r=>{
   const m=r.metadata;
-  return '<div class="item" data-ref data-search="'+esc((r.label+' '+(m?.category||'')+' '+(m?.platforms.join(' ')||'')).toLowerCase())+'" data-format="'+esc(m?.format||'')+'" data-stage="'+esc(m?.stage||'')+'" data-category="'+esc(m?.category||'')+'"><div class="item-main"><h3>'+esc(r.label)+'</h3><p class="item-meta"><span class="tag '+(m?.stage==='ready'?'good':m?'warn':'neutral')+'">'+esc(m?cloudStages[m.stage]:'Legacy placeholder')+'</span> <small>'+esc((m?cloudFormats[m.format]+' · '+(m.category?m.category+' · ':'')+(m.platforms.join(', ')||'Any platform'):'No details yet')+' · revision '+r.revision)+'</small></p>'+cloudPost(r)+cloudLibraryGuidance(r)+'</div><div class="item-actions"><button data-act="use-reference" data-id="'+esc(r.id)+'" '+(r.eligible===false?'disabled':'')+'>Use</button><button data-act="edit-cloud-reference" data-id="'+esc(r.id)+'">Edit</button><button class="flat" data-act="delete-reference" data-id="'+esc(r.id)+'">Delete</button></div></div>';
+  return '<div class="item" data-ref data-search="'+esc((r.label+' '+(m?.category||'')+' '+(m?.platforms.join(' ')||'')+' '+(r.text||'')).toLowerCase())+'" data-platforms="'+esc((m?.platforms||[]).join('|'))+'" data-format="'+esc(m?.format||'')+'" data-stage="'+esc(m?.stage||'')+'" data-category="'+esc(m?.category||'')+'"><div class="item-main"><h3>'+esc(r.label)+'</h3><p class="item-meta"><span class="tag '+(m?.stage==='ready'?'good':m?'warn':'neutral')+'">'+esc(m?cloudStages[m.stage]:'Legacy placeholder')+'</span> <small>'+esc((m?cloudFormats[m.format]+' · '+(m.category?m.category+' · ':'')+(m.platforms.join(', ')||'Any platform'):'No details yet')+' · revision '+r.revision)+'</small></p>'+cloudPost(r)+cloudLibraryGuidance(r)+'</div><div class="item-actions"><button data-act="use-reference" data-id="'+esc(r.id)+'" '+(r.eligible===false?'disabled':'')+'>Use</button><button data-act="edit-cloud-reference" data-id="'+esc(r.id)+'">Edit</button><button data-act="duplicate-reference" data-id="'+esc(r.id)+'">Duplicate</button><button class="flat" data-act="delete-reference" data-id="'+esc(r.id)+'">Delete</button></div></div>';
  }).join('')+'</div><p class="muted" id="library-none" hidden>Nothing matches these filters.</p>':empty('Nothing here yet. Add your first post.'))+'</div>'+cloudReusables();
 };
-const libraryFilter={search:'',format:'',stage:'',category:''};
+const libraryFilter={search:'',format:'',stage:'',category:'',platform:''};
 const cloudOptions=(entries,selected)=>entries.map(([v,n])=>'<option value="'+esc(v)+'" '+(v===selected?'selected':'')+'>'+esc(n)+'</option>').join('');
 function cloudLibraryFilters(refs){
  const categories=[...new Set(refs.map(r=>r.metadata?.category).filter(Boolean))].sort();
  if(!categories.includes(libraryFilter.category))libraryFilter.category='';
  const select=(key,label,entries)=>'<select data-library="'+key+'" aria-label="'+label+'"><option value="">'+label+': all</option>'+cloudOptions(entries,libraryFilter[key])+'</select>';
- return '<div class="toolbar" style="margin-bottom:16px"><input type="search" data-library="search" id="library-search" placeholder="Search name, category or platform" aria-label="Search references" value="'+esc(libraryFilter.search)+'">'+select('format','Format',Object.entries(cloudFormats))+select('stage','Status',Object.entries(cloudStages))+select('category','Category',categories.map(c=>[c,c]))+'</div>';
+ return '<div class="toolbar" style="margin-bottom:16px"><input type="search" data-library="search" id="library-search" placeholder="Search name, text or category" aria-label="Search references" value="'+esc(libraryFilter.search)+'">'+select('format','Format',Object.entries(cloudFormats))+select('stage','Status',Object.entries(cloudStages))+select('category','Category',categories.map(c=>[c,c]))+select('platform','Platform',[...new Set(refs.flatMap(r=>r.metadata?.platforms||[]))].sort().map(p=>[p,p]))+'</div>';
 }
 // Filters hide cards in place so typing never loses focus.
 function applyLibraryFilter(){
  let shown=0;const cards=document.querySelectorAll('[data-ref]');
  for(const el of cards){
-  const d=el.dataset,match=d.search.includes(libraryFilter.search.trim().toLowerCase())&&['format','stage','category'].every(k=>!libraryFilter[k]||d[k]===libraryFilter[k]);
+  const d=el.dataset,match=d.search.includes(libraryFilter.search.trim().toLowerCase())&&['format','stage','category'].every(k=>!libraryFilter[k]||d[k]===libraryFilter[k])&&(!libraryFilter.platform||(d.platforms||'').split('|').includes(libraryFilter.platform));
   el.hidden=!match;if(match)shown++;
  }
  const none=$('library-none');if(none)none.hidden=shown>0||!cards.length;
@@ -237,7 +240,8 @@ document.addEventListener('click',async e=>{
   }
   return;
  }
- if(await studioRequest({type:act,id}))notify('Deleted.');
+ if(!await studioRequest({type:act,id}))return;
+ if(act==='delete-reference'||act==='delete-plan')offerUndo('Deleted.',{type:'undo-delete'});else notify('Deleted.');
 },true);
 function cloudHistory(r){
  if(!r.history?.length)return '';
@@ -254,7 +258,7 @@ function openCloudReference(r){
  const m=r?.metadata;
  dialogContext={kind:'cloud-reference',id:r?.id,revision:r?.revision,media:r?.media||[]};
  const options=(values,selected)=>Object.entries(values).map(([key,name])=>'<option value="'+esc(key)+'" '+(key===selected?'selected':'')+'>'+esc(name)+'</option>').join('');
- $('dialog-content').innerHTML='<form id="cloud-reference-form" class="stack"><h2 id="dialog-title">'+(r?.id?'Edit content reference':'Add content reference')+'</h2><p class="muted">'+(r?.id?'Editing a reference creates a new revision. Plans using an older revision will need review.':'Write the post and say where it is meant to go.')+'</p><label>Name<input id="cloud-ref-name" maxlength="100" required value="'+esc(r?.label||'')+'"></label><label>Post text (optional)<textarea id="cloud-ref-text" rows="7" maxlength="10000">'+esc(r?.text||'')+'</textarea></label>'+variantFields([...new Set([...(m?.platforms||[]),...Object.keys(r?.variants||{}),...state.accounts.map(a=>a.platform)])],r?.variants||{})+mediaField(r?.media||[])+'<label>Media link (optional)<input id="cloud-ref-link" type="url" maxlength="500" placeholder="https://" value="'+esc(r?.link||'')+'"></label><label>Category (optional)<input id="cloud-ref-category" maxlength="40" value="'+esc(m?.category||'')+'"></label><label>Content format<select id="cloud-ref-format" required><option value="">Choose format</option>'+options(cloudFormats,m?.format)+'</select></label><label>Planning status<select id="cloud-ref-stage">'+options(cloudStages,m?.stage||(draft&&page==='Create Post'?'ready':'draft'))+'</select></label><fieldset id="cloud-ref-platforms" class="checks"><legend>Intended platforms (optional)</legend>'+cloudChecks(platforms,m?.platforms||[])+'</fieldset><small>Leave all unticked for any platform. Ready means ready for planning.</small><div class="row between"><button type="button" data-dialog-close>Cancel</button><button type="submit" class="primary">Save reference</button></div>'+(r?.id?cloudHistory(r):'')+'<button type="button" class="flat" data-act="save-template">Save these details as a template</button></form>';
+ $('dialog-content').innerHTML='<form id="cloud-reference-form" class="stack"><h2 id="dialog-title">'+(r?.id?'Edit content reference':'Add content reference')+'</h2><p class="muted">'+(r?.id?'Editing a reference creates a new revision. Plans using an older revision will need review.':'Write the post and say where it is meant to go.')+'</p><label>Name<input id="cloud-ref-name" maxlength="100" required value="'+esc(r?.label||'')+'"></label><label>Post text (optional)<textarea id="cloud-ref-text" rows="7" maxlength="10000">'+esc(r?.text||'')+'</textarea></label>'+snippetPicker('hashtags','cloud-ref-text')+commentField('cloud-ref-comment',r?.comment||'')+variantFields([...new Set([...(m?.platforms||[]),...Object.keys(r?.variants||{}),...state.accounts.map(a=>a.platform)])],r?.variants||{})+mediaField(r?.media||[])+'<label>Media link (optional)<input id="cloud-ref-link" type="url" maxlength="500" placeholder="https://" value="'+esc(r?.link||'')+'"></label><label>Category (optional)<input id="cloud-ref-category" maxlength="40" value="'+esc(m?.category||'')+'"></label><label>Content format<select id="cloud-ref-format" required><option value="">Choose format</option>'+options(cloudFormats,m?.format)+'</select></label><label>Planning status<select id="cloud-ref-stage">'+options(cloudStages,m?.stage||(draft&&page==='Create Post'?'ready':'draft'))+'</select></label><fieldset id="cloud-ref-platforms" class="checks"><legend>Intended platforms (optional)</legend>'+cloudChecks(platforms,m?.platforms||[])+'</fieldset><small>Leave all unticked for any platform. Ready means ready for planning.</small><div class="row between"><button type="button" data-dialog-close>Cancel</button><button type="submit" class="primary">Save reference</button></div>'+(r?.id?cloudHistory(r):'')+'<button type="button" class="flat" data-act="save-template">Save these details as a template</button></form>';
  $('workspace-dialog').showModal();$('cloud-ref-name').focus();
 }
 createReference=()=>openCloudReference();
@@ -269,7 +273,7 @@ document.addEventListener('submit',async e=>{
  const c=dialogContext;if(c?.kind!=='cloud-reference')return;
  if(mediaUploading)return notify('Wait for the upload to finish.');
  const metadata=cloudMetadataInput(),old=c.id?state.library.find(x=>x.id===c.id):null;
- const text=$('cloud-ref-text').value,link=$('cloud-ref-link').value.trim();
+ const text=$('cloud-ref-text').value,link=$('cloud-ref-link').value.trim(),comment=$('cloud-ref-comment')?.value??old?.comment??'';
  const variants=Object.fromEntries(Array.from(e.target.querySelectorAll?.('[data-variant]')||[],el=>[el.dataset.variant,el.value]));
  const result=await studioRequest({type:c.id?'update-reference':'reference',id:c.id,revision:c.revision,label:$('cloud-ref-name').value,metadata,...(text!==(old?.text||'')&&{text}),...(link!==(old?.link||'')&&{link}),...(comment!==(old?.comment||'')&&{comment}),...(!sameVariants(variants,old?.variants)&&{variants}),...(JSON.stringify(c.media)!==JSON.stringify(old?.media||[])&&{media:c.media})});
  if(result){
@@ -334,7 +338,8 @@ document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b||b.disabled)return;
  const a=b.dataset.act;if(!['approve','cancel','restore','read-notifications','clear-notifications'].includes(a))return;
  e.stopImmediatePropagation();e.preventDefault();
- if(await studioRequest({type:a,id:b.dataset.id}))notify('Updated.');
+ if(!await studioRequest({type:a,id:b.dataset.id}))return;
+ if(a==='cancel')offerUndo('Plan cancelled.',{type:'restore',id:b.dataset.id});else notify('Updated.');
 },true);
 document.addEventListener('change',async e=>{
  const t=e.target;

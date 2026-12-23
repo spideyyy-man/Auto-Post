@@ -84,7 +84,7 @@ export function postLink(value){
 }
 // The post itself: an absent field is left as it was, an empty one is removed.
 function setPost(r,op){
- for(const [key,clean] of [['text',postText],['link',postLink]]){
+ for(const [key,clean] of [['text',postText],['link',postLink],['comment',postText]]){
   if(op[key]===undefined)continue;
   const v=clean(op[key]);if(v.trim())r[key]=v;else delete r[key];
  }
@@ -132,9 +132,9 @@ export function validateCampaign(c){
 const live=['review','planned','approved'];
 const timeOf=(p,t)=>t.at??p.at;
 const remember=(r,at)=>{
- r.history=[{revision:r.revision,label:r.label,metadata:r.metadata??null,at,text:r.text||'',link:r.link||'',...(r.variants&&{variants:r.variants})},...(r.history||[])].slice(0,10);
+ r.history=[{revision:r.revision,label:r.label,metadata:r.metadata??null,at,text:r.text||'',link:r.link||'',...(r.comment&&{comment:r.comment}),...(r.variants&&{variants:r.variants})},...(r.history||[])].slice(0,10);
  // Only the newest versions keep their post text, so history cannot fill the workspace.
- for(const h of r.history.slice(3)){delete h.text;delete h.link;delete h.variants}
+ for(const h of r.history.slice(3)){delete h.text;delete h.link;delete h.variants;delete h.comment}
 };
 // The engine only describes side effects; apply the safe, internal-only ones here.
 function applyRun(s,{run,effects},notice,now){
@@ -195,10 +195,10 @@ export function buildPlanningInsights(state,{now=Date.now}={}){
  }
  return {accounts:rows};
 }
+// Below the database limit of 8 MB.
+const size=v=>Buffer.byteLength(JSON.stringify(v));
 export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
  if(!op||typeof op!=='object')fail('Invalid command.');
- const s=structuredClone(state),sources=()=>({items});
- const notice=(s,text,plan)=>{if(s.prefs.notifications)s.notifications.unshift({id:randomUUID(),text,plan,at:now(),read:false});s.notifications=s.notifications.slice(0,200)};
  // Several changes saved as one: all of them apply, or none.
  if(op.type==='batch'){
   if(!Array.isArray(op.ops)||!op.ops.length||op.ops.length>100||op.ops.some(o=>!o||o.type==='batch'))fail('Choose between 1 and 100 changes at a time.');
@@ -208,6 +208,8 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
    return applyStudioCommand(s,o,{now,items});
   },state);
  }
+ const s=structuredClone(state),sources=()=>({items});
+ const notice=(s,text,plan)=>{if(s.prefs.notifications)s.notifications.unshift({id:randomUUID(),text,plan,at:now(),read:false});s.notifications=s.notifications.slice(0,200)};
    const label=v=>{if(typeof v!=='string'||!v.trim()||v.trim().length>100||/[\r\n]/.test(v))fail('Enter a short name without line breaks.');return v.trim()};
    const account=id=>s.accounts.find(a=>a.id===id);
    const ref=id=>[...s.library,...sources().items].find(r=>r.id===id);
@@ -257,8 +259,8 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
      const r=s.library.find(x=>x.id===op.id);
      if(!r||!Number.isSafeInteger(op.revision)||r.revision!==op.revision)fail('The content reference changed. Reload and try again.',409);
      const name=label(op.label),metadata=contentMetadata(op.metadata);
-     const post={text:r.text,link:r.link,variants:r.variants,media:r.media};setPost(post,op);
-     if(r.label===name&&JSON.stringify(r.metadata)===JSON.stringify(metadata)&&post.text===r.text&&post.link===r.link&&JSON.stringify(post.variants)===JSON.stringify(r.variants)&&JSON.stringify(post.media)===JSON.stringify(r.media))fail('No reference changes to save.');
+     const post={text:r.text,link:r.link,comment:r.comment,variants:r.variants,media:r.media};setPost(post,op);
+     if(r.label===name&&JSON.stringify(r.metadata)===JSON.stringify(metadata)&&post.text===r.text&&post.link===r.link&&post.comment===r.comment&&JSON.stringify(post.variants)===JSON.stringify(r.variants)&&JSON.stringify(post.media)===JSON.stringify(r.media))fail('No reference changes to save.');
      if(r.revision>=Number.MAX_SAFE_INTEGER)fail('Reference revision limit.');
      remember(r,now());
      setPost(r,op);r.label=name;r.metadata=metadata;r.type='Content metadata';r.eligible=metadata.stage==='ready';r.revision++;
@@ -270,7 +272,7 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
      if(!old?.metadata)fail('That version is not available. Reload and try again.',409);
      const saved={...old};remember(r,now());
      // Versions too old to hold post text leave the current text in place.
-     setPost(r,{text:saved.text,link:saved.link,...(saved.text!==undefined&&{variants:saved.variants||{}})});r.label=old.label;r.metadata=old.metadata;r.type='Content metadata';r.eligible=old.metadata.stage==='ready';r.revision++;
+     setPost(r,{text:saved.text,link:saved.link,...(saved.text!==undefined&&{variants:saved.variants||{},comment:saved.comment||''})});r.label=old.label;r.metadata=old.metadata;r.type='Content metadata';r.eligible=old.metadata.stage==='ready';r.revision++;
      break
     }
     case 'save-workflow':upsert(s.workflows,op.id,validateWorkflow(op.definition),20,'Workflow');break;
@@ -363,8 +365,8 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
     case 'clear-notifications':if(op.id===undefined)s.notifications=[];else remove(s.notifications,op.id,'Notification');break;
     default:fail('Unknown workspace command.');
    }
- // Below the database limit of 8 MB. A change that shrinks a full workspace still goes through.
- const size=v=>Buffer.byteLength(JSON.stringify(v));
+ // The undo copy gives way first. A change that shrinks a full workspace still goes through.
+ if(s.trash&&size(s)>3900000)delete s.trash;
  if(size(s)>4000000&&size(s)>size(state))fail('The workspace is full. Delete some content first.');
 
  return s;

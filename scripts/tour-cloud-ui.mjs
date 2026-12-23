@@ -59,6 +59,17 @@ function seed(){
   start(gate,4,{account:account('Main handle')});if(s.runs[0])run({type:'decide-run',id:s.runs[0].id,approved:false});
   start(gate,5,{account:account('Studio grid')});
  }
+ for(const [day,time] of [[1,'09:00'],[3,'17:30']])run({type:'save-slot',slot:{account:account('Founder profile'),day,time}});
+ run({type:'save-snippet',snippet:{kind:'hashtags',label:'Launch tags',text:'#planning #launch'}});
+ run({type:'save-snippet',snippet:{kind:'comment',label:'Notes link',text:'Full notes are linked here.'}});
+ // Six posted items with numbers, in two weekly slots, so the report has something to compare.
+ for(let i=0;i<6;i++){
+  const ref=ready[0],when=Math.ceil(now/DAY)*DAY-(7*(1+i%3)+i%2)*DAY+4*HOUR;
+  if(!run({type:'plan',mode:'shared',targets:[{account:account('Company news'),reference:ref.id,revision:s.library.find(r=>r.id===ref.id).revision}],when:'later',at:when,approval:false},when-DAY))continue;
+  const id=s.plans.at(-1).id;
+  run({type:'posted',id,account:account('Company news')},when);
+  run({type:'results',id,account:account('Company news'),results:{reach:900+i*40,likes:20+(i%2)*30,comments:3,clicks:8}});
+ }
  return s;
 }
 
@@ -204,6 +215,10 @@ async function dialogs(){
  await step('ai composer',async()=>{await reset('Create Post');await page.locator('[data-target]').nth(0).check();await tap('[data-step=next]');await page.fill('#post-text','We ship the new planner today.');await tap('.ai-help summary');await page.selectOption('[data-ai=action]','hooks');await tap('[data-act=ai-run]');await page.waitForSelector('[data-act=ai-use]');await shot('ai-composer')});
  await step('seo result',async()=>{await reset('SEO');await page.fill('[data-seo=source]','<title>Content planner for small marketing teams</title><h1>Content planner</h1><h3>Why</h3><img src="a.png"><p>A content planner keeps every account in one calendar. <a href="/x">click here</a></p>');await page.fill('[data-seo=keyword]','content planner');await page.fill('[data-seo=tags]','content planning, marketing');await page.fill('[data-seo=link]','https://example.invalid/planner');await page.fill('[data-seo="utm.source"]','linkedin');await tap('#seo-form button[type=submit]');await shot('seo-results')});
  await step('ads',async()=>{await reset('Ads');await page.fill('[data-ad=name]','Spring launch');await page.fill('[data-ad=audience]','Small marketing teams in India');await page.fill('[data-ad=budget]','500');await page.fill('[data-ad=link]','https://example.invalid/planner');await page.fill('[data-ad=primary]','Plan posts for every account, review them together and keep one calendar. '.repeat(2));await page.fill('[data-ad=headline]','One calendar for every account');await page.fill('[data-ad=description]','Built for small teams');await tap('[data-act=ad-add]');await tap('#ads-form button[type=submit]');await page.waitForSelector('text=Edit campaign');await page.setInputFiles('#ads-file',{name:'ads.csv',mimeType:'text/csv',buffer:Buffer.from(['"Ad name","Amount spent (INR)","Impressions","Link clicks","Results","Result indicator"','"Ad 1","1200.50","18000","240","12","lead"','"Ad 2","900","15000","","",""'].join('\n'))});await page.waitForSelector('#ads-results table');await shot('ads-filled')});
+ await step('repeat',async()=>{await reset('Create Post');await page.locator('[data-target]').nth(0).check();await tap('[data-step=next]');await page.selectOption('#shared',{index:1});await tap('[data-step=next]');await tap('[data-act=next-slot]');await page.selectOption('#repeat','month');await shot('composer-repeat')});
+ await step('bulk',async()=>{await reset('Approvals');await tap('[data-act=bulk-all]');await shot('approvals-bulk',false)});
+ await step('import preview',async()=>{await reset('Library');await page.selectOption('#import-mode','plan');await page.setInputFiles('#import-file',{name:'posts.csv',mimeType:'text/csv',buffer:Buffer.from('name,text,account,platform,date,time\nSpring teaser,Something new is coming,Founder profile,LinkedIn,,\nMissing text,,,,,\n')});await page.locator('#spreadsheet-card').scrollIntoViewIfNeeded();await page.locator('#spreadsheet-card').screenshot({path:out+'/'+mode+'-import-preview.png'});await overflow('import preview');await tap('[data-act=import-clear]')});
+ await step('results',async()=>{await reset('Analytics');await page.locator('#results-card').screenshot({path:out+'/'+mode+'-results-card.png'});await overflow('results')});
  await step('inbox',async()=>{await reset('Overview');await tap('#bell');await shot('inbox-button-lands-on',false)});
  if(mode.startsWith('mobile'))await step('more menu',async()=>{await reset('Overview');await tap('[data-act=more]');await shot('more-menu',false)});
  await step('keyboard focus',async()=>{await reset('Overview');for(let i=0;i<4;i++)await page.keyboard.press('Tab');await shot('keyboard-focus',false)});

@@ -169,6 +169,43 @@ try{
  assert.equal(row.payload.plans.at(-1).status,'posted');
  assert.equal(row.payload.plans.at(-1).targets[0].posted.url,'https://example.invalid/post/1');
  assert.equal(await page.locator('#due-now [data-act=mark-posted]').count(),0);
+ // Posting times, repeats, bulk changes, dragging, spreadsheets, undo and results.
+ await nav('Settings');await page.fill('#slot-time','09:00');await page.click('#slot-form button[type=submit]');await page.waitForSelector('[data-act=slot-delete]');
+ await nav('Create Post');await page.click('[data-target]');await page.click('[data-step=next]');
+ await page.fill('#post-text','Every week.');await page.fill('#post-comment','Link in the first comment.');await page.click('[data-step=next]');
+ await page.click('[data-act=next-slot]');assert.match(await page.inputValue('#time'),/T09:00$/);
+ await page.selectOption('#repeat','week');await page.fill('#repeat-count','3');await page.press('#repeat-count','Tab');await shot('repeat');
+ const before=row.payload.plans.length;
+ await page.click('[data-act=save-plan]');await page.waitForSelector('.appr-tabs');
+ const series=()=>row.payload.plans.slice(before);
+ assert.equal(series().length,3);assert.equal(series()[1].at-series()[0].at,7*86400000);
+ assert.equal(row.payload.library.at(-1).comment,'Link in the first comment.');
+ const statuses=()=>series().map(p=>p.status).join();
+ await page.click('[data-act=bulk-all]');await page.click('[data-act=bulk-approve]');await page.waitForSelector('text=changed.');assert.equal(statuses(),'approved,approved,approved');
+ await page.click('#appr-scheduled');for(const p of series())await page.check('[data-pick="'+p.id+'"]');
+ await page.click('[data-act=bulk-cancel]');await page.click('[data-act=bulk-cancel]');await page.waitForSelector('#undo-bar button');assert.equal(statuses(),'cancelled,cancelled,cancelled');
+ await page.click('#undo-bar button');await page.waitForSelector('#undo-bar',{state:'hidden'});await page.waitForFunction(n=>state.plans.slice(n).every(p=>p.status==='review'),before);
+ await nav('Calendar');await page.click('#cal-view-week');await page.evaluate(at=>{calDate=dayKey(at);render()},series()[0].at);
+ const moved=series()[0],day=await page.evaluate(at=>addDays(dayKey(at),1),moved.at);
+ await page.dragAndDrop('[data-drag^="'+moved.id+'|"]','.day[data-day="'+day+'"]');
+ await page.waitForFunction(([id,at])=>state.plans.find(p=>p.id===id).at===at,[moved.id,moved.at+86400000]);
+ await nav('Library');
+ await page.selectOption('#import-mode','plan');
+ const when=istTime(30);
+ await page.setInputFiles('#import-file',{name:'posts.csv',mimeType:'text/csv',buffer:Buffer.from('name,text,account,platform,date,time\nImported,From a sheet,Brand <b>,LinkedIn,'+when.slice(0,10)+','+when.slice(11)+'\nBroken,,,,,\n')});
+ await page.waitForSelector('text=Add text or a link.');await shot('import-preview');
+ await page.click('[data-act=import-run]');await page.waitForSelector('text=1 post imported.');assert.equal(row.payload.library.at(-1).label,'Imported');
+ const [exported]=await Promise.all([page.waitForEvent('download'),page.click('[data-act=csv-export]')]);assert.match(fs.readFileSync(await exported.path(),'utf8'),/From a sheet/);
+ await page.click('[data-act=snippet-edit]');await page.fill('#snippet-label','Tags');await page.fill('#snippet-text','#planning');await save();await closed();
+ const size=row.payload.library.length,newest='[data-id="'+row.payload.library.at(-1).id+'"]';
+ await page.click('[data-act=duplicate-reference]'+newest);await page.waitForFunction(n=>state.library.length===n+1,size);
+ const copy='[data-act=delete-reference][data-id="'+row.payload.library.at(-1).id+'"]';
+ await page.click(copy);await page.click(copy);await page.click('#undo-bar button');await page.waitForFunction(n=>state.library.length===n+1,size);
+ await nav('Analytics');await page.click('[data-act=results-edit]');await page.fill('[data-metric=likes]','12');await save();await closed();
+ assert.ok(row.payload.plans.some(p=>p.targets.some(t=>t.posted?.results?.likes===12)));await shot('results');
+ await page.setViewportSize({width:390,height:844});
+ for(const name of ['Library','Analytics','Approvals','Settings']){await nav(name);await shot('new-'+name.toLowerCase()+'-mobile');assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name+' overflows on a phone')}
+ await page.setViewportSize({width:1440,height:900});
  // Upload needs the app running on this computer.
  const dir=fs.mkdtempSync(os.tmpdir()+'/cos-browser-');
  const child=spawn(process.execPath,['scripts/start-local.mjs'],{env:{...process.env,COS_LOCAL_PORT:'4620',COS_LOCAL_DATA:dir+'/workspace.json'}});
