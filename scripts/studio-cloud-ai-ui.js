@@ -56,7 +56,8 @@ function aiPanel(d){
  return '<details class="ai-help"'+(aiOpen?' open':'')+'><summary>Write with AI</summary><div class="stack" id="ai-panel">'+aiPanelBody(d)+'</div></details>';
 }
 const settingsBeforeAi=settings;
-settings=()=>{if(!aiLoading)loadAi();return settingsBeforeAi()+'<section class="card stack" id="ai-card" style="margin-top:16px">'+aiCard()+'</section>'};
+// Loaded once: a late reply must not wipe what is being typed into the form.
+settings=()=>{if(!aiInfo||aiInfo.error)loadAi();return settingsBeforeAi()+'<section class="card stack" id="ai-card" style="margin-top:16px">'+aiCard()+'</section>'};
 document.addEventListener('toggle',e=>{if(e.target.classList?.contains('ai-help'))aiOpen=e.target.open},true);
 for(const type of ['input','change'])document.addEventListener(type,e=>{
  const t=e.target,key=t.dataset?.ai;

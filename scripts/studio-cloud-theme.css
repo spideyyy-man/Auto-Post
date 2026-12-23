@@ -201,6 +201,7 @@ dialog.panel h3{margin:var(--space-4) 0 var(--space-2)}
 
 .ai-help>summary{cursor:pointer;font-weight:600;padding:var(--space-2) 0}
 .ai-help .post-text{white-space:pre-wrap}
+.ai-help .card{box-shadow:none;padding:var(--space-3);gap:var(--space-2)}
 /* Account rows stay on one line where there is room. */
 .connection-list>.connection-row>div{flex:1 1 7rem}
 .connection-row button,.connection-row .choice{padding:var(--space-2);min-height:2.5rem;font-size:.875rem}
