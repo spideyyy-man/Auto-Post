@@ -293,7 +293,12 @@ try{
  }
  // The app on this computer: upload, platform text, reminders and time zone.
  const dir=fs.mkdtempSync(os.tmpdir()+'/cos-tour-');
- fs.writeFileSync(dir+'/workspace.json',JSON.stringify({version:1,payload:seeded}));
+ // Accounts and a plan for direct posting. Sign-in details are made up and nothing is ever sent.
+ let local=structuredClone(seeded);
+ for(const platform of ['Discord','Bluesky'])local=applyStudioCommand(local,{type:'account',platform,label:'Community room'});
+ const chat=local.accounts.at(-2),post=local.library.find(r=>r.metadata?.stage==='ready'&&!r.metadata.platforms.length);
+ local=applyStudioCommand(local,{type:'plan',mode:'shared',targets:[{account:chat.id,reference:post.id,revision:post.revision}],when:'later',at:Math.ceil(Date.now()/HOUR)*HOUR+2*HOUR,approval:false});
+ fs.writeFileSync(dir+'/workspace.json',JSON.stringify({version:1,payload:local}));
  const child=spawn(process.execPath,['scripts/start-local.mjs'],{env:{...process.env,COS_LOCAL_PORT:'4603',COS_LOCAL_DATA:dir+'/workspace.json'}});
  try{
   await new Promise(done=>child.stdout.once('data',done));
@@ -318,6 +323,39 @@ try{
     await page.selectOption('#pref-timezone','America/New_York');await page.waitForFunction(()=>state.prefs.timezone==='America/New_York');
     await reset('Calendar');await shot('calendar-new-york');
     await reset('Settings');await page.selectOption('#pref-timezone','Asia/Kolkata');await page.waitForFunction(()=>state.prefs.timezone==='Asia/Kolkata');
+   });
+   await step('settings sections',async()=>{await reset('Settings');await shot('settings-local-top',false);await tap('[data-jump="posting-card"]');await shot('settings-jump',false)});
+   await step('direct posting',async()=>{
+    await reset('Settings');await tap('#posting-card details summary');
+    await page.locator('#posting-card').screenshot({path:out+'/'+mode+'-posting-connect.png'});await overflow('posting connect');
+    const form=page.locator('#posting-card details[open] form');
+    if(await form.locator('[name=webhook]').count()){
+     await form.locator('[name=webhook]').fill('https://discord.com/api/webhooks/100000000000/'+'x'.repeat(40));await form.locator('button[type=submit]').click();
+     await page.waitForSelector('#posting-card [data-auto]');
+    }
+    await page.locator('#posting-card').screenshot({path:out+'/'+mode+'-posting-connected.png'});await overflow('posting connected');
+    await reset('Approvals');await tap('#appr-scheduled');await page.locator('[data-act=post-now]').first().scrollIntoViewIfNeeded();await shot('approvals-post-now',false);
+    await tap('[data-act=post-now]');await dialogShot('post-confirm');await tap('#workspace-dialog [data-dialog-close]');
+   });
+   await step('review page',async()=>{
+    await reset('Approvals');await tap('#appr-all');await tap('[data-act=bulk-all]');await shot('approvals-bulk-review',false);
+    const [file]=await Promise.all([page.waitForEvent('download'),tap('[data-act=bulk-review]')]);
+    await file.saveAs(out+'/'+mode+'-review.html');
+    const view=await page.context().newPage();
+    await view.setViewportSize(page.viewportSize());await view.setContent(fs.readFileSync(out+'/'+mode+'-review.html','utf8'));
+    await view.screenshot({path:out+'/'+mode+'-review-page.png'});
+    if(await view.evaluate(()=>document.documentElement.scrollWidth>innerWidth))note('['+mode+'] review page scrolls sideways');
+    await view.close();await tap('[data-act=bulk-all]');
+   });
+   await step('brands',async()=>{
+    await reset('Overview');await tap('#brand-switch');await dialogShot('brands');
+    await page.fill('[data-brand-form=create] input','Second brand '+mode);
+    await Promise.all([page.waitForURL('**/?brand=*'),tap('[data-brand-form=create] button')]);
+    await page.waitForSelector('#brand-switch');await shot('brand-new',false);
+    await tap('#brand-switch');await dialogShot('brands-two');
+    await Promise.all([page.waitForURL(url=>!url.search),tap('.brand-link >> nth=0')]);
+    await page.waitForFunction(()=>state.accounts.length);
+    if(mode.startsWith('mobile')){await tap('[data-act=more]');await shot('more-menu-local',false);await tap('#workspace-dialog [data-dialog-close]')}
    });
   }
  }finally{child.kill();fs.rmSync(dir,{recursive:true,force:true})}

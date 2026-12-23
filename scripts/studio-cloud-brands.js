@@ -37,6 +37,9 @@ document.addEventListener('submit',async e=>{
   openBrands();notify('Brand renamed.');
  }catch(err){$('dialog-error').textContent=err.message}
 },true);
+// Phones find it under More as well.
+const moreBeforeBrands=openMore;
+openMore=()=>{moreBeforeBrands();if(window.cosLocal)$('dialog-content').querySelector('.command-list')?.insertAdjacentHTML('beforeend','<button type="button" data-act="brands">Brands</button>')};
 const studioBeforeBrands=window.startCloudStudio;
 window.startCloudStudio=async()=>{
  const result=await studioBeforeBrands();

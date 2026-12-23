@@ -1,0 +1,41 @@
+# Features on your own computer
+
+Start the app with `start-local.cmd` and open http://127.0.0.1:4600. Everything is kept in the `data` folder.
+The app has no password: anyone who can use this computer can use it.
+
+## Brands
+The button at the top shows the open brand. Press it to switch, rename or add one (up to 20). Each brand has its own
+accounts, content, plans, media, posting connections and backup. What you had before is the first brand, and its
+files stay where they were. The AI connection is shared. Each browser tab keeps the brand it opened; reminders cover
+the brand on screen. Brands cannot be deleted from the app.
+
+## Posting from the app
+Settings, Direct posting. Add a planning account for the platform first. Nothing is sent until you connect it and
+press **Post now** and confirm, or switch on automatic posting.
+
+| Platform | What you need | Limits |
+| --- | --- | --- |
+| Bluesky | Handle and an app password (never your account password) | 300 characters; 4 pictures of 2 MB, or 1 MP4 |
+| Mastodon | Server name and an access token with `write:statuses` and `write:media` | 4 files; your server sets sizes and length |
+| Telegram channel | Bot token from @BotFather; the bot must be a channel administrator | 4096 characters, 1024 with media; pictures 10 MB, video 50 MB |
+| Discord | A channel webhook address | 2000 characters; 10 MB of files; mentions do not ping |
+
+The link is added under the text. The first comment is not posted.
+
+**Automatic posting** is off for each account until you turn it on. It sends approved plans at their time while the
+app is running. It skips anything that was due before you switched it on or more than an hour ago, never sends one
+post twice, and never retries when it cannot tell whether a post went through: check the platform, then use **Post
+again** if it did not. Restoring a backup switches it off.
+
+Sign-in details are kept in `posting.json` beside the brand's data. They are not shown in the app again and are not
+in backups. Disconnect deletes them. Claude, connected through MCP, cannot post.
+
+## Client review
+Approvals, select plans, **Make review page**. You get one HTML file with the posts, times and pictures (up to 5 MB
+each; videos up to 10 MB; 25 MB in all; larger files are listed by name). Send it yourself. It contains no scripts,
+and replies come back to you however you sent it.
+
+## Also here
+Content library with per-platform text, images and video; posting times, repeats and drag to reschedule; approvals
+and bulk changes; reminders and a calendar file; CSV import and export; results and best times; AI writing help with
+your own key; [Claude through MCP](connect-claude.md); backup and restore.

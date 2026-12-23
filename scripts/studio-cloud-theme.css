@@ -238,3 +238,11 @@ dialog .catalog-grid{grid-template-columns:minmax(0,1fr)}
  .report-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2)}
 }
 .card+.two.tool{margin-top:var(--section-gap)}
+/* Brands, direct posting and Settings sections */
+#brand-switch{max-width:14rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brand-link{display:inline-flex;align-items:center;min-height:2.5rem}
+.jump{margin-bottom:var(--space-4)}
+.post-account{border-top:1px solid var(--line);padding-top:var(--space-3)}
+.post-account summary,.post-account .choice{min-height:2.5rem;display:flex;align-items:center;cursor:pointer}
+#posting-card,#reminder-card,#slot-card,#ai-card,#media-card{scroll-margin-top:var(--space-4)}
+@media(max-width:680px){#brand-switch{max-width:8rem}}

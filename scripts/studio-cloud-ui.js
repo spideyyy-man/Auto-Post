@@ -11,7 +11,7 @@ render=()=>{
  for(const b of nav.querySelectorAll?.('.nav[data-page]')||[])if(!bottomTabs.includes(b.dataset.page))b.classList.add('nav-extra');
  nav.insertAdjacentHTML?.('beforeend','<button type="button" class="nav nav-more'+(bottomTabs.includes(page)?'':' active')+'" data-act="more" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><em>More</em></button>');
  const foot=document.querySelector('.bottom');
- if(foot&&!window.cosLocal)foot.innerHTML='<strong><span class="localdot"></span>Private workspace</strong><small>Signed in</small>';
+ if(foot)foot.innerHTML=window.cosLocal?'<strong><span class="localdot"></span>On this computer</strong><small>Data stays here</small>':'<strong><span class="localdot"></span>Private workspace</strong><small>Signed in</small>';
 };
 function openDialog(html,kind){
  dialogContext={kind};$('dialog-content').innerHTML=html;

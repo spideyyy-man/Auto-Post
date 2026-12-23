@@ -98,6 +98,16 @@ async function watchPosting(){
  if(before!==JSON.stringify(postInfo.log)&&!studioBusy&&!$('workspace-dialog').open&&['Overview','Calendar','Approvals'].includes(page))await studioRequest();
 }
 setInterval(watchPosting,30000);
+// Settings is long, so its sections are one press away.
+const sections=[['posting-card','Direct posting'],['reminder-card','Reminders'],['slot-card','Posting times'],['ai-card','AI'],['media-card','Media']];
+const settingsBeforeJumps=settings;
+settings=()=>(window.cosLocal?'<div class="row jump" role="group" aria-label="Settings sections">'+sections.map(([id,name])=>'<button type="button" data-jump="'+id+'">'+name+'</button>').join('')+'</div>':'')+settingsBeforeJumps();
+document.addEventListener('click',e=>{
+ const id=e.target.closest('button')?.dataset.jump;if(!id)return;
+ e.preventDefault();e.stopImmediatePropagation();
+ const card=$(id);if(card){card.tabIndex=-1;card.focus({preventScroll:true});card.scrollIntoView({block:'start'})}
+},true);
+connectionNote=a=>postInfo.connections[a.id]?'Connected for posting':'Not connected';
 const studioBeforePosting=window.startCloudStudio;
 window.startCloudStudio=async()=>{
  const result=await studioBeforePosting();
