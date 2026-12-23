@@ -33,6 +33,28 @@ composer=()=>{
  return html.replace('<label class="choice"><input type="checkbox" id="approval"',m=>extra+m);
 };
 
+// Moving a plan to other times, used by dragging and by the bulk action. Posted accounts are left alone.
+function retimeOp(p,times){
+ const left=p.targets.filter(t=>!t.posted),was=t=>times[t.account]??t.at??p.at,first=was(left[0]);
+ return {type:'update-plan',id:p.id,mode:p.mode,targets:left.map(t=>({account:t.account,reference:t.reference,revision:state.library.find(r=>r.id===t.reference)?.revision,...(was(t)!==first&&{at:was(t)})})),at:first,when:'later',approval:p.approval};
+}
+const onDay=(at,day)=>instantOf(day+'T'+zoneInput(at).slice(11),userZone());
+let dragged=null;
+document.addEventListener('dragstart',e=>{const el=e.target.closest?.('[data-drag]');if(!el)return;dragged=el.dataset.drag;e.dataTransfer.setData('text/plain',dragged);e.dataTransfer.effectAllowed='move'});
+document.addEventListener('dragend',()=>{dragged=null});
+document.addEventListener('dragover',e=>{if(dragged&&e.target.closest?.('.day[data-day]'))e.preventDefault()});
+document.addEventListener('drop',async e=>{
+ const cell=e.target.closest?.('.day[data-day]');if(!cell||!dragged)return;
+ e.preventDefault();
+ const [id,account]=dragged.split('|'),p=state.plans.find(x=>x.id===id),t=p?.targets.find(x=>x.account===account&&!x.posted);dragged=null;
+ if(!t)return;
+ if(p.stale)return notify('Open this post to change it first.');
+ const at=onDay(t.at??p.at,cell.dataset.day);
+ if(at===(t.at??p.at))return;
+ const bad=planError(at);if(bad)return notify(bad);
+ if(await studioRequest(retimeOp(p,{[account]:at})))notify('Moved to '+fmt(at)+'.'+(p.approval?' It needs approval again.':''));
+});
+
 let importFile='',importMode='draft';
 const readImport=()=>importPosts(importFile,state,{mode:importMode,zone:userZone(),now:Date.now(),platforms});
 function importPreview(){

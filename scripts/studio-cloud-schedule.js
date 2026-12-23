@@ -14,6 +14,7 @@ let calView=window.matchMedia?.('(max-width:680px)').matches?'week':'month',calD
 const button=(act,id,label,cls='',extra='')=>'<button type="button" class="'+cls+'" data-act="'+act+'" data-id="'+esc(id)+'" '+extra+'>'+label+'</button>';
 
 const platformAttr=id=>' data-platform="'+esc((acct(id)?.platform||'').toLowerCase())+'"';
+const dragAttr=e=>e.posted||e.at===null||e.plan.status==='draft'?'':' draggable="true" data-drag="'+esc(e.plan.id+'|'+e.account)+'"';
 // One entry per destination; a target time overrides the plan time.
 function entries(){
  return state.plans.filter(p=>p.status!=='cancelled').flatMap(p=>p.targets.map(t=>{
@@ -31,11 +32,11 @@ function statusTag(e){
 }
 function entryButton(e,date=false){
  const time=e.at===null?'No time':(date?fmt(e.at):clock(e.at));
- return '<button type="button" class="cal-entry'+(e.attention?' attention':'')+'" data-act="cal-entry" data-id="'+esc(e.plan.id)+'"'+platformAttr(e.account)+'><strong>'+esc(time)+'</strong><span>'+esc(accountName(e.account))+'</span><span>'+esc(e.name)+'</span>'+statusTag(e)+'</button>';
+ return '<button type="button" class="cal-entry'+(e.attention?' attention':'')+'" data-act="cal-entry" data-id="'+esc(e.plan.id)+'"'+dragAttr(e)+platformAttr(e.account)+'><strong>'+esc(time)+'</strong><span>'+esc(accountName(e.account))+'</span><span>'+esc(e.name)+'</span>'+statusTag(e)+'</button>';
 }
 // Month cells hold one line per post, two posts, then a count that opens the day.
 function monthChips(key,list){
- return list.slice(0,2).map(e=>{const name=accountName(e.account),time=clock(e.at);return '<button type="button" class="cal-entry chip'+(e.attention?' attention':'')+'" data-act="cal-entry" data-id="'+esc(e.plan.id)+'"'+platformAttr(e.account)+' title="'+esc(time+' · '+name+' · '+e.name)+'" aria-label="'+esc(time+', '+name+', '+e.name+(e.attention?', needs attention':''))+'">'+esc(time.replace(/ ?([ap])m/i,'$1')+' '+(acct(e.account)?.label||name))+'</button>'}).join('')+(list.length>2?button('cal-day',key,'+'+(list.length-2)+' more','link cal-more','aria-label="'+(list.length-2)+' more on '+esc(keyText(key,{dateStyle:'full'}))+'"'):'');
+ return list.slice(0,2).map(e=>{const name=accountName(e.account),time=clock(e.at);return '<button type="button" class="cal-entry chip'+(e.attention?' attention':'')+'" data-act="cal-entry" data-id="'+esc(e.plan.id)+'"'+dragAttr(e)+platformAttr(e.account)+' title="'+esc(time+' · '+name+' · '+e.name)+'" aria-label="'+esc(time+', '+name+', '+e.name+(e.attention?', needs attention':''))+'">'+esc(time.replace(/ ?([ap])m/i,'$1')+' '+(acct(e.account)?.label||name))+'</button>'}).join('')+(list.length>2?button('cal-day',key,'+'+(list.length-2)+' more','link cal-more','aria-label="'+(list.length-2)+' more on '+esc(keyText(key,{dateStyle:'full'}))+'"'):'');
 }
 const entryList=(list,none,date=true)=>list.length?'<div class="cal-list">'+list.map(e=>entryButton(e,date)).join('')+'</div>':empty(none);
 
@@ -45,7 +46,7 @@ calendar=()=>{
  const timed=all.filter(e=>e.at!==null),on=key=>timed.filter(e=>dayKey(e.at)===key),monthKey=calDate.slice(0,7);
  const inMonth=timed.filter(e=>dayKey(e.at).startsWith(monthKey)),today=dayKey(Date.now());
  let title=keyText(calDate,{month:'long',year:'numeric'}),body='';
- const dayCell=(key,label)=>'<div class="day'+(key===today?' today':'')+(on(key).length?'':' blank')+'">'+button('cal-day',key,esc(label),'link cal-date','aria-label="Open '+esc(keyText(key,{dateStyle:'full'}))+'"')+(calView==='month'?monthChips(key,on(key)):on(key).map(e=>entryButton(e)).join(''))+'</div>';
+ const dayCell=(key,label)=>'<div class="day'+(key===today?' today':'')+(on(key).length?'':' blank')+'" data-day="'+key+'">'+button('cal-day',key,esc(label),'link cal-date','aria-label="Open '+esc(keyText(key,{dateStyle:'full'}))+'"')+(calView==='month'?monthChips(key,on(key)):on(key).map(e=>entryButton(e)).join(''))+'</div>';
  if(calView==='day'){
   title=keyText(calDate,{dateStyle:'full'});
   const list=on(calDate),cols=[...new Set(list.map(e=>e.account))],times=[...new Set(list.map(e=>e.at))];
@@ -68,7 +69,7 @@ calendar=()=>{
   body=entryList(all.filter(e=>e.attention),'Nothing needs attention.');
  }
  const drafts=all.filter(e=>e.at===null);
- return '<div class="card stack"><div class="seg cal-tabs" role="group" aria-label="Calendar view">'+Object.entries(calViews).map(([k,n])=>button('cal-view',k,n,k===calView?'selected':'','id="cal-view-'+k+'" aria-pressed="'+(k===calView)+'"')).join('')+'</div><div class="row between"><h2 aria-live="polite">'+esc(title)+'</h2>'+(calView==='attention'?'':'<div class="toolbar">'+button('cal-move','-1','‹','','id="cal-prev" aria-label="Previous"')+button('cal-move','0','Today','','id="cal-today"')+button('cal-move','1','›','','id="cal-next" aria-label="Next"')+'</div>')+'</div>'+scope.controls+body+'<small>Times are '+esc(userZone())+'.</small></div>'+(drafts.length?'<div class="card stack"><h2>Drafts without a time</h2>'+entryList(drafts,'',false)+'</div>':'');
+ return '<div class="card stack"><div class="seg cal-tabs" role="group" aria-label="Calendar view">'+Object.entries(calViews).map(([k,n])=>button('cal-view',k,n,k===calView?'selected':'','id="cal-view-'+k+'" aria-pressed="'+(k===calView)+'"')).join('')+'</div><div class="row between"><h2 aria-live="polite">'+esc(title)+'</h2>'+(calView==='attention'?'':'<div class="toolbar">'+button('cal-move','-1','‹','','id="cal-prev" aria-label="Previous"')+button('cal-move','0','Today','','id="cal-today"')+button('cal-move','1','›','','id="cal-next" aria-label="Next"')+'</div>')+'</div>'+scope.controls+body+'<small>Times are '+esc(userZone())+'.'+(calView==='week'||calView==='month'?' Drag a post to another day, or open it to set a new time.':'')+'</small></div>'+(drafts.length?'<div class="card stack"><h2>Drafts without a time</h2>'+entryList(drafts,'',false)+'</div>':'');
 };
 function moveCalendar(step){
  if(!step){calDate=dayKey(Date.now());return}

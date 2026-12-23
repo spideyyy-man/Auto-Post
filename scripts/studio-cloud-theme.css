@@ -23,6 +23,14 @@ button.primary{box-shadow:0 8px 18px -10px var(--action-primary)}
 thead th{letter-spacing:.02em;background:var(--surface-subtle)}
 tbody tr[data-platform]>th{box-shadow:inset 4px 0 var(--platform)}
 
+/* Posting times, bulk changes and undo */
+.targets button{min-height:2.5rem}.bulk{padding:var(--space-3) 0}.bulk input[type=number]{width:6rem}
+.pick{display:grid;place-items:center;min-width:2.5rem;min-height:2.5rem}.pick input{width:1.25rem;height:1.25rem}
+#undo-bar{position:fixed;left:1rem;bottom:max(1rem,env(safe-area-inset-bottom));z-index:21;display:flex;gap:1rem;align-items:center;padding:.6rem 1rem;border-radius:14px;background:var(--action-primary);color:#fff;max-width:calc(100vw - 2rem)}
+#undo-bar[hidden]{display:none}#undo-bar button{min-height:2.5rem}
+.cal-entry[draggable=true]{cursor:grab}
+@media(max-width:680px){#undo-bar{bottom:calc(5.5rem + env(safe-area-inset-bottom));right:1rem;justify-content:space-between}}
+
 /* Calendar */
 .cal-tabs{flex-wrap:wrap;margin:0}.cal-tabs button{flex:1 1 auto}
 .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
