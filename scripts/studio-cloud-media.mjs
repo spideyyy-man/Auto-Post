@@ -37,7 +37,7 @@ export function createMediaHandler({dir,used}){
   if(url.pathname==='/api/media'&&req.method==='POST'){
    const declared=req.headers['content-type'],types=Object.values(mediaTypes);
    if(!own||!types.includes(declared))return json(own?415:403,{error:'Choose a JPEG, PNG, GIF or WebP image, or an MP4, MOV or WebM video.'});
-   const limit=mediaLimit(Object.keys(mediaTypes)[types.indexOf(declared)].replace(/^/,'x.'));
+   const limit=mediaLimit(Object.keys(mediaTypes)[types.indexOf(declared)]);
    const tooBig={error:'This file is too large. Images can be up to 10 MB and videos up to 200 MB.'};
    if(Number(req.headers['content-length'])>limit)return json(413,tooBig);
    fs.mkdirSync(dir,{recursive:true});
