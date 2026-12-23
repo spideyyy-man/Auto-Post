@@ -129,6 +129,11 @@ try{
  assert.equal(row.payload.campaigns[0].name,'Launch <b>');
  await page.setInputFiles('#ads-file',{name:'ads.csv',mimeType:'text/csv',buffer:Buffer.from('Ad name,Amount spent (INR),Impressions,Link clicks\nA,100,1000,20\n')});
  await page.waitForSelector('text=2%');await shot('ads');
+ // Another zone changes what is shown, not when a post goes out.
+ await nav('Settings');const planned=row.payload.plans[0].at;
+ await page.selectOption('#pref-timezone','America/New_York');await page.waitForFunction(()=>state.prefs.timezone==='America/New_York');
+ await nav('Calendar');await page.waitForSelector('text=Times are America/New_York');assert.equal(row.payload.plans[0].at,planned);
+ await nav('Settings');await page.selectOption('#pref-timezone','Asia/Kolkata');await page.waitForFunction(()=>state.prefs.timezone==='Asia/Kolkata');
  await nav('Overview');
  // Write a post, plan it, approve it, copy it and record that it went out.
  await dark(false);await page.setViewportSize({width:1440,height:900});

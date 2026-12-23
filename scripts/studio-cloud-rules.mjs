@@ -3,6 +3,10 @@ import {validateWorkflow,startRun,decideRun,retryRun,cancelRun} from './studio-c
 import {validateVoice} from './studio-cloud-intelligence.mjs';
 export const platforms=['LinkedIn','YouTube','Instagram','Facebook','Threads','X','TikTok','Pinterest','Reddit','Discord','Slack','Telegram','Bluesky','Mastodon','Twitch','Kick','Google Business Profile','Dribbble','Lemmy','Farcaster','Nostr','VK','Medium','Dev.to','Hashnode','WordPress','Listmonk','Moltbook','Whop','Skool','MeWe','Tumblr','LinkedIn Page','Instagram Standalone','TikTok Business'];
 const fail=(m,code=400)=>{throw Object.assign(Error(m),{code})};
+export function isTimeZone(value){
+ if(typeof value!=='string'||value.length>60||!/^[A-Za-z][\w+\/-]*$/.test(value))return false;
+ try{new Intl.DateTimeFormat('en',{timeZone:value});return true}catch{return false}
+}
 // Character limits are advisory; the page shows the same numbers.
 export const postLimits={X:280,Bluesky:300,Threads:500,Mastodon:500,Pinterest:500,'Google Business Profile':1500,Discord:2000,Instagram:2200,'Instagram Standalone':2200,TikTok:2200,'TikTok Business':2200,LinkedIn:3000,'LinkedIn Page':3000,Telegram:4096,YouTube:5000,Reddit:40000,Slack:40000,Facebook:63206};
 export const contentFormats=['text','image','video','carousel','link','other'];
@@ -244,7 +248,7 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
     case 'save-campaign':upsert(s.campaigns??=[],op.id,validateCampaign(op.campaign),20,'Campaign');break;
     case 'delete-campaign':remove(s.campaigns??[],op.id,'Campaign');break;
     case 'enable':{const a=account(op.id);if(!a||typeof op.value!=='boolean')fail('Account setting could not be saved.');a.enabled=op.value;break}
-    case 'preference':{if(!['approval','notifications'].includes(op.key)||typeof op.value!=='boolean')fail('Preference could not be saved.');s.prefs[op.key]=op.value;break}
+    case 'preference':{const ok=op.key==='timezone'?isTimeZone(op.value):['approval','notifications'].includes(op.key)&&typeof op.value==='boolean';if(!ok)fail('Preference could not be saved.');s.prefs[op.key]=op.value;break}
     case 'rename-account':{const a=existing(op.id),name=label(op.label);uniqueName(name,a);a.label=name;break}
     case 'group-account':{const a=existing(op.id);if(typeof op.group!=='string'||op.group.trim().length>40||/[\r\n]/.test(op.group))fail('Enter a group name of up to 40 characters.');if(op.group.trim())a.group=op.group.trim();else delete a.group;break}
     case 'delete-account':dropTargets('account',op.id,'account');remove(s.accounts,op.id,'Account');break;

@@ -304,8 +304,8 @@ savePlan=async()=>{
  const d=draft,targets=d.targets.map(account=>{const reference=d.mode==='shared'?d.shared:d.individual[account];return {account,reference,revision:state.library.find(r=>r.id===reference)?.revision}});
  if(targets.some(t=>!t.reference||!Number.isSafeInteger(t.revision)))return notify('Choose a current content reference for each account.');
  if(targets.some(t=>!cloudReferenceFits(state.library.find(r=>r.id===t.reference),acct(t.account))))return notify('Choose references ready for planning and intended for each selected platform.');
- const at=d.when==='later'?Date.parse(d.time+'+05:30'):null;
- if(d.when==='later'&&(!Number.isFinite(at)||at<Date.now()+900000))return notify('Choose a time at least 15 minutes from now (IST).');
+ const at=d.when==='later'?fromInput(d.time):null;
+ if(d.when==='later'&&(!Number.isFinite(at)||at<Date.now()+900000))return notify('Choose a time at least 15 minutes from now.');
  const result=await studioRequest({type:'plan',mode:d.mode,targets,at,when:d.when,approval:d.approval});
  if(result){draft=null;goto(d.when==='draft'?'Overview':d.approval?'Approvals':'Calendar');notify('Plan saved.')}
 };
@@ -327,6 +327,7 @@ document.addEventListener('change',async e=>{
  const t=e.target;
  let op=null;
  if(t.dataset.enable)op={type:'enable',id:t.dataset.enable,value:t.checked};
+ else if(t.id==='pref-timezone')op={type:'preference',key:'timezone',value:t.value};
  else if(t.id==='pref-approval'||t.id==='pref-notifications')op={type:'preference',key:t.id==='pref-approval'?'approval':'notifications',value:t.checked};
  if(!op)return;
  e.stopImmediatePropagation();if(!await studioRequest(op))render();

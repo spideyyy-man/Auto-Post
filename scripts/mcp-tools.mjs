@@ -31,7 +31,8 @@ export function createMcpHandler({base,fetcher=fetch}){
    try{return await app(build(state),version)}catch(e){if(e.status!==409||attempt)throw e}
   }
  }
- const iso=ms=>ms?new Date(ms).toISOString():null;
+ // The instant, and the same moment as the user reads it in the app.
+ const when=(ms,zone='Asia/Kolkata')=>ms?{time:new Date(ms).toISOString(),localTime:new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:zone}).format(ms),timeZone:zone}:{time:null};
  const item=r=>({id:r.id,name:r.label,stage:r.metadata?.stage??'',platforms:r.metadata?.platforms??[],text:r.text??'',link:r.link??''});
  async function call(name,args){
   if(name==='create_draft'){
@@ -54,9 +55,9 @@ export function createMcpHandler({base,fetcher=fetch}){
   const content=id=>state.library.find(x=>x.id===id);
   if(name==='list_accounts')return state.accounts.map(a=>({platform:a.platform,name:a.label,enabled:a.enabled}));
   if(name==='list_library')return state.library.map(item);
-  if(name==='list_plans')return state.plans.map(p=>({id:p.id,status:p.status,needsReview:p.stale,targets:p.targets.map(t=>({account:account(t.account),content:content(t.reference)?.label,time:iso(t.at??p.at),posted:Boolean(t.posted)}))}));
+  if(name==='list_plans')return state.plans.map(p=>({id:p.id,status:p.status,needsReview:p.stale,targets:p.targets.map(t=>({account:account(t.account),content:content(t.reference)?.label,...when(t.at??p.at,state.prefs.timezone),posted:Boolean(t.posted)}))}));
   return state.plans.filter(p=>['approved','planned'].includes(p.status)).flatMap(p=>p.targets.filter(t=>!t.posted&&(t.at??p.at)<=Date.now())
-   .map(t=>({account:account(t.account),content:content(t.reference)?.label,text:content(t.reference)?.text??'',time:iso(t.at??p.at),needsReview:p.stale})));
+   .map(t=>({account:account(t.account),content:content(t.reference)?.label,text:content(t.reference)?.text??'',...when(t.at??p.at,state.prefs.timezone),needsReview:p.stale})));
  }
  // JSON-RPC over MCP's initialize handshake. Returns null for notifications.
  return async function handle({id,method,params}){

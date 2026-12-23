@@ -1,7 +1,8 @@
 // Loaded after studio-cloud-client.js: calendar, dashboard, plan editing and account management.
-const DAY=86400000,IST=19800000;
-const istInput=ms=>ms?new Date(ms+IST).toISOString().slice(0,16):'';
-const fromInput=v=>Date.parse(v+'+05:30');
+const DAY=86400000;
+const userZone=()=>state.prefs.timezone||'Asia/Kolkata';
+const zoneInput=ms=>ms?wallTime(ms,userZone()):'';
+const fromInput=v=>instantOf(v,userZone());
 const dayKey=ms=>new Intl.DateTimeFormat('en-CA',{timeZone:state.prefs.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).format(ms);
 const clock=ms=>new Date(ms).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:state.prefs.timezone});
 const addDays=(key,n)=>new Date(Date.parse(key+'T00:00Z')+n*DAY).toISOString().slice(0,10);
@@ -48,7 +49,7 @@ calendar=()=>{
  if(calView==='day'){
   title=keyText(calDate,{dateStyle:'full'});
   const list=on(calDate),cols=[...new Set(list.map(e=>e.account))],times=[...new Set(list.map(e=>e.at))];
-  body=list.length?'<div class="tablewrap" role="region" aria-label="Day schedule" tabindex="0"><table><thead><tr><th scope="col">Time (IST)</th>'+cols.map(id=>'<th scope="col"'+platformAttr(id)+'>'+esc(accountName(id))+'</th>').join('')+'</tr></thead><tbody>'+times.map(at=>'<tr><th scope="row">'+esc(clock(at))+'</th>'+cols.map(id=>'<td>'+list.filter(e=>e.at===at&&e.account===id).map(e=>entryButton(e)).join('')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':empty('Nothing scheduled on this day.');
+  body=list.length?'<div class="tablewrap" role="region" aria-label="Day schedule" tabindex="0"><table><thead><tr><th scope="col">Time</th>'+cols.map(id=>'<th scope="col"'+platformAttr(id)+'>'+esc(accountName(id))+'</th>').join('')+'</tr></thead><tbody>'+times.map(at=>'<tr><th scope="row">'+esc(clock(at))+'</th>'+cols.map(id=>'<td>'+list.filter(e=>e.at===at&&e.account===id).map(e=>entryButton(e)).join('')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':empty('Nothing scheduled on this day.');
  }else if(calView==='week'){
   const start=weekStart(calDate),days=Array.from({length:7},(_,i)=>addDays(start,i));
   title=keyText(start,{day:'numeric',month:'short'})+' – '+keyText(days[6],{day:'numeric',month:'short',year:'numeric'});
@@ -67,7 +68,7 @@ calendar=()=>{
   body=entryList(all.filter(e=>e.attention),'Nothing needs attention.');
  }
  const drafts=all.filter(e=>e.at===null);
- return '<div class="card stack"><div class="seg cal-tabs" role="group" aria-label="Calendar view">'+Object.entries(calViews).map(([k,n])=>button('cal-view',k,n,k===calView?'selected':'','id="cal-view-'+k+'" aria-pressed="'+(k===calView)+'"')).join('')+'</div><div class="row between"><h2 aria-live="polite">'+esc(title)+'</h2>'+(calView==='attention'?'':'<div class="toolbar">'+button('cal-move','-1','‹','','id="cal-prev" aria-label="Previous"')+button('cal-move','0','Today','','id="cal-today"')+button('cal-move','1','›','','id="cal-next" aria-label="Next"')+'</div>')+'</div>'+scope.controls+body+'<small>Times are IST.</small></div>'+(drafts.length?'<div class="card stack"><h2>Drafts without a time</h2>'+entryList(drafts,'',false)+'</div>':'');
+ return '<div class="card stack"><div class="seg cal-tabs" role="group" aria-label="Calendar view">'+Object.entries(calViews).map(([k,n])=>button('cal-view',k,n,k===calView?'selected':'','id="cal-view-'+k+'" aria-pressed="'+(k===calView)+'"')).join('')+'</div><div class="row between"><h2 aria-live="polite">'+esc(title)+'</h2>'+(calView==='attention'?'':'<div class="toolbar">'+button('cal-move','-1','‹','','id="cal-prev" aria-label="Previous"')+button('cal-move','0','Today','','id="cal-today"')+button('cal-move','1','›','','id="cal-next" aria-label="Next"')+'</div>')+'</div>'+scope.controls+body+'<small>Times are '+esc(userZone())+'.</small></div>'+(drafts.length?'<div class="card stack"><h2>Drafts without a time</h2>'+entryList(drafts,'',false)+'</div>':'');
 };
 function moveCalendar(step){
  if(!step){calDate=dayKey(Date.now());return}
@@ -141,6 +142,8 @@ approvals=()=>{
 };
 
 const baseSettings=settings;
+const zoneChoices=()=>[...new Set([userZone(),'Asia/Kolkata','UTC',...(Intl.supportedValuesOf?.('timeZone')||[])])].sort();
+const zonePicker=()=>'<label>Time zone<select id="pref-timezone">'+cloudOptions(zoneChoices().map(z=>[z,z]),userZone())+'</select></label><small>Every time is shown and typed in this zone. Scheduled posts keep the same moment.</small>';
 settings=()=>{
  const row=a=>'<div class="connection-row"'+platformAttr(a.id)+'>'+icon(a.platform)+'<div><strong>'+esc(a.label)+'</strong><br><small>Not connected'+(a.enabled?'':' · disabled')+'</small></div><label class="choice"><input type="checkbox" data-enable="'+esc(a.id)+'" '+(a.enabled?'checked':'')+'>Enabled</label>'+button('rename-account',a.id,'Rename','','aria-label="Rename '+esc(a.label)+'"')+button('group-account',a.id,'Group','','aria-label="Set group for '+esc(a.label)+'"')+button('delete-account',a.id,'Delete','flat','aria-label="Delete '+esc(a.label)+'"')+'</div>';
  const list=[...new Set(state.accounts.map(a=>a.platform))].sort().map(p=>{
@@ -150,7 +153,7 @@ settings=()=>{
  const session=window.cosLocal
   ?'<section class="card stack" style="margin-top:16px"><h2>Backup</h2><p class="muted">Your work is stored only on this computer. Keep a copy somewhere else.</p><div class="row">'+button('download-backup','','Download backup')+'</div><form id="restore-form" class="stack"><label>Restore from a backup file<input type="file" id="restore-file" accept=".json,application/json" required></label><div class="row"><button type="submit">Restore from backup</button></div></form></section>'
   :'<div class="card row between" style="margin-top:16px"><span class="muted">Signed in to your private workspace.</span><button type="button" data-act="sign-out">Sign out</button></div>';
- return baseSettings().replace(/<div class="connection-list"[\s\S]*?(?=<details class="catalog")/,()=>'<div class="connection-list" style="margin-top:20px">'+list+'</div>')+session;
+ return baseSettings().replace(/<small>Time zone<\/small>[\s\S]*?Applies to new plans\.<\/small>/,zonePicker).replace(/<div class="connection-list"[\s\S]*?(?=<details class="catalog")/,()=>'<div class="connection-list" style="margin-top:20px">'+list+'</div>')+session;
 };
 function openAccount(a,kind){
  if(!a)return;
@@ -163,8 +166,8 @@ function openEntryDialog(p){
  if(!p)return;
  dialogContext={kind:'reschedule',id:p.id};
  const open=p.status!=='posted';
- const rows=p.targets.map(t=>targetBlock(p,t)+(t.posted?'':'<label>New time for '+esc(accountName(t.account))+'<input type="datetime-local" data-new-time="'+esc(t.account)+'" required value="'+esc(istInput(t.at??p.at))+'"></label>')).join('');
- $('dialog-content').innerHTML='<form id="reschedule-form" class="stack"><h2 id="dialog-title">'+(open?'Reschedule':'Posted plan')+'</h2><p>'+statusTag({plan:p,posted:!open,attention:entries().some(e=>e.plan.id===p.id&&e.attention)})+'</p>'+(p.note?'<p><strong>Changes requested:</strong> '+esc(p.note)+'</p>':'')+rows+(open?'<small>Times are IST, at least 15 minutes ahead.'+(p.approval?' The plan returns to review.':'')+'</small>':'')+'<p id="dialog-error" role="alert"></p><div class="row between"><button type="button" data-dialog-close>Close</button>'+(open?'<button type="submit" class="primary">Save new time</button>':'')+'</div><div class="row">'+(open?button('edit-plan',p.id,'Edit in composer'):'')+button('view-plan',p.id,'Open in approvals','flat')+'</div></form>';
+ const rows=p.targets.map(t=>targetBlock(p,t)+(t.posted?'':'<label>New time for '+esc(accountName(t.account))+'<input type="datetime-local" data-new-time="'+esc(t.account)+'" required value="'+esc(zoneInput(t.at??p.at))+'"></label>')).join('');
+ $('dialog-content').innerHTML='<form id="reschedule-form" class="stack"><h2 id="dialog-title">'+(open?'Reschedule':'Posted plan')+'</h2><p>'+statusTag({plan:p,posted:!open,attention:entries().some(e=>e.plan.id===p.id&&e.attention)})+'</p>'+(p.note?'<p><strong>Changes requested:</strong> '+esc(p.note)+'</p>':'')+rows+(open?'<small>Times are '+esc(userZone())+', at least 15 minutes ahead.'+(p.approval?' The plan returns to review.':'')+'</small>':'')+'<p id="dialog-error" role="alert"></p><div class="row between"><button type="button" data-dialog-close>Close</button>'+(open?'<button type="submit" class="primary">Save new time</button>':'')+'</div><div class="row">'+(open?button('edit-plan',p.id,'Edit in composer'):'')+button('view-plan',p.id,'Open in approvals','flat')+'</div></form>';
  $('workspace-dialog').showModal();
 }
 // A small dialog with one field, used for the post link and the change note.
@@ -179,7 +182,7 @@ function editPlan(p){
  if(!p||['cancelled','posted'].includes(p.status))return notify('This plan is no longer available.');
  // Accounts already posted stay as they are.
  const left=p.targets.filter(t=>!t.posted),shared=left[0]?.reference||'';
- draft={editing:p.id,signature:signature(p),mode:p.mode,targets:left.map(t=>t.account),shared,individual:Object.fromEntries(left.map(t=>[t.account,t.reference])),when:p.when,time:istInput(p.at),times:Object.fromEntries(left.filter(t=>t.at&&t.at!==p.at).map(t=>[t.account,istInput(t.at)])),approval:p.approval};
+ draft={editing:p.id,signature:signature(p),mode:p.mode,targets:left.map(t=>t.account),shared,individual:Object.fromEntries(left.map(t=>[t.account,t.reference])),when:p.when,time:zoneInput(p.at),times:Object.fromEntries(left.filter(t=>t.at&&t.at!==p.at).map(t=>[t.account,zoneInput(t.at)])),approval:p.approval};
  step=0;
  if(left.some(t=>!acct(t.account)?.enabled))notify('Disabled accounts are left out if you save this plan.');
  goto('Create Post');
@@ -193,7 +196,7 @@ composer=()=>{
  }
  return (d.editing?'<p class="tag warn" style="margin-bottom:12px">Editing a saved plan. Approved plans return to review.</p>':'')+html;
 };
-function planError(at){return !Number.isSafeInteger(at)||at<Date.now()+900000?'Choose times at least 15 minutes from now (IST).':''}
+function planError(at){return !Number.isSafeInteger(at)||at<Date.now()+900000?'Choose times at least 15 minutes from now ('+userZone()+').':''}
 savePlan=async()=>{
  if(!draft?.targets.length)return notify('Choose at least one account.');
  const d=draft,current=d.editing&&state.plans.find(p=>p.id===d.editing);
@@ -273,8 +276,10 @@ document.addEventListener('submit',async e=>{
   const p=state.plans.find(x=>x.id===c.id);if(!p)return error('This plan is no longer available.');
   const inputs=Array.from(document.querySelectorAll('[data-new-time]')),left=p.targets.filter(t=>!t.posted);
   // Unchanged times save nothing, unless the plan needs a fresh review.
-  if(!p.stale&&inputs.every(el=>el.value===istInput(left.find(t=>t.account===el.dataset.newTime)?.at??p.at))){$('workspace-dialog').close();return notify('No changes to save.')}
-  const times=Object.fromEntries(inputs.map(el=>[el.dataset.newTime,fromInput(el.value)]));
+  if(!p.stale&&inputs.every(el=>el.value===zoneInput(left.find(t=>t.account===el.dataset.newTime)?.at??p.at))){$('workspace-dialog').close();return notify('No changes to save.')}
+  // An untouched field keeps its instant, which its text cannot express when clocks go back.
+  const was=id=>left.find(t=>t.account===id)?.at??p.at;
+  const times=Object.fromEntries(inputs.map(el=>{const id=el.dataset.newTime;return [id,el.value===zoneInput(was(id))?was(id):fromInput(el.value)]}));
   const bad=Object.values(times).map(planError).find(Boolean);if(bad)return error(bad);
   first=times[left[0].account];
   // The current revision goes along, so a plan whose content changed can return to review.
