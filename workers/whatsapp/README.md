@@ -1,28 +1,21 @@
-# WhatsApp notification worker
+# WhatsApp service
 
-Self-hosted sender built on [Baileys](https://github.com/WhiskeySockets/Baileys) (npm `baileys`, pinned 7.3.0). Baileys is unofficial and not affiliated with WhatsApp: the linked number can be restricted or banned. Use a number you can afford to lose, and message only people who asked for it.
+Self-hosted sender built on [Baileys](https://github.com/WhiskeySockets/Baileys) (npm `baileys`, pinned 7.3.0). Baileys is unofficial and not affiliated with WhatsApp: the linked number can be restricted or banned. Use a number you can afford to lose, and message only people who expect it.
 
-## Run
-
-Requires Node 22.13 or later.
-
-```sh
-npm install
-WA_TOKEN=<random, 32+ characters> WA_ALLOWLIST=<digits,digits> npm start
-```
-
-On first start, scan the QR code from WhatsApp, Settings, Linked devices. No lockfile is committed yet; commit the one `npm install` creates.
+The full start (`start.cmd` or `start.sh`) runs it for the app. It stays unlinked until you accept the risk in Settings and scan the QR code.
 
 | Variable | Default | Meaning |
 | - | - | - |
-| `WA_TOKEN` | required | Bearer token |
-| `WA_ALLOWLIST` | empty | Country code plus number, digits only, comma separated. Empty sends nothing |
-| `WA_HOST` | `127.0.0.1` | Bind address. Anything else needs a TLS proxy in front |
+| `WA_TOKEN` | required | Bearer token, 32+ characters |
+| `WA_HOST` | `127.0.0.1` | Bind address. Anything else needs a private network or a TLS proxy in front |
 | `WA_PORT` | `3021` | Port |
 | `WA_DATA_DIR` | `./sessions` | Session keys and send records. Secret; keep outside version control |
 
 ## API
 
-`POST /send` with `Authorization: Bearer <token>`, `Idempotency-Key: <8-100 characters>` and body `{"to":"<digits>","text":"..."}`.
+Every request needs `Authorization: Bearer <token>`.
 
-The response `state` is `accepted`, `blocked` (nothing sent) or `uncertain` (check the chat; the same key is never sent again). Each recipient is limited to 5 messages per hour. Run one instance per session folder.
+- `GET /status`, `POST /link`, `POST /unlink`, `GET /groups`
+- `POST /send` with `Idempotency-Key: <8-100 characters>` and body `{"to":"<digits, group id or self>","text":"..."}`
+
+The send `state` is `accepted`, `blocked` (nothing sent) or `uncertain` (check the chat; the same key is never sent again). Limits are 5 messages per recipient and 20 in total per hour. Run one instance per session folder.

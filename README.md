@@ -1,6 +1,6 @@
 # LinkedIn agent
 
-The planning app (Content OS) is described in [docs/features.md](docs/features.md).
+The planning app (Content OS) is described in [docs/features.md](docs/features.md). To run it on your own computer with Postiz and WhatsApp, see [docs/install.md](docs/install.md).
 
 A personal LinkedIn agent for Ahamed's professional portfolio. It analyses posts, impressions, engagement, followers and audience, writes a weekly report with what to do next and when, plans 2-3 posts a week, and schedules them once he approves. The skill is `D:\spideyy\.account\claude\skills\linkedin\SKILL.md` (`/linkedin`).
 

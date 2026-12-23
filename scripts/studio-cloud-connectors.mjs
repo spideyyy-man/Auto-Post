@@ -5,9 +5,10 @@ const clean=(state,detail,extra)=>({state,detail,...extra});
 // Statuses that mean the server refused before doing anything. Everything else is unknown.
 const refused=new Set([400,401,402,403,404,413,422,429]);
 
-function safeBase(value){
+// trusted: extra host names the operator allows over plain http (the Postiz container in the local stack).
+function safeBase(value,trusted=[]){
  try{
-  const u=new URL(value),loopback=['127.0.0.1','[::1]','localhost'].includes(u.hostname);
+  const u=new URL(value),loopback=['127.0.0.1','[::1]','localhost',...trusted].includes(u.hostname);
   if((u.protocol!=='https:'&&!(u.protocol==='http:'&&loopback))||u.username||u.password||u.search||u.hash)return null;
   return u.href.replace(/\/+$/,'');
  }catch{return null;}
@@ -17,8 +18,16 @@ const options=extra=>({redirect:'error',signal:AbortSignal.timeout(15000),...ext
 // ledger: Map-like (get/set/delete), may be async; set() returning false means another caller holds the key.
 // Pass a persistent one in production: Postiz has no idempotency key, so this record is the only thing that
 // stops a second submit of the same revision to the same channel.
-export function createPostizPublisher({baseUrl,apiKey,fetcher=fetch,enabled=false,dryRun=true,ledger=new Map()}={}){
- const base=safeBase(baseUrl),on=enabled===true&&!!base&&!!apiKey,live=dryRun===false;
+// Postiz refuses its own address when a provider reads it back on a self-hosted install, so a file it stored
+// on this computer is referred to by its path inside the upload folder, which Postiz reads from disk.
+function mediaRef(file){
+ const local=/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/uploads(\/.+)$/.exec(file.path);
+ return local?{id:'cos-'+file.id,path:local[1]}:{id:file.id,path:file.path};
+}
+export const postizMedia=['image/jpeg','image/png','image/gif','image/webp','video/mp4'];
+
+export function createPostizPublisher({baseUrl,apiKey,fetcher=fetch,enabled=false,dryRun=true,ledger=new Map(),trusted,media=false}={}){
+ const base=safeBase(baseUrl,trusted),on=enabled===true&&!!base&&!!apiKey,live=dryRun===false;
 
  async function listChannels(){
   if(!on)return clean('blocked','Postiz publishing is disabled.',{channels:[]});
@@ -31,12 +40,15 @@ export function createPostizPublisher({baseUrl,apiKey,fetcher=fetch,enabled=fals
  }
 
  // post: {id,revision,content,approved:true}. channel: an entry from listChannels(). settings: provider fields
- // Postiz requires for that platform (x needs who_can_reply_post, for example). Text only.
+ // Postiz requires for that platform (x needs who_can_reply_post, for example). post.assets ({name,type,bytes()})
+ // are uploaded first, and only when the publisher was created with media:true.
  async function schedule({post,channel,date,settings={}}={}){
   if(!on)return clean('blocked','Postiz publishing is disabled.');
   if(post?.approved!==true)return clean('blocked','Only an approved post can be scheduled.');
   if(!post.id||!Number.isInteger(post.revision)||typeof post.content!=='string'||!post.content.trim())return clean('blocked','Post needs an id, revision and text.');
-  if(post.assets?.length)return clean('blocked','Media upload is not supported by this adapter.');
+  const assets=post.assets??[];
+  if(assets.length&&!media)return clean('blocked','Media upload is not supported by this adapter.');
+  if(assets.some(f=>!postizMedia.includes(f.type)))return clean('blocked','Postiz takes JPEG, PNG, GIF, WebP and MP4 files only.');
   if(typeof channel?.id!=='string'||!channel.id||!channel.platform||channel.disabled)return clean('blocked','Choose an enabled channel.');
   const at=new Date(date).getTime();
   if(!(at>Date.now()))return clean('blocked','Schedule date must be in the future.');
@@ -46,10 +58,24 @@ export function createPostizPublisher({baseUrl,apiKey,fetcher=fetch,enabled=fals
   if(!live)return clean('blocked','Dry run; nothing was submitted.',{dryRun:true});
   if(await ledger.set(key,{state:'uncertain'})===false)return clean('uncertain','Another attempt holds this post; check Postiz. Not sent again.',{duplicate:true});
   const unknown=()=>clean('uncertain','Outcome unknown; check the Postiz calendar before any other attempt.');
+  const image=[];
+  try{
+   for(const f of assets){
+    const form=new FormData();form.append('file',new Blob([f.bytes()],{type:f.type}),f.name);
+    const r=await fetcher(base+'/public/v1/upload',options({method:'POST',signal:AbortSignal.timeout(300000),headers:{authorization:apiKey},body:form}));
+    const file=r.ok?await r.json():null;
+    if(typeof file?.id!=='string'||typeof file.path!=='string')throw Error();
+    image.push(mediaRef(file));
+   }
+  }catch{await ledger.delete(key);return clean('blocked','Postiz did not take a file. Nothing was scheduled.');}
   try{
    const r=await fetcher(base+'/public/v1/posts',options({method:'POST',headers:{authorization:apiKey,'content-type':'application/json'},
-    body:JSON.stringify({type:'schedule',date:new Date(at).toISOString(),shortLink:false,tags:[],posts:[{integration:{id:channel.id},value:[{content:post.content,image:[]}],settings:{...settings,__type:channel.platform}}]})}));
-   if(refused.has(r.status)){await ledger.delete(key);return clean('blocked','Postiz refused the post (HTTP '+r.status+').');}
+    body:JSON.stringify({type:'schedule',date:new Date(at).toISOString(),shortLink:false,tags:[],posts:[{integration:{id:channel.id},value:[{content:post.content,image}],settings:{...settings,__type:channel.platform}}]})}));
+   if(refused.has(r.status)){
+    await ledger.delete(key);
+    let why='';try{const m=(await r.json())?.msg??'';if(typeof m==='string'&&m)why=' '+m.slice(0,200)}catch{}
+    return clean('blocked','Postiz refused the post (HTTP '+r.status+').'+why);
+   }
    if(!r.ok)return unknown();
    const body=await r.json(),postId=Array.isArray(body)?body.find(x=>x?.integration===channel.id)?.postId:null;
    if(typeof postId!=='string'||!postId)return unknown();
@@ -57,7 +83,17 @@ export function createPostizPublisher({baseUrl,apiKey,fetcher=fetch,enabled=fals
    return clean('accepted','Postiz accepted the schedule; publication is not verified.',{postId});
   }catch{return unknown();}
  }
- return {enabled:on,dryRun:!live,listChannels,schedule};
+ // What became of scheduled posts: id, state (QUEUE, PUBLISHED, ERROR, DRAFT) and the public address.
+ async function listPosts(from,to){
+  if(!on)return clean('blocked','Postiz publishing is disabled.',{posts:[]});
+  try{
+   const r=await fetcher(base+'/public/v1/posts?'+new URLSearchParams({startDate:new Date(from).toISOString(),endDate:new Date(to).toISOString()}),options({method:'GET',headers:{authorization:apiKey}}));
+   const body=r.ok?await r.json():null;
+   if(!Array.isArray(body?.posts))return clean('blocked','Postiz did not return its posts.',{posts:[]});
+   return clean('accepted','Posts listed.',{posts:body.posts});
+  }catch{return clean('blocked','Postiz could not be reached.',{posts:[]});}
+ }
+ return {enabled:on,dryRun:!live,listChannels,schedule,listPosts};
 }
 
 // "A plan is waiting for approval" notices. Fixed text, never post content. A channel exists only when the

@@ -9,9 +9,9 @@ const fail=(m,code=400)=>{throw Object.assign(Error(m),{code})};
 const plain=v=>v.toLowerCase().replace(/[^a-z]/g,'');
 // Planning platform names whose Postiz identifier differs.
 const aliases={googlebusinessprofile:'gmb',farcaster:'wrapcast'};
-const fits=(channel,account)=>plain(channel.platform)===(aliases[plain(account.platform)]??plain(account.platform));
+export const fits=(channel,account)=>plain(channel.platform).replace(/(?<=.)(standalone|page)$/,'')===(aliases[plain(account.platform)]??plain(account.platform));
 // Fields Postiz requires for a text post. Platforms needing more are refused by Postiz and reported as blocked.
-const platformSettings={x:{who_can_reply_post:'everyone'}};
+export const platformSettings={x:{who_can_reply_post:'everyone'}};
 
 export function createStudioPublisher({url,publishableKey,writeCapability,env={},fetcher=fetch}){
  const secret=/^[0-9a-f]{64}$/i.test(env.COS_SECRETS_KEY||'')?Buffer.from(env.COS_SECRETS_KEY,'hex'):null;

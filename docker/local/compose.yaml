@@ -1,0 +1,133 @@
+# The whole app on one computer. Started by start.cmd / start.sh, which create .env and providers.env.
+# Every published port is bound to 127.0.0.1; databases and the WhatsApp service publish none.
+name: content-os-local
+services:
+  app:
+    image: docker.io/library/node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
+    init: true
+    restart: unless-stopped
+    user: "${COS_UID:-1000}:${COS_GID:-1000}"
+    working_dir: /app
+    command: ["node","scripts/start-local.mjs"]
+    environment:
+      COS_LOCAL_BIND: 0.0.0.0
+      COS_POSTIZ_URL: http://postiz:5000/api
+      COS_POSTIZ_WEB: http://localhost:4007
+      COS_WA_URL: http://whatsapp:3021
+      COS_WA_TOKEN: ${WA_TOKEN:?run start.cmd or start.sh}
+      COS_MCP_SCRIPT: ${COS_ROOT:-.}/scripts/mcp-server.mjs
+    ports: ["127.0.0.1:4600:4600"]
+    volumes: ["../../scripts:/app/scripts:ro","../../data:/app/data"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:4600/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+  whatsapp:
+    build: ../../workers/whatsapp
+    image: content-os/whatsapp:local
+    init: true
+    restart: unless-stopped
+    environment:
+      WA_TOKEN: ${WA_TOKEN:?run start.cmd or start.sh}
+    volumes: ["wa-sessions:/sessions"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3021/status',{headers:{authorization:'Bearer '+process.env.WA_TOKEN}}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+  postiz:
+    image: ghcr.io/gitroomhq/postiz-app:v2.30.1@sha256:4c5e1c1e76aeaddb4ce15361267ea992115201a602a65dad8e6858ecba23b9ab
+    restart: unless-stopped
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      temporal: {condition: service_healthy}
+    # Your own developer app keys for each platform. See docs/install.md.
+    env_file: [providers.env]
+    environment:
+      MAIN_URL: http://localhost:4007
+      FRONTEND_URL: http://localhost:4007
+      NEXT_PUBLIC_BACKEND_URL: http://localhost:4007/api
+      BACKEND_INTERNAL_URL: http://localhost:3000
+      DATABASE_URL: postgresql://cos_postiz:${POSTIZ_DB_PASSWORD:?run start.cmd or start.sh}@postgres:5432/cos_postiz
+      REDIS_URL: redis://redis:6379
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: default
+      JWT_SECRET: ${POSTIZ_JWT_SECRET:?run start.cmd or start.sh}
+      IS_GENERAL: "true"
+      DISABLE_REGISTRATION: "false"
+      RUN_CRON: "true"
+      # Sign-in cookies over plain http on this computer.
+      NOT_SECURED: "true"
+      STORAGE_PROVIDER: local
+      UPLOAD_DIRECTORY: /uploads
+      NEXT_PUBLIC_UPLOAD_DIRECTORY: /uploads
+      NEXT_PUBLIC_UPLOAD_STATIC_DIRECTORY: uploads
+    ports: ["127.0.0.1:4007:5000"]
+    volumes: ["postiz-config:/config","postiz-uploads:/uploads"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:5000/api/auth/can-register').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 300s
+  postgres:
+    image: docker.io/library/postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cos_admin
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?run start.cmd or start.sh}
+      POSTIZ_DB_PASSWORD: ${POSTIZ_DB_PASSWORD:?run start.cmd or start.sh}
+      TEMPORAL_DB_PASSWORD: ${TEMPORAL_DB_PASSWORD:?run start.cmd or start.sh}
+    command: ["postgres","-c","shared_buffers=32MB"]
+    volumes: ["pg-data:/var/lib/postgresql/data","./init-postgres.sh:/docker-entrypoint-initdb.d/10-content-os.sh:ro"]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U cos_admin -d postgres && test -f /var/lib/postgresql/data/content-os-initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  redis:
+    image: docker.io/library/redis:7.2@sha256:6a8e28edea75d4d5e9c98447447cc6c69f5ddb451f79177b10d76e877a6bdee5
+    restart: unless-stopped
+    command: ["redis-server","--appendonly","yes","--maxmemory-policy","noeviction"]
+    volumes: ["redis-data:/data"]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  temporal:
+    image: docker.io/temporalio/auto-setup:1.28.1@sha256:607d68caa111338d754771efb876c92dfcdae06d056e4530bb31cd0f37406e6a
+    restart: unless-stopped
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_SEEDS: postgres
+      POSTGRES_USER: cos_temporal
+      POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:?run start.cmd or start.sh}
+      DBNAME: cos_temporal
+      VISIBILITY_DBNAME: cos_visibility
+      SKIP_DB_CREATE: "true"
+      ENABLE_ES: "false"
+      DEFAULT_NAMESPACE: default
+      # The SQL store holds only three text attributes; Postiz adds its two at start.
+      SKIP_ADD_CUSTOM_SEARCH_ATTRIBUTES: "true"
+      TEMPORAL_ADDRESS: temporal:7233
+    healthcheck:
+      test: ["CMD-SHELL","temporal operator namespace describe --namespace default --address temporal:7233 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 60
+volumes:
+  wa-sessions:
+  pg-data:
+  redis-data:
+  postiz-config:
+  postiz-uploads:
