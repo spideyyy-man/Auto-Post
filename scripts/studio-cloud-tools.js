@@ -87,3 +87,53 @@ function batches(groups){
  if(ops.length)out.push(ops);
  return out;
 }
+const metricNames=['reach','likes','comments','shares','clicks'];
+// Posted items, newest first. "when" is the planned time, or when it was marked posted if it had none.
+function postedItems(state){
+ return state.plans.flatMap(p=>p.targets.filter(t=>t.posted).map(t=>({key:p.id+'|'+t.account,plan:p.id,account:t.account,reference:t.reference,url:t.posted.url||'',results:t.posted.results||null,
+  when:p.when==='later'?t.at??p.at:t.posted.at}))).sort((a,b)=>b.when-a.when);
+}
+function resultsSheet(state,zone){
+ return csvText([['key','platform','account','post','posted','link',...metricNames],...postedItems(state).map(x=>{
+  const a=state.accounts.find(y=>y.id===x.account);
+  return [x.key,a?.platform,a?.label,state.library.find(r=>r.id===x.reference)?.label,wallTime(x.when,zone).replace('T',' '),x.url,...metricNames.map(m=>x.results?.[m]??'')];
+ })]);
+}
+// Rows are matched by the key from the downloaded sheet, or by the link to the post.
+function importResults(text,state){
+ const table=csvTable(text);
+ if(!metricNames.some(m=>table.names.includes(m)))return {error:'No reach, likes, comments, shares or clicks column found.'};
+ const items=postedItems(state),ops=[],errors=[];
+ table.rows.forEach((row,i)=>{
+  const item=items.find(x=>x.key===row.key?.trim())||items.find(x=>x.url&&x.url===row.link?.trim()),results={};
+  let bad=false;
+  for(const m of metricNames){const v=(row[m]||'').replace(/[,\s]/g,'');if(!v)continue;const n=Number(v);if(Number.isSafeInteger(n)&&n>=0&&n<=1e12)results[m]=n;else bad=true}
+  if(!Object.keys(results).length&&!bad)return;
+  if(!item)errors.push('Row '+(i+2)+': no posted item has this key or link.');
+  else if(bad)errors.push('Row '+(i+2)+': use whole numbers.');
+  else ops.push({type:'results',id:item.plan,account:item.account,results});
+ });
+ return {ops,errors};
+}
+// Averages per group, each over the posts that have that number.
+function averages(items,label){
+ const groups=new Map();
+ for(const x of items){const k=label(x);groups.set(k,[...(groups.get(k)||[]),x])}
+ return [...groups].map(([name,list])=>({name,n:list.length,...Object.fromEntries(metricNames.map(m=>{const v=list.map(x=>x.results[m]).filter(Number.isFinite);return [m,v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length):null]}))}));
+}
+const engagement=r=>{const v=['likes','comments','shares','clicks'].map(m=>r[m]).filter(Number.isFinite);return v.length?v.reduce((a,b)=>a+b,0):null};
+// A time slot counts only with 3 or more posts, and a platform only with 2 or more such slots to compare.
+function bestTimes(items,platformOf,zone){
+ const out=[];
+ for(const platform of [...new Set(items.map(x=>platformOf(x.account)).filter(Boolean))].sort()){
+  const slots=new Map();
+  for(const x of items){
+   const e=platformOf(x.account)===platform?engagement(x.results):null;if(e===null)continue;
+   const wall=wallTime(x.when,zone),hour=Math.floor(Number(wall.slice(11,13))/3)*3,day=new Date(wall.slice(0,10)+'T00:00Z').getUTCDay(),k=day+'-'+hour;
+   slots.set(k,[...(slots.get(k)||[]),e]);
+  }
+  const rows=[...slots].filter(([,v])=>v.length>=3).map(([k,v])=>{const [day,hour]=k.split('-').map(Number);return {day,hour,n:v.length,average:Math.round(v.reduce((a,b)=>a+b,0)/v.length)}}).sort((a,b)=>b.average-a.average||b.n-a.n);
+  if(rows.length>1)out.push({platform,rows:rows.slice(0,3)});
+ }
+ return out;
+}

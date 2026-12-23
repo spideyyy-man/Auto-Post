@@ -28,9 +28,9 @@ const media=v=>must(JSON.stringify(postMedia(v))===JSON.stringify(v));
 const variants=v=>must(JSON.stringify(postVariants(v))===JSON.stringify(v));
 
 const account=shape({id,platform:oneOf(...platforms),label:str(100),enabled:bool},{connected:oneOf(false),group:str(40)});
-const reference=shape({id,label:str(100),type:str(40)},{revision:int,metadata,eligible:bool,text,link,variants,media,
- history:list(shape({revision:int,label:str(100),metadata:orNull(metadata),at:int},{text,link,variants}),10)});
-const target=shape({account:id,reference:id},{revision:int,at:int,posted:shape({at:int},{url:link})});
+const reference=shape({id,label:str(100),type:str(40)},{revision:int,metadata,eligible:bool,text,link,comment:text,variants,media,
+ history:list(shape({revision:int,label:str(100),metadata:orNull(metadata),at:int},{text,link,comment:text,variants}),10)});
+const target=shape({account:id,reference:id},{revision:int,at:int,posted:shape({at:int},{url:link,results:v=>{must(JSON.stringify(postResults(v))===JSON.stringify(v))}})});
 const plan=shape({id,mode:oneOf('shared','individual'),targets:list(target,150),at:orNull(int),when:oneOf('draft','later','now'),approval:bool,
  status:oneOf('draft','review','planned','approved','changes','cancelled','posted'),created:int},{note:str(500)});
 const notification=shape({id,text:str(500),at:int,read:bool},{plan:orNull(id)});

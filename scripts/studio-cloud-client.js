@@ -271,7 +271,7 @@ document.addEventListener('submit',async e=>{
  const metadata=cloudMetadataInput(),old=c.id?state.library.find(x=>x.id===c.id):null;
  const text=$('cloud-ref-text').value,link=$('cloud-ref-link').value.trim();
  const variants=Object.fromEntries(Array.from(e.target.querySelectorAll?.('[data-variant]')||[],el=>[el.dataset.variant,el.value]));
- const result=await studioRequest({type:c.id?'update-reference':'reference',id:c.id,revision:c.revision,label:$('cloud-ref-name').value,metadata,...(text!==(old?.text||'')&&{text}),...(link!==(old?.link||'')&&{link}),...(!sameVariants(variants,old?.variants)&&{variants}),...(JSON.stringify(c.media)!==JSON.stringify(old?.media||[])&&{media:c.media})});
+ const result=await studioRequest({type:c.id?'update-reference':'reference',id:c.id,revision:c.revision,label:$('cloud-ref-name').value,metadata,...(text!==(old?.text||'')&&{text}),...(link!==(old?.link||'')&&{link}),...(comment!==(old?.comment||'')&&{comment}),...(!sameVariants(variants,old?.variants)&&{variants}),...(JSON.stringify(c.media)!==JSON.stringify(old?.media||[])&&{media:c.media})});
  if(result){
   $('workspace-dialog').close();
   const last=state.library.at(-1);
@@ -310,7 +310,7 @@ analytics=()=>{
   const a=scope.accounts.find(x=>x.id===r.id),formats=Object.entries(r.formats).filter(([,n])=>n>0).map(([f,n])=>cloudFormats[f]+': '+n).join(', ');
   return '<tr><td data-label="Account">'+esc(a.label)+'<br><small>'+esc(a.platform+(a.enabled?'':' / disabled'))+'</small></td><td data-label="Ready content">'+esc(r.readyReferences)+'</td><td data-label="Legacy">'+esc(r.legacyReferences)+'</td><td data-label="Ready formats">'+esc(formats||'None')+'</td><td data-label="Format guidance">'+esc(r.formatGuidance?.documented??0)+' documented / '+esc(r.formatGuidance?.review??0)+' review / '+esc(r.formatGuidance?.unknown??0)+' unknown</td><td data-label="Open posts">'+esc(open(r))+'</td><td data-label="Needs attention">'+esc(r.attention)+'</td></tr>';
  }).join('')+'</tbody></table></div>':empty('Add a planning account to see content coverage.'))+'</div>';
- return group+stats+detail+'<p class="muted report-note">No performance data is available. Views and engagement need a connected account.</p>';
+ return group+stats+detail+'<p class="muted report-note">No performance data is available from your accounts. Results here are the numbers you enter.</p>';
 };
 savePlan=async()=>{
  if(!draft?.targets.length)return notify('Choose at least one account.');

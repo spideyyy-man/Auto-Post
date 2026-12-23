@@ -76,3 +76,28 @@ async function runImport(){
  render();notify(done===total?plural(added,'post')+' imported.':'Stopped after '+plural(added,'post')+'. Import the remaining rows again.');
 }
 
+// Results typed or imported for posted items.
+function resultsSection(){
+ const items=postedItems(state),have=items.filter(x=>x.results),zone=userZone(),title=m=>m[0].toUpperCase()+m.slice(1);
+ const num=v=>v===null?'–':esc(v.toLocaleString('en-IN'));
+ const table=(name,head,rows)=>'<h3>'+name+'</h3><div class="tablewrap" role="region" aria-label="'+name+'" tabindex="0"><table><thead><tr><th>'+head+'</th><th>Posts</th>'+metricNames.map(m=>'<th>'+title(m)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr><th scope="row">'+esc(r.name)+'</th><td>'+r.n+'</td>'+metricNames.map(m=>'<td>'+num(r[m])+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+ let report='';
+ if(have.length){
+  const best=bestTimes(have,id=>acct(id)?.platform,zone),hourText=h=>String(h).padStart(2,'0')+':00';
+  report='<p class="muted">Averages per post, from the numbers you entered.</p>'+table('By platform','Platform',averages(have,x=>acct(x.account)?.platform||'Removed account'))+table('By account','Account',averages(have,x=>accountName(x.account)))+table('By month','Month',averages(have,x=>wallTime(x.when,zone).slice(0,7)))+
+   '<h3>Best times</h3>'+(best.length?best.map(b=>'<p><strong>'+esc(b.platform)+'</strong></p><ul>'+b.rows.map(r=>'<li>'+weekdays[r.day]+' '+hourText(r.hour)+'–'+hourText(r.hour+3)+': '+num(r.average)+' likes, comments, shares and clicks per post ('+r.n+' posts)</li>').join('')+'</ul>').join('')+'<small>From your own posts only, so treat small samples with care. Times are the planned ones, in '+esc(zone)+'.</small>':'<p class="muted">Not enough results yet. A platform needs at least two time slots with 3 posts each.</p>');
+ }
+ const rows=items.slice(0,30).map(x=>{const name=state.library.find(r=>r.id===x.reference)?.label||'Removed reference';return '<li><span><strong>'+esc(name)+'</strong> <small>'+esc(accountName(x.account)+' · '+fmt(x.when))+(x.results?' · '+esc(metricNames.filter(m=>m in x.results).map(m=>m+' '+x.results[m]).join(', ')):'')+'</small></span><button type="button" data-act="results-edit" data-id="'+esc(x.key)+'" aria-label="'+(x.results?'Edit':'Add')+' results for '+esc(name+', '+accountName(x.account))+'">'+(x.results?'Edit results':'Add results')+'</button></li>'}).join('');
+ return sectionCard('results-card','<h2>Results</h2>'+(items.length?'<div class="row"><button type="button" data-act="results-sheet">Download results sheet (CSV)</button><label>Import a filled sheet<input type="file" id="results-file" accept=".csv,text/csv"></label></div><div id="results-problems" role="alert"></div>'+report+'<h3>Posted items</h3><ul class="targets">'+rows+'</ul>'+(items.length>30?'<small>The newest 30 are listed. Use the sheet for older ones.</small>':''):empty('Mark a post as posted, then add its numbers here.')));
+}
+const analyticsBeforeResults=analytics;
+analytics=()=>analyticsBeforeResults()+resultsSection();
+names.Analytics='Reports';
+pages.find(p=>p[0]==='Analytics')[2]='What is planned, and how your posts did.';
+function openResults(key){
+ const x=postedItems(state).find(y=>y.key===key);if(!x)return;
+ dialogContext={kind:'results',id:x.plan,account:x.account};
+ $('dialog-content').innerHTML='<form id="results-form" class="stack"><h2 id="dialog-title">Results</h2><p class="muted">'+esc(accountName(x.account))+'. Leave a field empty if you do not have the number.</p>'+metricNames.map(m=>'<label>'+m[0].toUpperCase()+m.slice(1)+'<input type="number" min="0" step="1" data-metric="'+m+'" value="'+esc(x.results?.[m]??'')+'"></label>').join('')+'<p id="dialog-error" role="alert"></p><div class="row between"><button type="button" data-dialog-close>Cancel</button><button type="submit" class="primary">Save</button></div></form>';
+ $('workspace-dialog').showModal();
+}
+
