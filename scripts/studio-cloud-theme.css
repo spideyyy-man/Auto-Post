@@ -201,6 +201,13 @@ dialog.panel h3{margin:var(--space-4) 0 var(--space-2)}
 
 .ai-help>summary{cursor:pointer;font-weight:600;padding:var(--space-2) 0}
 .ai-help .post-text{white-space:pre-wrap}
+#view>.two.tool{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:start}
+@media(max-width:1050px){#view>.two.tool{grid-template-columns:minmax(0,1fr)}}
+.tool>*,.tool .card{min-width:0}
+.checks{list-style:none;padding:0;margin:0}.checks li{padding:var(--space-2) 0;border-top:1px solid var(--line)}
+.serp,.social-card{border:1px solid var(--line);border-radius:8px;padding:var(--space-3);overflow-wrap:anywhere}
+.serp-title{font-size:1.125rem;color:var(--action-primary)}.serp p,.social-card p{margin:4px 0 0}
+.social-image{display:grid;place-items:center;aspect-ratio:1.91;border:1px dashed var(--line);border-radius:6px;color:var(--muted);margin-bottom:var(--space-2)}
 .snippet{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--canvas,transparent);border:1px solid var(--line);border-radius:8px;padding:var(--space-3);font-size:.8125rem;margin:0}
 .ai-help .card{box-shadow:none;padding:var(--space-3);gap:var(--space-2)}
 /* Account rows stay on one line where there is room. */

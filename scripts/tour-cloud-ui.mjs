@@ -89,7 +89,7 @@ async function listen(port,extra){
 const servers=[await listen(4601),await listen(4602,{env:{COS_SECRETS_KEY:'0'.repeat(64),COS_PUBLISH_ENABLED:'1',COS_POSTIZ_URL:'https://postiz.invalid',COS_TELEGRAM_BOT_TOKEN:'synthetic'}})];
 const browser=await chromium.launch();
 const sizes={desktop:{width:1440,height:900},mobile:{width:390,height:844}};
-const pages=['Overview','Library','Create Post','Calendar','Workflows','Analytics','Approvals','Settings'];
+const pages=['Overview','Library','Create Post','Calendar','Workflows','SEO','Analytics','Approvals','Settings'];
 let page,mode='',requests=0;
 
 async function step(name,fn){try{await fn()}catch(e){note('['+mode+'] '+name+': '+e.message.split('\n')[0])}}
@@ -200,6 +200,7 @@ async function dialogs(){
  if(mode.startsWith('desktop'))await dialog('search','Overview','#command');
  await step('ai connect',async()=>{await reset('Settings');await page.waitForSelector('#ai-connect-form');await shot('ai-settings');await page.selectOption('#ai-provider','gemini');await page.fill('#ai-key','synthetic-key-123');await tap('#ai-connect-form button[type=submit]');await page.waitForSelector('text=Connected:');await shot('ai-connected')});
  await step('ai composer',async()=>{await reset('Create Post');await page.locator('[data-target]').nth(0).check();await tap('[data-step=next]');await page.fill('#post-text','We ship the new planner today.');await tap('.ai-help summary');await page.selectOption('[data-ai=action]','hooks');await tap('[data-act=ai-run]');await page.waitForSelector('[data-act=ai-use]');await shot('ai-composer')});
+ await step('seo result',async()=>{await reset('SEO');await page.fill('[data-seo=source]','<title>Content planner for small marketing teams</title><h1>Content planner</h1><h3>Why</h3><img src="a.png"><p>A content planner keeps every account in one calendar. <a href="/x">click here</a></p>');await page.fill('[data-seo=keyword]','content planner');await page.fill('[data-seo=tags]','content planning, marketing');await page.fill('[data-seo=link]','https://example.invalid/planner');await page.fill('[data-seo="utm.source"]','linkedin');await tap('#seo-form button[type=submit]');await shot('seo-results')});
  await step('inbox',async()=>{await reset('Overview');await tap('#bell');await shot('inbox-button-lands-on',false)});
  if(mode.startsWith('mobile'))await step('more menu',async()=>{await reset('Overview');await tap('[data-act=more]');await shot('more-menu',false)});
  await step('keyboard focus',async()=>{await reset('Overview');for(let i=0;i<4;i++)await page.keyboard.press('Tab');await shot('keyboard-focus',false)});

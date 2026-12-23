@@ -25,7 +25,7 @@
   ],
   "functions": {
     "api/preview.mjs": {
-      "includeFiles": "scripts/{content-os-experience-v2.html,studio-cloud-auth.js,studio-cloud-client.js,studio-cloud-schedule.js,studio-cloud-ui.js,studio-cloud-ai-ui.js,studio-cloud-theme.css}"
+      "includeFiles": "scripts/{content-os-experience-v2.html,studio-cloud-auth.js,studio-cloud-client.js,studio-cloud-schedule.js,studio-cloud-ui.js,studio-cloud-ai-ui.js,studio-cloud-seo.js,studio-cloud-theme.css}"
     }
   },
   "outputDirectory": "cloud-preview-static"

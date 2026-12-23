@@ -117,6 +117,12 @@ try{
  assert.ok(!JSON.stringify(row.payload).includes('Suggested by'),'a suggestion is not saved by itself');
  await page.fill('#post-text','');
  await page.evaluate(()=>{draft=null;step=0});await nav('Overview');
+ await nav('SEO');await page.fill('[data-seo=source]','<title>Planner</title><h1>Planner</h1><img src=x onerror=alert(1)><p>Plan posts.</p>');
+ await page.click('#seo-form button[type=submit]');await page.waitForSelector('text=Image descriptions');
+ assert.equal(await page.textContent('.serp-title'),'Planner');
+ await page.fill('[data-seo=link]','https://example.invalid/a');await page.fill('[data-seo="utm.source"]','linkedin');
+ assert.match(await page.textContent('#seo-link'),/utm_source=linkedin/);await shot('seo');
+ await nav('Overview');
  // Write a post, plan it, approve it, copy it and record that it went out.
  await dark(false);await page.setViewportSize({width:1440,height:900});
  await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:'http://127.0.0.1:4599'});
