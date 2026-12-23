@@ -9,6 +9,7 @@ const draftFields={name:str('Short name, up to 100 characters'),text:str('The po
  platforms:{type:'array',items:{type:'string',enum:platforms},description:'Intended platforms; leave out for any'}};
 const none={type:'object',properties:{}};
 export const tools=[
+ {name:'list_brands',description:'List the brands. Each has its own accounts, content and plans.',inputSchema:none,annotations:{readOnlyHint:true}},
  {name:'list_accounts',description:'List the planning accounts (platform and name).',inputSchema:none,annotations:{readOnlyHint:true}},
  {name:'list_library',description:'List saved content: id, name, stage, platforms, text and link.',inputSchema:none,annotations:{readOnlyHint:true}},
  {name:'list_plans',description:'List plans with their status, times and accounts.',inputSchema:none,annotations:{readOnlyHint:true}},
@@ -17,29 +18,41 @@ export const tools=[
  {name:'update_draft',description:'Change a content draft that is not yet ready and not used by a plan. Fields left out stay as they are.',inputSchema:{type:'object',properties:{id:str('Id from list_library'),...draftFields},required:['id']}}
 ];
 
+// Every other tool takes a brand by name; without one it works on the first brand.
+for(const tool of tools)if(tool.name!=='list_brands')tool.inputSchema={...tool.inputSchema,properties:{...tool.inputSchema.properties,brand:str('Brand name from list_brands; leave out for the first brand')}};
+
 export function createMcpHandler({base,fetcher=fetch}){
- async function app(op,version){
+ async function app(op,version,brand,path='/api/workspace'){
   let res;
-  try{res=await fetcher(base+'/api/workspace',{method:op?'POST':'GET',headers:{Authorization:'Bearer local',...(op&&{'Content-Type':'application/json'})},...(op&&{body:JSON.stringify({op,version})})})}
+  try{res=await fetcher(base+path,{method:op?'POST':'GET',headers:{Authorization:'Bearer local',...(brand&&{'x-brand':brand}),...(op&&{'Content-Type':'application/json'})},...(op&&{body:JSON.stringify({op,version})})})}
   catch{throw Error('The app is not running. Start it with start-local.cmd and try again.')}
   const data=await res.json();
   if(!res.ok)throw Object.assign(Error(data.error||'The app refused the request.'),{status:res.status});
   return data;
  }
  // One retry: the user may save something in the app between the read and the write.
- async function change(build){
+ async function change(build,brand){
   for(let attempt=0;;attempt++){
-   const {state,version}=await app();
-   try{return await app(build(state),version)}catch(e){if(e.status!==409||attempt)throw e}
+   const {state,version}=await app(null,null,brand);
+   try{return await app(build(state),version,brand)}catch(e){if(e.status!==409||attempt)throw e}
   }
  }
  // The instant, and the same moment as the user reads it in the app.
  const when=(ms,zone='Asia/Kolkata')=>ms?{time:new Date(ms).toISOString(),localTime:new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:zone}).format(ms),timeZone:zone}:{time:null};
  const item=r=>({id:r.id,name:r.label,stage:r.metadata?.stage??'',platforms:r.metadata?.platforms??[],text:r.text??'',variants:r.variants??{},link:r.link??'',files:(r.media??[]).map(m=>m.name)});
+ const brands=async()=>(await app(null,null,null,'/api/brands')).brands;
  async function call(name,args){
+  if(!tools.some(t=>t.name===name))throw Error('Unknown tool.');
+  if(name==='list_brands')return (await brands()).map(b=>b.name);
+  let brand;
+  if(args.brand!==undefined){
+   const found=(await brands()).find(b=>b.name.toLowerCase()===String(args.brand).trim().toLowerCase());
+   if(!found)throw Error('No brand has this name. Use list_brands.');
+   brand=found.id;
+  }
   if(name==='create_draft'){
    if(typeof args.text!=='string'||!args.text.trim())throw Error('Give the post text.');
-   const saved=await change(()=>({type:'reference',label:args.name,text:args.text,link:args.link??'',...(args.variants&&{variants:args.variants}),metadata:{format:'text',stage:'draft',platforms:args.platforms??[]}}));
+   const saved=await change(()=>({type:'reference',label:args.name,text:args.text,link:args.link??'',...(args.variants&&{variants:args.variants}),metadata:{format:'text',stage:'draft',platforms:args.platforms??[]}}),brand);
    return {saved:item(saved.state.library.at(-1)),note:'Saved as a draft. The user must reload the app to see it.'};
   }
   if(name==='update_draft'){
@@ -48,11 +61,10 @@ export function createMcpHandler({base,fetcher=fetch}){
     if(!r)throw Error('No content has this id.');
     if(r.metadata?.stage==='ready'||!r.metadata||state.plans.some(p=>p.status!=='cancelled'&&p.targets.some(t=>t.reference===r.id)))throw Error('Only drafts that no plan uses can be changed here. Ask the user to edit this one in the app.');
     return {type:'update-reference',id:r.id,revision:r.revision,label:args.name??r.label,metadata:{...r.metadata,...(args.platforms&&{platforms:args.platforms})},...(args.text!==undefined&&{text:args.text}),...(args.variants!==undefined&&{variants:args.variants}),...(args.link!==undefined&&{link:args.link})};
-   });
+   },brand);
    return {saved:item(saved.state.library.find(x=>x.id===args.id))};
   }
-  if(!tools.some(t=>t.name===name))throw Error('Unknown tool.');
-  const {state}=await app();
+  const {state}=await app(null,null,brand);
   const account=id=>{const a=state.accounts.find(x=>x.id===id);return a?a.platform+' · '+a.label:'Removed account'};
   const content=id=>state.library.find(x=>x.id===id);
   if(name==='list_accounts')return state.accounts.map(a=>({platform:a.platform,name:a.label,enabled:a.enabled}));

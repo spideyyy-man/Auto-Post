@@ -7,28 +7,10 @@ import {fileURLToPath} from 'node:url';
 import {createCloudPreview} from './studio-cloud-preview.mjs';
 import {validateBackup} from './studio-cloud-backup.mjs';
 import {createMediaHandler} from './studio-cloud-media.mjs';
+import {createBrands} from './studio-local-brands.mjs';
 
 const port=Number(process.env.COS_LOCAL_PORT||4600);
 const file=process.env.COS_LOCAL_DATA||fileURLToPath(new URL('../data/local-workspace.json',import.meta.url));
-// An unreadable file throws here rather than being replaced with an empty workspace.
-let row=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{version:0,payload:{accounts:[],library:[],plans:[],notifications:[],prefs:{approval:true,notifications:true,timezone:'Asia/Kolkata'}}};
-function save(next){
- fs.mkdirSync(path.dirname(file),{recursive:true});
- if(fs.existsSync(file))fs.copyFileSync(file,file+'.bak');
- fs.writeFileSync(file+'.tmp',JSON.stringify(next));fs.renameSync(file+'.tmp',file);
- row=next;
-}
-// Stands in for Supabase sign-in and storage.
-const fetcher=async(target,options={})=>{
- const p=new URL(target).pathname;
- if(p==='/auth/v1/user')return Response.json({id:'00000000-0000-4000-8000-000000000000'});
- if(p==='/rest/v1/cos_studio_state')return Response.json([row]);
- if(p!=='/rest/v1/rpc/cos_preview_write')return new Response('{}',{status:404});
- const {p_version,p_payload}=JSON.parse(options.body);
- if(p_version===null)return Response.json(row);
- if(p_version!==row.version)return Response.json(null);
- save({version:p_version+1,payload:p_payload});return Response.json(row);
-};
 // The AI key sits beside the data, outside it, so backups and exports never carry it.
 const aiFile=path.join(path.dirname(file),'ai-settings.json');
 const aiStore={
@@ -40,32 +22,66 @@ const aiStore={
 };
 // Shown in Settings so the user can copy it into Claude.
 const mcp={script:fileURLToPath(new URL('./mcp-server.mjs',import.meta.url)),...(port!==4600&&{port})};
-const app=createCloudPreview({url:'https://local.invalid',writeCapability:'local',publishableKey:'local',fetcher,aiStore});
+const brands=createBrands(file),served=new Map();
+// Read once, so a damaged data file stops the start instead of showing an empty workspace.
+brands.workspace('main');
+// Stands in for Supabase sign-in and storage, one per brand.
+function serve(id){
+ const ws=brands.workspace(id);if(!ws)return null;
+ if(served.has(id))return served.get(id);
+ const fetcher=async(target,options={})=>{
+  const p=new URL(target).pathname;
+  if(p==='/auth/v1/user')return Response.json({id:'00000000-0000-4000-8000-000000000000'});
+  if(p==='/rest/v1/cos_studio_state')return Response.json([ws.row]);
+  if(p!=='/rest/v1/rpc/cos_preview_write')return new Response('{}',{status:404});
+  const {p_version,p_payload}=JSON.parse(options.body);
+  if(p_version===null)return Response.json(ws.row);
+  if(p_version!==ws.row.version)return Response.json(null);
+  ws.save({version:p_version+1,payload:p_payload});return Response.json(ws.row);
+ };
+ const entry={ws,app:createCloudPreview({url:'https://local.invalid',writeCapability:'local',publishableKey:'local',fetcher,aiStore}),
+  media:createMediaHandler({dir:path.join(ws.dir,'media'),used:()=>new Set(ws.row.payload.library.flatMap(r=>(r.media||[]).map(m=>m.id)))})};
+ served.set(id,entry);return entry;
+}
 const hosts=['127.0.0.1:'+port,'localhost:'+port];
-const media=createMediaHandler({dir:path.join(path.dirname(file),'media'),used:()=>new Set(row.payload.library.flatMap(r=>(r.media||[]).map(m=>m.id)))});
 
 http.createServer(async(req,res)=>{
  try{
   // Refuses other host names, so a web page cannot reach this through DNS rebinding.
   if(!hosts.includes(req.headers.host)){res.writeHead(403);return res.end()}
-  if(req.url.startsWith('/api/media'))return await media(req,res);
-  const restore=req.url==='/api/restore';
+  const url=new URL(req.url,'http://'+req.headers.host),route=url.pathname;
+  const json=(status,body,headers={})=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers});res.end(JSON.stringify(body))};
+  const brand=String(req.headers['x-brand']||url.searchParams.get('brand')||'main'),current=serve(brand);
+  if(!current)return json(404,{error:'This brand does not exist. Open the app again.'});
+  if(route.startsWith('/api/media'))return await current.media(req,res);
+  const restore=route==='/api/restore';
   const chunks=[];let size=0;
   for await(const c of req){if((size+=c.length)>(restore?8388608:131072)){res.writeHead(413);return res.end()}chunks.push(c)}
-  const json=(status,body,headers={})=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers});res.end(JSON.stringify(body))};
-  if(req.url==='/api/backup'&&req.method==='GET')return json(200,row,{'Content-Disposition':'attachment; filename="content-os-backup.json"'});
-  if(restore){
-   // Another site's page cannot send JSON here without a preflight, which is never granted.
-   if(req.method!=='POST'||!req.headers['content-type']?.startsWith('application/json')||(req.headers.origin&&req.headers.origin!=='http://'+req.headers.host))return json(403,{error:'Restore was refused.'});
-   let payload;
-   try{payload=validateBackup(JSON.parse(Buffer.concat(chunks).toString('utf8')))}catch{return json(400,{error:'This is not a valid backup file. Nothing was changed.'})}
-   // Kept apart from .bak, which the next save replaces.
-   if(fs.existsSync(file))fs.copyFileSync(file,file+'.before-restore');
-   save({version:row.version+1,payload});return json(200,{ok:true});
+  // Another site's page cannot send JSON here without a preflight, which is never granted.
+  const own=()=>req.method==='POST'&&req.headers['content-type']?.startsWith('application/json')&&(!req.headers.origin||req.headers.origin==='http://'+req.headers.host);
+  const body=()=>JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const {ws}=current;
+  if(route==='/api/brands'){
+   if(req.method==='GET')return json(200,{brands:brands.list()});
+   if(!own())return json(403,{error:'Refused.'});
+   try{
+    const {action,id,name}=body();
+    const made=action==='create'?brands.create(name):action==='rename'?brands.rename(id,name):null;
+    return made?json(200,{brand:made,brands:brands.list()}):json(400,{error:'Unknown brand action.'});
+   }catch(e){return json(e.code===409||e.code===400?e.code:400,{error:e.code?e.message:'Invalid request.'})}
   }
-  const r=await app(new Request('http://'+req.headers.host+req.url,{method:req.method,headers:req.headers,body:chunks.length?Buffer.concat(chunks):undefined}));
-  let body=Buffer.from(await r.arrayBuffer());
-  if(req.url==='/')body=body.toString().replace('</script>',()=>"\nwindow.cosLocal=true;window.cosMcp="+JSON.stringify(mcp).replaceAll('<','')+";gate.close();STUDIO_TOKEN='local';window.startCloudStudio();\n</script>");
-  res.writeHead(r.status,Object.fromEntries(r.headers));res.end(body);
+  if(route==='/api/backup'&&req.method==='GET')return json(200,ws.row,{'Content-Disposition':'attachment; filename="content-os-backup'+(brand==='main'?'':'-'+brand)+'.json"'});
+  if(restore){
+   if(!own())return json(403,{error:'Restore was refused.'});
+   let payload;
+   try{payload=validateBackup(body())}catch{return json(400,{error:'This is not a valid backup file. Nothing was changed.'})}
+   // Kept apart from .bak, which the next save replaces.
+   if(fs.existsSync(ws.file))fs.copyFileSync(ws.file,ws.file+'.before-restore');
+   ws.save({version:ws.row.version+1,payload});return json(200,{ok:true});
+  }
+  const r=await current.app(new Request('http://'+req.headers.host+req.url,{method:req.method,headers:req.headers,body:chunks.length?Buffer.concat(chunks):undefined}));
+  let out=Buffer.from(await r.arrayBuffer());
+  if(route==='/')out=out.toString().replace('</script>',()=>"\nwindow.cosLocal=true;window.cosBrand="+JSON.stringify(brand)+";window.cosMcp="+JSON.stringify(mcp).replaceAll('<','')+";gate.close();STUDIO_TOKEN='local';window.startCloudStudio();\n</script>");
+  res.writeHead(r.status,Object.fromEntries(r.headers));res.end(out);
  }catch{res.writeHead(500);res.end()}
 }).listen(port,'127.0.0.1',()=>console.log('Content OS is running at http://127.0.0.1:'+port+'  (close this window to stop)'));

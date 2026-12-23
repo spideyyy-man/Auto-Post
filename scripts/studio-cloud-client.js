@@ -200,11 +200,12 @@ function applyLibraryFilter(){
  }
  const none=$('library-none');if(none)none.hidden=shown>0||!cards.length;
 }
-const composerKey='cos-composer-draft';
+// Each brand keeps its own unfinished post.
+const composerKey=()=>'cos-composer-draft'+(window.cosBrand&&window.cosBrand!=='main'?':'+window.cosBrand:'');
 // An unfinished post survives a reload. Nothing is written before the workspace has loaded.
 function keepComposer(){
  if(!studioReady)return;
- try{if(draft&&(draft.targets.length||draft.shared||draft.time))localStorage.setItem(composerKey,JSON.stringify({draft,step}));else localStorage.removeItem(composerKey)}catch{}
+ try{if(draft&&(draft.targets.length||draft.shared||draft.time))localStorage.setItem(composerKey(),JSON.stringify({draft,step}));else localStorage.removeItem(composerKey())}catch{}
 }
 const renderStudio=render;
 render=()=>{renderStudio();if(page==='Library')applyLibraryFilter();keepComposer()};

@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test scripts/test-cloud-regression.mjs scripts/test-cloud-intelligence.mjs scripts/test-cloud-workflow.mjs scripts/test-cloud-integration.mjs scripts/test-cloud-connectors.mjs scripts/test-cloud-publisher.mjs scripts/test-cloud-posting.mjs scripts/test-cloud-ai.mjs scripts/test-cloud-mcp.mjs scripts/test-cloud-growth.mjs scripts/test-cloud-features.mjs scripts/test-cloud-plan.mjs
+      - run: node --test scripts/test-cloud-regression.mjs scripts/test-cloud-intelligence.mjs scripts/test-cloud-workflow.mjs scripts/test-cloud-integration.mjs scripts/test-cloud-connectors.mjs scripts/test-cloud-publisher.mjs scripts/test-cloud-posting.mjs scripts/test-cloud-ai.mjs scripts/test-cloud-mcp.mjs scripts/test-cloud-growth.mjs scripts/test-cloud-features.mjs scripts/test-cloud-plan.mjs scripts/test-local-brands.mjs
       - run: node scripts/test-studio-workspace.mjs
       - name: Verify durable quota using isolated PostgreSQL
         env:

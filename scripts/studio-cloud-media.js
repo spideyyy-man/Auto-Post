@@ -1,13 +1,14 @@
 // Loaded after studio-cloud-ui.js: images and video on a post. Files stay on this computer.
 const mediaAccept='image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/webm';
-const mediaUrl=id=>'/api/media/'+encodeURIComponent(id);
+// Pictures and downloads cannot send a header, so the brand is in the address.
+const mediaUrl=(id,query='')=>'/api/media/'+encodeURIComponent(id)+[query,window.cosBrand&&window.cosBrand!=='main'?'brand='+window.cosBrand:''].filter(Boolean).map((q,i)=>(i?'&':'?')+q).join('');
 const mediaBytes=n=>n<1048576?Math.max(1,Math.round(n/1024))+' KB':(n/1048576).toFixed(1)+' MB';
 let mediaUploading=0;
 function mediaStrip(list,{download=true,remove=false}={}){
  if(!list?.length)return '';
  if(!window.cosLocal)return '<small>'+list.length+(list.length===1?' file is':' files are')+' attached. They can be seen only in the app on your own computer.</small>';
  return '<ul class="media-strip">'+list.map(m=>'<li>'+(/\.(mp4|mov|webm)$/.test(m.id)?'<video src="'+mediaUrl(m.id)+'" controls preload="metadata" aria-label="'+esc(m.name)+'"></video>':'<img src="'+mediaUrl(m.id)+'" alt="'+esc(m.name)+'" loading="lazy">')+
-  '<small>'+esc(m.name)+' · '+mediaBytes(m.size)+'</small>'+(download?'<a href="'+mediaUrl(m.id)+'?download=1" download="'+esc(m.name)+'">Download</a>':'')+
+  '<small>'+esc(m.name)+' · '+mediaBytes(m.size)+'</small>'+(download?'<a href="'+mediaUrl(m.id,'download=1')+'" download="'+esc(m.name)+'">Download</a>':'')+
   (remove?'<button type="button" class="flat" data-act="media-remove" data-id="'+esc(m.id)+'" aria-label="Remove '+esc(m.name)+'">Remove</button>':'')+'</li>').join('')+'</ul>';
 }
 function mediaInner(list){

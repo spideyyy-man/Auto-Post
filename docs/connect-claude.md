@@ -29,5 +29,7 @@ Claude Desktop completely and open it again.
 If the app uses a port other than 4600, set `COS_LOCAL_PORT` to the same number in the server's environment
 (`"env": {"COS_LOCAL_PORT": "4601"}`).
 
+With more than one brand, name it ("for the brand Acme"); without a name Claude works on the first brand.
+
 Then ask, for example: "Draft three LinkedIn posts about our launch and save them to Content OS."
 Reload the app to see the drafts in Library. Mark one ready to plan it.

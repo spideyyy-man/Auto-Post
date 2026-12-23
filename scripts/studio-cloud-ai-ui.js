@@ -30,7 +30,7 @@ function aiCard(){
   '<label>Model<input id="ai-model" maxlength="100" autocomplete="off" spellcheck="false" value="'+esc(aiInfo.ready?aiInfo.model:chosen.model)+'"></label>'+
   '<label id="ai-key-row"'+(chosen.keyless?' hidden':'')+'>API key'+(aiInfo.hasKey?' (saved; leave empty to keep it)':'')+'<input type="password" id="ai-key" autocomplete="off" maxlength="500"></label>'+
   '<p id="ai-error" role="alert">'+esc(aiError)+'</p><div class="row"><button type="submit" class="primary">Save connection</button>'+(aiInfo.ready?'<button type="button" class="flat" data-act="ai-disconnect">Disconnect</button>':'')+'</div>'+
-  '<small>The key is kept in a file on this computer and is not part of backups.</small></form>';
+  '<small>The key is kept in a file on this computer, is used by every brand and is not part of backups.</small></form>';
 }
 const aiActions={brief:'Write from a brief',rewrite:'Rewrite for a platform',hooks:'Opening lines',hashtags:'Hashtags'};
 function aiPanelBody(d){

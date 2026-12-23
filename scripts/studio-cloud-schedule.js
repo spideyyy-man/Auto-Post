@@ -241,7 +241,7 @@ document.addEventListener('click',e=>{
   'view-plan':()=>{close();showPlan(id)},
   'rename-account':()=>openAccount(acct(id),'rename'),
   'group-account':()=>openAccount(acct(id),'group'),
-  'sign-out':()=>{try{localStorage.removeItem(composerKey)}catch{}studioCloudSignOut(cloudConfig)},
+  'sign-out':()=>{try{localStorage.removeItem(composerKey())}catch{}studioCloudSignOut(cloudConfig)},
   'mark-posted':()=>openAsk('posted','Mark as posted','<p class="muted">'+esc(accountName(b.dataset.account))+'</p><label>Link to the post (optional)<input type="url" id="ask-value" maxlength="500" placeholder="https://"></label>',{id,account:b.dataset.account}),
   'changes':()=>openAsk('changes','Request changes','<label>What should change? (optional)<textarea id="ask-value" rows="4" maxlength="500"></textarea></label>',{id}),
   'download-backup':downloadBackup
@@ -251,7 +251,7 @@ document.addEventListener('click',e=>{
 },true);
 async function downloadBackup(){
  try{
-  const r=await fetch('/api/backup');if(!r.ok)throw Error();
+  const r=await fetch(brandUrl('/api/backup'));if(!r.ok)throw Error();
   const link=document.createElement('a');link.href=URL.createObjectURL(await r.blob());link.download='content-os-backup-'+dayKey(Date.now())+'.json';link.click();URL.revokeObjectURL(link.href);
  }catch{notify('The backup could not be downloaded.')}
 }
@@ -378,5 +378,5 @@ const startStudio=window.startCloudStudio;
 window.startCloudStudio=async()=>{
  publisherInfo=publisherChannels=null;
  // Read before loading, because the first render rewrites the stored draft.
- try{const saved=JSON.parse(localStorage.getItem(composerKey));if(Array.isArray(saved?.draft?.targets)&&saved.draft.individual&&(!draft||(!draft.targets.length&&!draft.shared))){draft=saved.draft;step=[0,1,2].includes(saved.step)?saved.step:0}}catch{}
+ try{const saved=JSON.parse(localStorage.getItem(composerKey()));if(Array.isArray(saved?.draft?.targets)&&saved.draft.individual&&(!draft||(!draft.targets.length&&!draft.shared))){draft=saved.draft;step=[0,1,2].includes(saved.step)?saved.step:0}}catch{}
  const result=await startStudio();if(result)goto(routeFromHash(window.location.hash),{history:false});return result};
