@@ -1,6 +1,8 @@
 // UI audit tour on CI: real preview server and rules, in-memory auth and storage, synthetic data only.
 // Never fails on a missing element: it logs to browser-evidence/tour/notes.txt and carries on.
 import http from 'node:http';
+import os from 'node:os';
+import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import {chromium} from 'playwright';
 import {createCloudPreview} from './studio-cloud-preview.mjs';
@@ -274,6 +276,36 @@ try{
   mode=size+'-publishing-on';row={version:row.version+1,payload:structuredClone(seeded)};
   await step('publishing settings',async()=>{await open(size,'light',4602);await signIn();await reset('Settings');await page.waitForSelector('#publisher-key-form');await page.locator('#publisher-card').screenshot({path:out+'/'+mode+'-publisher-card.png'});await overflow('publisher card')});
  }
+ // The app on this computer: upload, platform text, reminders and time zone.
+ const dir=fs.mkdtempSync(os.tmpdir()+'/cos-tour-');
+ fs.writeFileSync(dir+'/workspace.json',JSON.stringify({version:1,payload:seeded}));
+ const child=spawn(process.execPath,['scripts/start-local.mjs'],{env:{...process.env,COS_LOCAL_PORT:'4603',COS_LOCAL_DATA:dir+'/workspace.json'}});
+ try{
+  await new Promise(done=>child.stdout.once('data',done));
+  for(const size of ['desktop','mobile']){
+   mode=size+'-local';
+   await step('local tour',async()=>{
+    await open(size,'light',4603);await page.waitForSelector('#nav .nav');await page.waitForFunction(()=>state.accounts.length);
+    const picture=Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=640;c.height=420;const g=c.getContext('2d');g.fillStyle='#2457c5';g.fillRect(0,0,640,420);g.fillStyle='#fff';g.font='48px sans-serif';g.fillText('Sample picture',60,220);return c.toDataURL('image/png').split(',')[1]}),'base64');
+    await reset('Create Post');await page.locator('[data-target]').nth(0).check();await page.locator('[data-target]').nth(6).check();await tap('[data-step=next]');
+    await page.fill('#post-text','We ship the new planner today. Read the notes before your next campaign.');
+    await tap('#view details.variant summary');await page.fill('#view [data-variant]','We ship the new planner today.');
+    await page.setInputFiles('#view [data-media-add]',{name:'launch-picture.png',mimeType:'image/png',buffer:picture});
+    await page.waitForSelector('#view .media-field img');await shot('composer-media');
+    await tap('[data-step=next]');await page.selectOption('#when','now');await shot('composer-media-schedule');
+    await tap('[data-act=save-plan]');await page.waitForSelector('.appr-tabs');await tap('[data-act=approve]');await page.waitForTimeout(300);
+    await tap('#appr-scheduled');await shot('approvals-media');
+    await reset('Overview');await shot('due-media');
+    await reset('Library');await shot('library-media',false);
+    await page.locator('#view .item',{has:page.locator('.media-strip')}).first().locator('[data-act=edit-cloud-reference]').click();await dialogShot('edit-media');
+    await reset('Settings');await page.waitForSelector('#media-card button, #media-card p + p');
+    for(const id of ['reminder-card','media-card']){await page.locator('#'+id).scrollIntoViewIfNeeded();await page.locator('#'+id).screenshot({path:out+'/'+mode+'-'+id+'.png'})}
+    await page.selectOption('#pref-timezone','America/New_York');await page.waitForFunction(()=>state.prefs.timezone==='America/New_York');
+    await reset('Calendar');await shot('calendar-new-york');
+    await reset('Settings');await page.selectOption('#pref-timezone','Asia/Kolkata');await page.waitForFunction(()=>state.prefs.timezone==='Asia/Kolkata');
+   });
+  }
+ }finally{child.kill();fs.rmSync(dir,{recursive:true,force:true})}
 }finally{
  fs.writeFileSync(out+'/notes.txt',[...notes].join('\n')+'\n');
  await browser.close();for(const s of servers)s.close();

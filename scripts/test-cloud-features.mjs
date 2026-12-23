@@ -12,7 +12,7 @@ import {applyStudioCommand} from './studio-cloud-rules.mjs';
 import {validateBackup} from './studio-cloud-backup.mjs';
 
 const context=vm.createContext({Intl,TextEncoder});
-const {wallTime,instantOf}=vm.runInContext(fs.readFileSync(new URL('./studio-cloud-time.js',import.meta.url),'utf8')+';({wallTime,instantOf})',context);
+const {wallTime,instantOf,dueReminders,calendarFile}=vm.runInContext(fs.readFileSync(new URL('./studio-cloud-time.js',import.meta.url),'utf8')+';({wallTime,instantOf,dueReminders,calendarFile})',context);
 const fresh=()=>({accounts:[],library:[],plans:[],prefs:{approval:true,notifications:true,timezone:'Asia/Kolkata'},notifications:[]});
 const at=Date.parse;
 
@@ -89,4 +89,24 @@ test('uploads are checked, served, attached and cleaned up',async()=>{
   assert.equal((await fetch(base+'/api/media/'+spare.id)).status,404);
   assert.deepEqual(fs.readdirSync(path.join(dir,'media')),[kept.id]);
  }finally{child.kill();fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('a reminder falls due once, with the chosen lead time',()=>{
+ const state={plans:[{id:'p',status:'approved',when:'later',at:1000000,targets:[{account:'a',reference:'r'},{account:'b',reference:'r',at:9000000},{account:'c',reference:'r',posted:{at:1}}]},
+  {id:'q',status:'review',when:'later',at:1,targets:[{account:'a',reference:'r'}]}]};
+ assert.equal(dueReminders(state,[],999999,0).length,0);
+ const due=dueReminders(state,[],1000000-5*60000,5);
+ assert.deepEqual([...due].map(x=>x.account),['a']);
+ assert.equal(dueReminders(state,[due[0].key],2000000,0).length,0);
+ state.plans[0].at=1500000;
+ assert.equal(dueReminders(state,[due[0].key],2000000,0).length,1,'a new time is a new reminder');
+ assert.equal(applyStudioCommand(fresh(),{type:'preference',key:'reminderLead',value:15}).prefs.reminderLead,15);
+ assert.throws(()=>applyStudioCommand(fresh(),{type:'preference',key:'reminderLead',value:7}));
+});
+test('the calendar file is escaped, folded and in UTC',()=>{
+ const file=calendarFile([{uid:'p-a@content-os',at:at('2027-01-05T09:30+05:30'),title:'Post: a, b; c',text:'line one\nEND:VEVENT '+'é'.repeat(80)}],10,0);
+ assert.match(file,/DTSTART:20270105T040000Z\r\n/);assert.match(file,/SUMMARY:Post: a\\, b\\; c\r\n/);assert.match(file,/TRIGGER:-PT10M/);
+ assert.equal(file.match(/\r\nEND:VEVENT/g).length,1);
+ for(const line of file.split('\r\n'))assert.ok(Buffer.byteLength(line)<=75,line);
+ assert.ok(file.replace(/\r\n /g,'').includes('line one\\nEND:VEVENT '+'é'.repeat(80)));
 });

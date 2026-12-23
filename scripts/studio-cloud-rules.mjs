@@ -3,6 +3,8 @@ import {validateWorkflow,startRun,decideRun,retryRun,cancelRun} from './studio-c
 import {validateVoice} from './studio-cloud-intelligence.mjs';
 export const platforms=['LinkedIn','YouTube','Instagram','Facebook','Threads','X','TikTok','Pinterest','Reddit','Discord','Slack','Telegram','Bluesky','Mastodon','Twitch','Kick','Google Business Profile','Dribbble','Lemmy','Farcaster','Nostr','VK','Medium','Dev.to','Hashnode','WordPress','Listmonk','Moltbook','Whop','Skool','MeWe','Tumblr','LinkedIn Page','Instagram Standalone','TikTok Business'];
 const fail=(m,code=400)=>{throw Object.assign(Error(m),{code})};
+// Minutes before a post is due.
+export const reminderLeads=[0,5,10,15,30,60,1440];
 export function isTimeZone(value){
  if(typeof value!=='string'||value.length>60||!/^[A-Za-z][\w+\/-]*$/.test(value))return false;
  try{new Intl.DateTimeFormat('en',{timeZone:value});return true}catch{return false}
@@ -270,7 +272,7 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
     case 'save-campaign':upsert(s.campaigns??=[],op.id,validateCampaign(op.campaign),20,'Campaign');break;
     case 'delete-campaign':remove(s.campaigns??[],op.id,'Campaign');break;
     case 'enable':{const a=account(op.id);if(!a||typeof op.value!=='boolean')fail('Account setting could not be saved.');a.enabled=op.value;break}
-    case 'preference':{const ok=op.key==='timezone'?isTimeZone(op.value):['approval','notifications'].includes(op.key)&&typeof op.value==='boolean';if(!ok)fail('Preference could not be saved.');s.prefs[op.key]=op.value;break}
+    case 'preference':{const ok=op.key==='timezone'?isTimeZone(op.value):op.key==='reminderLead'?reminderLeads.includes(op.value):['approval','notifications'].includes(op.key)&&typeof op.value==='boolean';if(!ok)fail('Preference could not be saved.');s.prefs[op.key]=op.value;break}
     case 'rename-account':{const a=existing(op.id),name=label(op.label);uniqueName(name,a);a.label=name;break}
     case 'group-account':{const a=existing(op.id);if(typeof op.group!=='string'||op.group.trim().length>40||/[\r\n]/.test(op.group))fail('Enter a group name of up to 40 characters.');if(op.group.trim())a.group=op.group.trim();else delete a.group;break}
     case 'delete-account':dropTargets('account',op.id,'account');remove(s.accounts,op.id,'Account');break;

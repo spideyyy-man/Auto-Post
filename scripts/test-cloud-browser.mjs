@@ -155,7 +155,13 @@ try{
  await page.click('[data-step=next]');await page.selectOption('#when','now');await page.click('[data-act=save-plan]');
  await page.waitForSelector('.appr-tabs');
  const id=row.payload.plans.at(-1).id,mine=act=>'#view [data-act='+act+'][data-id="'+id+'"]';
+ await page.evaluate(()=>{window.sent=[];window.Notification=class{static permission='granted';constructor(title,options){sent.push(title+' '+options.body)}}});
  await page.click(mine('approve'));await page.click('#appr-scheduled');await page.waitForSelector(mine('mark-posted'));
+ await page.evaluate(()=>{checkReminders();checkReminders()});
+ assert.equal(await page.evaluate(()=>sent.length),1,'one reminder for one due post');assert.match(await page.title(),/^\(1\) /);
+ await nav('Settings');
+ const [ics]=await Promise.all([page.waitForEvent('download'),page.click('[data-act=calendar-file]')]);assert.match(fs.readFileSync(await ics.path(),'utf8'),/BEGIN:VEVENT/);
+ await nav('Approvals');await page.click('#appr-scheduled');
  await page.click('#view [data-act=copy-text]');
  await page.waitForFunction(async()=>(await navigator.clipboard.readText()).replaceAll('\r','')==='Written here.\nPosted by hand.');
  await nav('Overview');await page.waitForSelector('#due-now [data-act=mark-posted]');await shot('due-now');

@@ -1,6 +1,6 @@
 // Strict check of an uploaded backup, in the same shape as the local data file: {version,payload}.
 // Unknown fields are refused: everything here is later drawn in the browser.
-import {platforms,contentMetadata,postText,postLink,postVariants,postMedia,validateCampaign} from './studio-cloud-rules.mjs';
+import {platforms,contentMetadata,postText,postLink,postVariants,postMedia,reminderLeads,validateCampaign} from './studio-cloud-rules.mjs';
 import {validateWorkflow} from './studio-cloud-workflow.mjs';
 import {validateVoice} from './studio-cloud-intelligence.mjs';
 
@@ -34,7 +34,7 @@ const target=shape({account:id,reference:id},{revision:int,at:int,posted:shape({
 const plan=shape({id,mode:oneOf('shared','individual'),targets:list(target,150),at:orNull(int),when:oneOf('draft','later','now'),approval:bool,
  status:oneOf('draft','review','planned','approved','changes','cancelled','posted'),created:int},{note:str(500)});
 const notification=shape({id,text:str(500),at:int,read:bool},{plan:orNull(id)});
-const prefs=shape({approval:bool,notifications:bool,timezone:v=>{str(60)(v);try{new Intl.DateTimeFormat('en',{timeZone:v})}catch{must(false)}}});
+const prefs=shape({approval:bool,notifications:bool,timezone:v=>{str(60)(v);try{new Intl.DateTimeFormat('en',{timeZone:v})}catch{must(false)}}},{reminderLead:oneOf(...reminderLeads)});
 const template=shape({id,label:str(100),metadata});
 const voice=v=>{must(isObject(v));const {id:key,...rules}=v;id(key);validateVoice(rules)};
 const workflow=v=>{must(isObject(v));const {id:key,...definition}=v;id(key);validateWorkflow(definition)};
