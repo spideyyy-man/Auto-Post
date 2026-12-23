@@ -270,7 +270,7 @@ document.addEventListener('submit',async e=>{
  if(mediaUploading)return notify('Wait for the upload to finish.');
  const metadata=cloudMetadataInput(),old=c.id?state.library.find(x=>x.id===c.id):null;
  const text=$('cloud-ref-text').value,link=$('cloud-ref-link').value.trim();
- const variants=Object.fromEntries(Array.from(e.target.querySelectorAll('[data-variant]'),el=>[el.dataset.variant,el.value]));
+ const variants=Object.fromEntries(Array.from(e.target.querySelectorAll?.('[data-variant]')||[],el=>[el.dataset.variant,el.value]));
  const result=await studioRequest({type:c.id?'update-reference':'reference',id:c.id,revision:c.revision,label:$('cloud-ref-name').value,metadata,...(text!==(old?.text||'')&&{text}),...(link!==(old?.link||'')&&{link}),...(!sameVariants(variants,old?.variants)&&{variants}),...(JSON.stringify(c.media)!==JSON.stringify(old?.media||[])&&{media:c.media})});
  if(result){
   $('workspace-dialog').close();

@@ -63,7 +63,7 @@ export function createMediaHandler({dir,used}){
   if(!['GET','HEAD'].includes(req.method)||!mediaId.test(name)||!fs.existsSync(path.join(dir,name)))return json(404,{error:'Not found'});
   const file=path.join(dir,name),total=fs.statSync(file).size;
   const headers={'Content-Type':mediaTypes[name.split('.').pop()],'X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin','Cache-Control':'private, max-age=3600','Accept-Ranges':'bytes',
-   ...(url.searchParams.has('download')&&{'Content-Disposition':'attachment; filename="'+name+'"'})};
+   ...(url.searchParams.has('download')&&{'Content-Disposition':'attachment'})};
   // Video players ask for parts of a file.
   const range=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range||'');
   let start=0,end=total-1,status=200;

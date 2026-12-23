@@ -264,12 +264,12 @@ test('cloud reference editor renders metadata, escapes labels and submits revisi
   state:{...fresh(),library:[ref],accounts:[{id:'a',label:'Synthetic Video',platform:'YouTube',enabled:true},{id:'b',label:'Synthetic Other',platform:'LinkedIn',enabled:true}]},
   filterPlatform:'all',filterAccount:'all',analytics(){},kpi:(l,v)=>l+': '+v,
   platforms:['LinkedIn','YouTube'],draft:null,page:'Library',dialogContext:null,
-  library(){},createReference(){},opts(){},savePlan(){},empty:s=>s,render(){},notify(){},pages:[],names:{},routeNames:{},glyphs:{},
+  library(){},createReference(){},opts(){},savePlan(){},settings(){},postLimits:{},empty:s=>s,render(){},notify(){},pages:[],names:{},routeNames:{},glyphs:{},
   $:element,esc:v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),
   document:{addEventListener:(name,fn)=>{(handlers[name]??=[]).push(fn)}},window:{},
   command:op=>{commands.push(JSON.parse(JSON.stringify(op)));return {state:{}}}
  });
- runInContext(await readFile(new URL('./studio-cloud-client.js',import.meta.url),'utf8'),context);
+ for(const name of ['time','client','media'])runInContext(await readFile(new URL('./studio-cloud-'+name+'.js',import.meta.url),'utf8'),context);
  runInContext('function acct(id){return state.accounts.find(a=>a.id===id)}',context);
  assert.match(runInContext("opts('', ['a'])",context),/Private label/);
  assert.doesNotMatch(runInContext("opts('', ['b'])",context),/Private label/);
