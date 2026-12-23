@@ -227,3 +227,4 @@ dialog .catalog-grid{grid-template-columns:minmax(0,1fr)}
  [data-library=format],[data-library=stage],[data-library=category]{flex:1 1 9rem!important}
  .report-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2)}
 }
+.card+.two.tool{margin-top:var(--section-gap)}
