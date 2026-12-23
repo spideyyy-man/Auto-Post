@@ -1,6 +1,6 @@
 // Strict check of an uploaded backup, in the same shape as the local data file: {version,payload}.
 // Unknown fields are refused: everything here is later drawn in the browser.
-import {platforms,contentMetadata,postText,postLink} from './studio-cloud-rules.mjs';
+import {platforms,contentMetadata,postText,postLink,validateCampaign} from './studio-cloud-rules.mjs';
 import {validateWorkflow} from './studio-cloud-workflow.mjs';
 import {validateVoice} from './studio-cloud-intelligence.mjs';
 
@@ -36,6 +36,11 @@ const prefs=shape({approval:bool,notifications:bool,timezone:v=>{str(60)(v);try{
 const template=shape({id,label:str(100),metadata});
 const voice=v=>{must(isObject(v));const {id:key,...rules}=v;id(key);validateVoice(rules)};
 const workflow=v=>{must(isObject(v));const {id:key,...definition}=v;id(key);validateWorkflow(definition)};
+const any=()=>{};
+const variant=shape({primary:any,headline:any,description:any});
+const campaignShape=shape({id,name:any,objective:any,audience:any,budget:any,budgetType:any,days:any,link,variants:list(variant,10)});
+// The shape refuses unknown fields; the app's own rules check the values.
+const campaign=v=>{campaignShape(v);const {id:key,...plan}=v;validateCampaign(plan)};
 const run=shape({id,status:oneOf('waiting-approval','completed','rejected','failed','cancelled'),at:orNull(str(32)),workflow:v=>{validateWorkflow(v)},
  context:shape({reference:shape({id,label:str(100),format:str(20),stage:str(20),platforms:list(oneOf(...platforms),platforms.length),category:str(40)},{revision:int}),account:orNull(shape({id,platform:oneOf(...platforms)}))}),
  history:list(shape({node:str(32),type:str(32),outcome:str(32),note:str(200),at:int}),50),created:int},
@@ -43,7 +48,7 @@ const run=shape({id,status:oneOf('waiting-approval','completed','rejected','fail
 
 const backup=shape({version:int,payload:shape({
  accounts:unique(account,150),library:unique(reference,200),plans:unique(plan,500),notifications:unique(notification,200),prefs
-},{workflows:unique(workflow,20),runs:unique(run,50),voices:unique(voice,10),templates:unique(template,30)})});
+},{workflows:unique(workflow,20),runs:unique(run,50),voices:unique(voice,10),templates:unique(template,30),campaigns:unique(campaign,20)})});
 
 export function validateBackup(value){
  try{backup(value)}catch{must(false)}

@@ -123,6 +123,13 @@ try{
  await page.fill('[data-seo=link]','https://example.invalid/a');await page.fill('[data-seo="utm.source"]','linkedin');
  assert.match(await page.textContent('#seo-link'),/utm_source=linkedin/);await shot('seo');
  await nav('Overview');
+ await nav('Ads');await page.fill('[data-ad=name]','Launch <b>');await page.fill('[data-ad=budget]','700');await page.fill('[data-ad=primary]','Plan every account in one place.');
+ assert.match(await page.textContent('#ad-budget'),/4,900 in total/);
+ await page.click('#ads-form button[type=submit]');await page.waitForSelector('text=Edit campaign');
+ assert.equal(row.payload.campaigns[0].name,'Launch <b>');
+ await page.setInputFiles('#ads-file',{name:'ads.csv',mimeType:'text/csv',buffer:Buffer.from('Ad name,Amount spent (INR),Impressions,Link clicks\nA,100,1000,20\n')});
+ await page.waitForSelector('text=2%');await shot('ads');
+ await nav('Overview');
  // Write a post, plan it, approve it, copy it and record that it went out.
  await dark(false);await page.setViewportSize({width:1440,height:900});
  await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:'http://127.0.0.1:4599'});

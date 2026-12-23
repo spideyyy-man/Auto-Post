@@ -75,6 +75,17 @@ function roomForPlan(s){
  let i=s.plans.findIndex(p=>p.status==='cancelled');if(i<0)i=s.plans.findIndex(p=>p.status==='posted');if(i<0)return false;
  s.plans.splice(i,1);return true;
 }
+export const campaignObjectives=['Awareness','Traffic','Engagement','Leads','App promotion','Sales'];
+// A Meta ads plan. Drafts may be incomplete; only the name is required.
+export function validateCampaign(c){
+ const bad=()=>fail('Check the campaign: a name, a budget and 1 to 10 ads are needed, and text must not be too long.');
+ if(!c||typeof c!=='object'||Array.isArray(c))bad();
+ const text=(v,max)=>typeof v==='string'&&v.length<=max?v.replace(/\r\n?/g,'\n'):bad();
+ const name=text(c.name,100).trim();
+ if(!name||/\n/.test(name)||!campaignObjectives.includes(c.objective)||!['daily','total'].includes(c.budgetType)||!(Number.isFinite(c.budget)&&c.budget>=0&&c.budget<=1e9)||!(Number.isInteger(c.days)&&c.days>=1&&c.days<=365)||!Array.isArray(c.variants)||c.variants.length<1||c.variants.length>10)bad();
+ return {name,objective:c.objective,audience:text(c.audience,2000),budget:c.budget,budgetType:c.budgetType,days:c.days,link:postLink(c.link),
+  variants:c.variants.map(v=>({primary:text(v?.primary,2000),headline:text(v?.headline,255),description:text(v?.description,255)}))};
+}
 const live=['review','planned','approved'];
 const timeOf=(p,t)=>t.at??p.at;
 const remember=(r,at)=>{
@@ -230,6 +241,8 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
     case 'delete-voice':remove(s.voices,op.id,'Brand voice');break;
     case 'save-template':upsert(s.templates,op.id,{label:label(op.label),metadata:contentMetadata(op.metadata)},30,'Template');break;
     case 'delete-template':remove(s.templates,op.id,'Template');break;
+    case 'save-campaign':upsert(s.campaigns??=[],op.id,validateCampaign(op.campaign),20,'Campaign');break;
+    case 'delete-campaign':remove(s.campaigns??[],op.id,'Campaign');break;
     case 'enable':{const a=account(op.id);if(!a||typeof op.value!=='boolean')fail('Account setting could not be saved.');a.enabled=op.value;break}
     case 'preference':{if(!['approval','notifications'].includes(op.key)||typeof op.value!=='boolean')fail('Preference could not be saved.');s.prefs[op.key]=op.value;break}
     case 'rename-account':{const a=existing(op.id),name=label(op.label);uniqueName(name,a);a.label=name;break}
