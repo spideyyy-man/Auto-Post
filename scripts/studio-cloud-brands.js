@@ -9,7 +9,7 @@ function drawBrandButton(){
  const actions=document.querySelector('.top .actions');if(!window.cosLocal||!actions)return;
  let b=$('brand-switch');
  if(!b){b=document.createElement('button');b.type='button';b.id='brand-switch';b.className='iconbutton';b.dataset.act='brands';b.setAttribute('aria-haspopup','dialog');actions.prepend(b)}
- b.textContent=brandName();b.setAttribute('aria-label','Brand: '+brandName()+'. Switch or add a brand');
+ b.replaceChildren(Object.assign(document.createElement('span'),{textContent:brandName()}));b.setAttribute('aria-label','Brand: '+brandName()+'. Switch or add a brand');
 }
 async function brandRequest(body){
  const r=await fetch('/api/brands',body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{});

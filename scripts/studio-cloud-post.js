@@ -32,6 +32,7 @@ function openPost(planId,accountId){
  const p=state.plans.find(x=>x.id===planId),t=p?.targets.find(x=>x.account===accountId),c=postInfo.connections[accountId];
  if(!t||!c)return notify('This post is no longer waiting.');
  const r=state.library.find(x=>x.id===t.reference),text=textFor(r,c.platform),link=r?.link&&!text.includes(r.link)?r.link:'',e=postEntry(planId,accountId),at=t.at??p.at,unsure=e?.status==='uncertain';
+ if(!text.trim()&&!link&&!r?.media?.length)return openDialog(closeHead('Nothing to post yet')+'<p>This content has no text, link or file. Add one in the Library, approve the plan again, then post.</p>','post');
  openDialog(closeHead('Post now?')+'<p>To <strong>'+esc(accountName(accountId))+'</strong> ('+esc(c.name)+'). This publishes at once'+(at>Date.now()+60000?', before the planned time of '+esc(fmt(at)):'')+'. It cannot be undone from this app.</p>'+
   '<div class="post-preview"><div class="post-text">'+esc([text,link].filter(Boolean).join('\n\n'))+'</div>'+mediaStrip(r?.media,{download:false})+'</div>'+
   (r?.comment?'<p class="muted">The first comment is not posted. Add it there yourself.</p>':'')+
@@ -75,7 +76,7 @@ document.addEventListener('click',async e=>{
  if(b.dataset.act==='post-now')return openPost(b.dataset.id,b.dataset.account);
  if(b.dataset.act==='post-send')return sendPost(b);
  if(!b.dataset.confirm){b.dataset.confirm='1';b.textContent='Confirm: forget sign-in';return}
- try{await postingRequest({action:'disconnect',account:b.dataset.account});render();notify('Disconnected. The saved sign-in was deleted.')}catch(err){notify(err.message)}
+ try{await postingRequest({action:'disconnect',account:b.dataset.account});await studioRequest();notify('Disconnected. The saved sign-in was deleted.')}catch(err){notify(err.message)}
 },true);
 document.addEventListener('change',async e=>{
  const id=e.target.dataset?.auto;if(!id)return;
@@ -87,7 +88,7 @@ document.addEventListener('submit',async e=>{
  const id=e.target.dataset?.postForm;if(!id)return;
  e.preventDefault();e.stopImmediatePropagation();
  const form=e.target;
- try{await postingRequest({action:'connect',account:id,fields:Object.fromEntries(new FormData(form))});form.reset();render();notify('Connected. Nothing is posted until you choose to.')}
+ try{await postingRequest({action:'connect',account:id,fields:Object.fromEntries(new FormData(form))});form.reset();await studioRequest();notify('Connected. Nothing is posted until you choose to.')}
  catch(err){form.querySelector('[role=alert]').textContent=err.message}
 },true);
 // The app may have posted something by itself: pick that up without disturbing anything being typed.

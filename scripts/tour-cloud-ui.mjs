@@ -296,7 +296,9 @@ try{
  // Accounts and a plan for direct posting. Sign-in details are made up and nothing is ever sent.
  let local=structuredClone(seeded);
  for(const platform of ['Discord','Bluesky'])local=applyStudioCommand(local,{type:'account',platform,label:'Community room'});
- const chat=local.accounts.at(-2),post=local.library.find(r=>r.metadata?.stage==='ready'&&!r.metadata.platforms.length);
+ const chat=local.accounts.at(-2);
+ local=applyStudioCommand(local,{type:'reference',label:'Community update',text:'The new planner is out today. Tell us what you would change. #planning',metadata:{format:'text',stage:'ready',platforms:[]}});
+ const post=local.library.at(-1);
  local=applyStudioCommand(local,{type:'plan',mode:'shared',targets:[{account:chat.id,reference:post.id,revision:post.revision}],when:'later',at:Math.ceil(Date.now()/HOUR)*HOUR+2*HOUR,approval:false});
  fs.writeFileSync(dir+'/workspace.json',JSON.stringify({version:1,payload:local}));
  const child=spawn(process.execPath,['scripts/start-local.mjs'],{env:{...process.env,COS_LOCAL_PORT:'4603',COS_LOCAL_DATA:dir+'/workspace.json'}});

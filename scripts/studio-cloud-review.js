@@ -31,7 +31,7 @@ function reviewPage(state,ids,{files={},zone,now,brand=''}){
    group.names.push(a?a.platform+' · '+a.label:'Removed account');groups.set(key,group);
   }
   return '<section><h2>Post '+(i+1)+'</h2>'+[...groups.values()].map(({r,text,at,names})=>'<article><p><strong>'+e(names.join(', '))+'</strong><br>'+e(when(at))+'</p>'+
-   (text?'<p class="text">'+e(text)+'</p>':'')+(r?.media||[]).map(media).join('')+
+   (text?'<p class="text">'+e(text)+'</p>':r?.media?.length||r?.link?'':'<p class="note">No text yet.</p>')+(r?.media||[]).map(media).join('')+
    (/^https:\/\//.test(r?.link||'')?'<p>Link: <a href="'+e(r.link)+'" rel="noopener noreferrer">'+e(r.link)+'</a></p>':'')+
    (r?.comment?'<p><strong>First comment:</strong></p><p class="text">'+e(r.comment)+'</p>':'')+'</article>').join('')+'</section>';
  });
