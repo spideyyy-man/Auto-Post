@@ -1,0 +1,97 @@
+// Loaded after studio-cloud-ui.js: the AI connection in Settings and writing help in the composer.
+// Nothing here runs a model until a button is pressed, and a reply is only a suggestion until accepted.
+let aiInfo=null,aiLoading=false,aiBusy=false,aiText='',aiAction='',aiError='';
+const aiForm={action:'brief',platform:'',voice:'',brief:''};
+async function aiRequest(body){
+ const r=await fetch('/api/ai',{method:body?'POST':'GET',headers:{Authorization:'Bearer '+STUDIO_TOKEN,...(body&&{'content-type':'application/json'})},...(body&&{body:JSON.stringify(body)})});
+ const data=await r.json();if(r.status===401)window.studioSignInAgain?.();if(!r.ok)throw Error(data.error||'Request failed.');return data;
+}
+async function loadAi(){
+ if(aiLoading)return;aiLoading=true;
+ try{aiInfo=await aiRequest()}catch{aiInfo={error:true}}
+ aiLoading=false;drawAi();
+}
+const aiName=()=>aiInfo.providers.find(p=>p.id===aiInfo.provider)?.name||aiInfo.provider;
+const aiNote=()=>aiInfo.provider==='ollama'?'Your text stays on this computer.':'Your text is sent to '+esc(aiName())+'. It may cost money on your account.'+(aiInfo.provider==='gemini'?' On Gemini\'s free tier Google may use it to improve its products.':'');
+// Redraws only the AI areas, so typing elsewhere is never lost.
+function drawAi(){
+ const card=$('ai-card');if(card)card.innerHTML=aiCard();
+ const panel=$('ai-panel');if(panel&&draft)panel.innerHTML=aiPanelBody(draft);
+}
+function aiCard(){
+ const title='<h2>AI connection</h2>';
+ if(!aiInfo)return title+'<p class="muted">Loading…</p>';
+ if(aiInfo.error)return title+'<p class="muted">AI settings are unavailable right now.</p>';
+ if(!aiInfo.available)return title+'<p class="muted">AI connections work only in the app running on your own computer.</p>';
+ const chosen=aiInfo.providers.find(p=>p.id===aiInfo.provider)||aiInfo.providers[0];
+ return title+'<p class="muted">Use your own API key, or Ollama on this computer. A Claude, ChatGPT or Gemini subscription sign-in cannot be used here.</p>'+
+  (aiInfo.ready?'<p><span class="tag good">Connected: '+esc(aiName()+' · '+aiInfo.model)+'</span></p>':'')+
+  '<form id="ai-connect-form" class="stack"><label>Provider<select id="ai-provider">'+cloudOptions(aiInfo.providers.map(p=>[p.id,p.name]),chosen.id)+'</select></label>'+
+  '<label>Model<input id="ai-model" maxlength="100" autocomplete="off" spellcheck="false" value="'+esc(aiInfo.ready?aiInfo.model:chosen.model)+'"></label>'+
+  '<label id="ai-key-row"'+(chosen.keyless?' hidden':'')+'>API key'+(aiInfo.hasKey?' (saved; leave empty to keep it)':'')+'<input type="password" id="ai-key" autocomplete="off" maxlength="500"></label>'+
+  '<p id="ai-error" role="alert">'+esc(aiError)+'</p><div class="row"><button type="submit" class="primary">Save connection</button>'+(aiInfo.ready?'<button type="button" class="flat" data-act="ai-disconnect">Disconnect</button>':'')+'</div>'+
+  '<small>The key is kept in a file on this computer and is not part of backups.</small></form>';
+}
+const aiActions={brief:'Write from a brief',rewrite:'Rewrite for a platform',hooks:'Opening lines',hashtags:'Hashtags'};
+function aiPanelBody(d){
+ if(!aiInfo)return '<p class="muted">Loading…</p>';
+ if(!aiInfo.ready)return '<p class="muted">'+(aiInfo.available===false?'AI help works only in the app on your own computer.':'No AI is connected yet.')+'</p>'+(aiInfo.available?'<div class="row"><button type="button" data-page="Settings">Connect one in Settings</button></div>':'');
+ const names=[...new Set(d.targets.map(id=>acct(id)?.platform).filter(Boolean))];
+ if(!names.includes(aiForm.platform))aiForm.platform=names[0]||'';
+ const select=(key,label,entries)=>'<label>'+label+'<select data-ai="'+key+'">'+cloudOptions(entries,aiForm[key])+'</select></label>';
+ let out='';
+ if(aiText){
+  const list=aiAction==='hooks'?aiText.split('\n').map(x=>x.trim()).filter(Boolean):[aiText];
+  out='<div class="stack" role="group" aria-label="AI suggestion">'+list.map((t,i)=>'<div class="card stack"><div class="post-text">'+esc(t)+'</div><div class="row">'+smallButton('ai-use',{hooks:'Add as first line',hashtags:'Add to the end'}[aiAction]||'Use this text','data-index="'+i+'"')+smallButton('ai-copy','Copy','data-index="'+i+'"')+'</div></div>').join('')+'<small>A suggestion, not saved. Check facts before using it.</small></div>';
+ }
+ return select('action','What to do',Object.entries(aiActions))+
+  (aiForm.action==='brief'?'<label>Brief<textarea data-ai="brief" rows="3" maxlength="5000" placeholder="What is the post about, and for whom?">'+esc(aiForm.brief)+'</textarea></label>':'<small>Works on the post text above.</small>')+
+  '<div class="row">'+select('platform','Platform',names.map(n=>[n,n]))+((state.voices||[]).length?select('voice','Voice',[['','None'],...state.voices.map(v=>[v.id,v.name])]):'')+'</div>'+
+  '<div class="row"><button type="button" class="primary" data-act="ai-run"'+(aiBusy?' disabled':'')+'>'+(aiBusy?'Working…':'Ask AI')+'</button></div>'+
+  '<small>'+aiNote()+'</small><p role="alert">'+esc(aiError)+'</p>'+out;
+}
+let aiOpen=false;
+function aiPanel(d){
+ if(!aiInfo)loadAi();
+ return '<details class="ai-help"'+(aiOpen?' open':'')+'><summary>Write with AI</summary><div class="stack" id="ai-panel">'+aiPanelBody(d)+'</div></details>';
+}
+const settingsBeforeAi=settings;
+settings=()=>{if(!aiLoading)loadAi();return settingsBeforeAi()+'<section class="card stack" id="ai-card" style="margin-top:16px">'+aiCard()+'</section>'};
+document.addEventListener('toggle',e=>{if(e.target.classList?.contains('ai-help'))aiOpen=e.target.open},true);
+for(const type of ['input','change'])document.addEventListener(type,e=>{
+ const t=e.target,key=t.dataset?.ai;
+ if(key){aiForm[key]=t.value;if(key==='action'&&type==='change'){aiText='';drawAi()}return}
+ if(t.id==='ai-provider'&&type==='change'){
+  const p=aiInfo.providers.find(x=>x.id===t.value);
+  $('ai-model').value=p.id===aiInfo.provider?aiInfo.model:p.model;$('ai-key-row').hidden=p.keyless;$('ai-key').value='';
+ }
+});
+document.addEventListener('submit',async e=>{
+ if(e.target.id!=='ai-connect-form')return;
+ e.preventDefault();e.stopImmediatePropagation();
+ try{aiInfo=await aiRequest({action:'connect',provider:$('ai-provider').value,model:$('ai-model').value,key:$('ai-key').value});aiError='';drawAi();notify('AI connection saved.')}
+ catch(err){$('ai-error').textContent=err.message}
+},true);
+async function runAi(){
+ const d=draft,{text}=editorValues(d),input=aiForm.action==='brief'?aiForm.brief:text;
+ if(!input.trim()){aiError=aiForm.action==='brief'?'Write a short brief first.':'Write the post text first.';return drawAi()}
+ const voice=state.voices?.find(v=>v.id===aiForm.voice),action=aiForm.action;
+ let rules;if(voice){const {id,...rest}=voice;rules=rest}
+ aiBusy=true;aiError='';aiText='';drawAi();
+ try{const r=await aiRequest({action,text:input,platform:aiForm.platform,...(rules&&{voice:rules})});aiText=r.text;aiAction=action}
+ catch(err){aiError=err.message}
+ aiBusy=false;drawAi();
+}
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('button');if(!b||b.disabled)return;
+ const {act,index}=b.dataset;
+ if(!['ai-run','ai-use','ai-copy','ai-disconnect'].includes(act))return;
+ e.preventDefault();e.stopImmediatePropagation();
+ if(act==='ai-run')return runAi();
+ if(act==='ai-disconnect'){try{aiInfo=await aiRequest({action:'disconnect'});aiError='';drawAi();notify('AI disconnected and key deleted.')}catch(err){notify(err.message)}return}
+ const piece=aiAction==='hooks'?aiText.split('\n').map(x=>x.trim()).filter(Boolean)[index]:aiText;
+ if(act==='ai-copy')return copyText(piece);
+ const box=$('post-text');if(!box)return;
+ box.value=aiAction==='hooks'?piece+'\n\n'+box.value:aiAction==='hashtags'?box.value.trimEnd()+'\n\n'+piece:piece;
+ box.dispatchEvent(new Event('input',{bubbles:true}));box.focus();notify('Added to the editor. It is not saved yet.');
+},true);

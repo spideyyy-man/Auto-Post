@@ -12,7 +12,9 @@ const fetcher=async(target,options={})=>{
  if(path==='/rest/v1/cos_studio_state')return Response.json([row]);
  const body=JSON.parse(options.body);row={version:body.p_version+1,payload:body.p_payload};return Response.json(row);
 };
-const preview=createCloudPreview({url:origin,writeCapability:'synthetic',publishableKey:'synthetic',fetcher});
+let aiSaved=null;
+const preview=createCloudPreview({url:origin,writeCapability:'synthetic',publishableKey:'synthetic',fetcher,
+ aiStore:{read:()=>aiSaved,write:v=>aiSaved=v},aiFetcher:async()=>Response.json({content:[{type:'text',text:'Suggested by the fake model.'}]})});
 const server=http.createServer(async(req,res)=>{
  const chunks=[];for await(const c of req)chunks.push(c);
  const r=await preview(new Request('http://127.0.0.1'+req.url,{method:req.method,headers:req.headers,body:chunks.length?Buffer.concat(chunks):undefined}));
@@ -105,6 +107,16 @@ try{
   }
   await nav('Calendar');for(const view of ['week','day']){await page.click('#cal-view-'+view);await shot('dark-calendar-'+view+'-'+size)}
  }
+ // Connect an AI (fake provider) and take one suggestion into the editor.
+ await dark(false);await page.setViewportSize({width:1440,height:900});await nav('Settings');
+ await page.selectOption('#ai-provider','anthropic');await page.fill('#ai-key','synthetic-key-123');await page.click('#ai-connect-form button[type=submit]');
+ await page.waitForSelector('text=Connected: Anthropic');await shot('ai-settings');
+ await nav('Create Post');await page.click('[data-target]');await page.click('[data-step=next]');
+ await page.click('.ai-help summary');await page.fill('textarea[data-ai=brief]','Planner launch');await page.click('[data-act=ai-run]');
+ await page.click('[data-act=ai-use]');assert.equal(await page.inputValue('#post-text'),'Suggested by the fake model.');await shot('ai-composer');
+ assert.ok(!JSON.stringify(row.payload).includes('Suggested by'),'a suggestion is not saved by itself');
+ await page.fill('#post-text','');
+ await page.evaluate(()=>{draft=null;step=0});await nav('Overview');
  // Write a post, plan it, approve it, copy it and record that it went out.
  await dark(false);await page.setViewportSize({width:1440,height:900});
  await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:'http://127.0.0.1:4599'});

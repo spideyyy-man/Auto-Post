@@ -70,7 +70,10 @@ const fetcher=async(target,options={})=>{
  if(path==='/rest/v1/rpc/cos_preview_publisher')return Response.json({key:'synthetic',channels:{[seeded.accounts[0]?.id]:'synthetic'},telegram:'',email:false});
  const body=JSON.parse(options.body);row={version:body.p_version+1,payload:body.p_payload};return Response.json(row);
 };
-const config={url:origin,writeCapability:'synthetic',publishableKey:'synthetic',fetcher};
+let aiSaved=null;
+const config={url:origin,writeCapability:'synthetic',publishableKey:'synthetic',fetcher,
+ aiStore:{read:()=>aiSaved,write:v=>aiSaved=v},
+ aiFetcher:async()=>Response.json({choices:[{message:{content:'Planning a week of posts takes ten minutes.\nWhat slows your review down?\nOne calendar for every account.'}}]})};
 async function listen(port,extra){
  const preview=createCloudPreview({...config,...extra});
  const server=http.createServer(async(req,res)=>{
@@ -194,6 +197,8 @@ async function dialogs(){
  await dialog('rename-account','Settings','[data-act=rename-account]');
  await dialog('group-account','Settings','[data-act=group-account]');
  if(mode.startsWith('desktop'))await dialog('search','Overview','#command');
+ await step('ai connect',async()=>{await reset('Settings');await page.waitForSelector('#ai-connect-form');await shot('ai-settings');await page.selectOption('#ai-provider','gemini');await page.fill('#ai-key','synthetic-key-123');await tap('#ai-connect-form button[type=submit]');await page.waitForSelector('text=Connected:');await shot('ai-connected')});
+ await step('ai composer',async()=>{await reset('Create Post');await page.locator('[data-target]').nth(0).check();await tap('[data-step=next]');await page.fill('#post-text','We ship the new planner today.');await tap('.ai-help summary');await page.selectOption('[data-ai=action]','hooks');await tap('[data-act=ai-run]');await page.waitForSelector('[data-act=ai-use]');await shot('ai-composer')});
  await step('inbox',async()=>{await reset('Overview');await tap('#bell');await shot('inbox-button-lands-on',false)});
  if(mode.startsWith('mobile'))await step('more menu',async()=>{await reset('Overview');await tap('[data-act=more]');await shot('more-menu',false)});
  await step('keyboard focus',async()=>{await reset('Overview');for(let i=0;i<4;i++)await page.keyboard.press('Tab');await shot('keyboard-focus',false)});

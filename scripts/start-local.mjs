@@ -28,7 +28,16 @@ const fetcher=async(target,options={})=>{
  if(p_version!==row.version)return Response.json(null);
  save({version:p_version+1,payload:p_payload});return Response.json(row);
 };
-const app=createCloudPreview({url:'https://local.invalid',writeCapability:'local',publishableKey:'local',fetcher});
+// The AI key sits beside the data, outside it, so backups and exports never carry it.
+const aiFile=path.join(path.dirname(file),'ai-settings.json');
+const aiStore={
+ read(){try{return JSON.parse(fs.readFileSync(aiFile,'utf8'))}catch{return null}},
+ write(value){
+  if(!value)return fs.rmSync(aiFile,{force:true});
+  fs.mkdirSync(path.dirname(aiFile),{recursive:true});fs.writeFileSync(aiFile,JSON.stringify(value),{mode:0o600});
+ }
+};
+const app=createCloudPreview({url:'https://local.invalid',writeCapability:'local',publishableKey:'local',fetcher,aiStore});
 const hosts=['127.0.0.1:'+port,'localhost:'+port];
 
 http.createServer(async(req,res)=>{

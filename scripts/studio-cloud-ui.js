@@ -41,8 +41,7 @@ function openCatalog(){
 const settingsWithPublisher=settings;
 settings=()=>settingsWithPublisher().replace(/<details class="catalog"[\s\S]*?<\/details>/,'');
 
-// Character limits are advisory. shortcut: counts code points, so links on X read longer than X counts them.
-const postLimits={X:280,Bluesky:300,Threads:500,Mastodon:500,Pinterest:500,'Google Business Profile':1500,Discord:2000,Instagram:2200,'Instagram Standalone':2200,TikTok:2200,'TikTok Business':2200,LinkedIn:3000,'LinkedIn Page':3000,Telegram:4096,YouTube:5000,Reddit:40000,Slack:40000,Facebook:63206};
+// shortcut: counts code points, so links on X read longer than X counts them.
 const postRef=id=>state.library.find(r=>r.id===id);
 function countTags(text,ids){
  const length=[...text].length;
@@ -59,7 +58,7 @@ function composerExtras(d){
  let html='';
  if(step===1&&d.mode==='shared'){
   const {r,text,link}=editorValues(d);
-  html+='<div class="stack editor"><label>Post text<textarea id="post-text" rows="7" maxlength="10000" placeholder="Write your post">'+esc(text)+'</textarea></label><div class="row counts" id="post-counts">'+countTags(text,d.targets)+'</div><label>Media or page link (optional)<input id="post-link" type="url" maxlength="500" placeholder="https://" value="'+esc(link)+'"></label><div class="row"><button type="button" data-act="save-post">'+(r?'Save changes':'Save post')+'</button>'+(r?'<small>Saving changes updates this content everywhere; plans that use it need a new review.</small>':'<small>Continue also saves it to your library.</small>')+'</div><div id="post-preview">'+previewCard(text,link,d.targets)+'</div></div>';
+  html+='<div class="stack editor"><label>Post text<textarea id="post-text" rows="7" maxlength="10000" placeholder="Write your post">'+esc(text)+'</textarea></label><div class="row counts" id="post-counts">'+countTags(text,d.targets)+'</div><label>Media or page link (optional)<input id="post-link" type="url" maxlength="500" placeholder="https://" value="'+esc(link)+'"></label><div class="row"><button type="button" data-act="save-post">'+(r?'Save changes':'Save post')+'</button>'+(r?'<small>Saving changes updates this content everywhere; plans that use it need a new review.</small>':'<small>Continue also saves it to your library.</small>')+'</div>'+aiPanel(d)+'<div id="post-preview">'+previewCard(text,link,d.targets)+'</div></div>';
  }else{
   const shown=d.mode==='shared'?[[postRef(d.shared),d.targets]]:d.targets.map(id=>[postRef(d.individual[id]),[id]]);
   html+=shown.filter(([r])=>r).map(([r,ids])=>'<div class="stack">'+previewCard(r.text||'',r.link||'',ids)+'<div class="row counts">'+countTags(r.text||'',ids)+smallButton('edit-cloud-reference',r.text?'Edit post':'Write post','data-id="'+esc(r.id)+'"')+'</div></div>').join('');

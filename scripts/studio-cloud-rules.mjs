@@ -3,6 +3,8 @@ import {validateWorkflow,startRun,decideRun,retryRun,cancelRun} from './studio-c
 import {validateVoice} from './studio-cloud-intelligence.mjs';
 export const platforms=['LinkedIn','YouTube','Instagram','Facebook','Threads','X','TikTok','Pinterest','Reddit','Discord','Slack','Telegram','Bluesky','Mastodon','Twitch','Kick','Google Business Profile','Dribbble','Lemmy','Farcaster','Nostr','VK','Medium','Dev.to','Hashnode','WordPress','Listmonk','Moltbook','Whop','Skool','MeWe','Tumblr','LinkedIn Page','Instagram Standalone','TikTok Business'];
 const fail=(m,code=400)=>{throw Object.assign(Error(m),{code})};
+// Character limits are advisory; the page shows the same numbers.
+export const postLimits={X:280,Bluesky:300,Threads:500,Mastodon:500,Pinterest:500,'Google Business Profile':1500,Discord:2000,Instagram:2200,'Instagram Standalone':2200,TikTok:2200,'TikTok Business':2200,LinkedIn:3000,'LinkedIn Page':3000,Telegram:4096,YouTube:5000,Reddit:40000,Slack:40000,Facebook:63206};
 export const contentFormats=['text','image','video','carousel','link','other'];
 export const contentStages=['draft','ready','needs-changes'];
 // Advisory only: these describe documented API routes, not live account eligibility.
