@@ -84,7 +84,7 @@ const adCounts=(key,value)=>{const n=[...value].length,max=adLimits[key];return 
 function adPreview(v,i){
  const long=[...v.primary].length>adLimits.primary;
  let host='';try{host=new URL(adsDraft.link).hostname}catch{}
- return '<figure class="post-preview ad-preview" aria-label="Preview of ad '+(i+1)+'"><figcaption><span class="icon">Ad</span><span><strong>Your page</strong><br><small>Sponsored</small></span></figcaption><div class="post-text">'+esc(long?[...v.primary].slice(0,adLimits.primary).join('')+'… See more':v.primary||'Primary text')+'</div><div class="social-image" aria-hidden="true">Image or video 4:5</div>'+(host?'<small>'+esc(host)+'</small><br>':'')+'<strong>'+esc(v.headline||'Headline')+'</strong><br><small>'+esc(v.description)+'</small></figure>';
+ return '<figure class="post-preview ad-preview" aria-label="Preview of ad '+(i+1)+'"><figcaption><span class="icon">Ad</span><span><strong>Your page</strong><br><small>Sponsored</small></span></figcaption><div class="post-text">'+esc(long?[...v.primary].slice(0,adLimits.primary).join('')+'… See more':v.primary||'Primary text')+'</div><div class="social-image" aria-hidden="true">Image or video 4:5</div><div>'+(host?'<small>'+esc(host)+'</small><br>':'')+'<strong>'+esc(v.headline||'Headline')+'</strong><br><small>'+esc(v.description)+'</small></div></figure>';
 }
 function adBudgetText(){
  const b=adBudget(adsDraft);if(!b)return 'Enter a budget and a number of days.';

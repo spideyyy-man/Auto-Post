@@ -201,6 +201,7 @@ dialog.panel h3{margin:var(--space-4) 0 var(--space-2)}
 
 .ai-help>summary{cursor:pointer;font-weight:600;padding:var(--space-2) 0}
 .ai-help .post-text{white-space:pre-wrap}
+#view>p.muted{margin-bottom:var(--space-4)}
 .tool fieldset{min-width:0}.tool .row>label{flex:1 1 8rem}
 .ad-preview .post-text{white-space:pre-wrap}.ad-preview .social-image{aspect-ratio:4/5;max-width:14rem}
 #view>.two.tool{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:start}
