@@ -7,6 +7,8 @@ function wallTime(ms,zone){
  const p=Object.fromEntries(f.formatToParts(ms).map(x=>[x.type,x.value]));
  return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute;
 }
+// The text to post on a platform: its own version, or the main text.
+const textFor=(r,platform)=>(r?.variants&&Object.hasOwn(r.variants,platform||'')?r.variants[platform]:r?.text)??'';
 // A time that happens twice (clocks go back) means the first; a skipped one (clocks go forward) moves on by the gap.
 function instantOf(value,zone){
  const wall=Date.parse(value+'Z');if(!Number.isFinite(wall))return NaN;

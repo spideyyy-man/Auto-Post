@@ -35,6 +35,13 @@ test('drafts can be created and edited, and nothing else can change',async()=>{
  assert.equal(row().payload.library[0].text,'Hello again');
  for(const name of ['list_accounts','list_library','list_plans','list_due_posts'])assert.ok(!(await tool(name)).isError,name);
 });
+test('due posts carry the text for their platform',async()=>{
+ const {tool,row}=setup();
+ row().payload.accounts=[{id:'a',platform:'X',label:'Me',enabled:true}];
+ row().payload.library=[{id:'r',label:'R',revision:1,text:'Long text',variants:{X:'Short'}}];
+ row().payload.plans=[{id:'p',status:'approved',when:'later',at:1,targets:[{account:'a',reference:'r',revision:1}]}];
+ assert.equal(JSON.parse((await tool('list_due_posts')).content[0].text)[0].text,'Short');
+});
 test('the stdio server answers the handshake and lists its tools',()=>{
  const input=[{jsonrpc:'2.0',id:0,method:'server/discover'},{jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-06-18'}},{jsonrpc:'2.0',method:'notifications/initialized'},{jsonrpc:'2.0',id:2,method:'tools/list'}].map(m=>JSON.stringify(m)).join(String.fromCharCode(10))+String.fromCharCode(10);
  const run=spawnSync(process.execPath,[fileURLToPath(new URL('./mcp-server.mjs',import.meta.url))],{input,encoding:'utf8',timeout:20000});

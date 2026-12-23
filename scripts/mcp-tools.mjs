@@ -1,9 +1,11 @@
 // What an outside AI assistant may do here: read, and write content DRAFTS. There is deliberately no tool that
 // approves, deletes, schedules, marks as posted or publishes.
 import {platforms} from './studio-cloud-rules.mjs';
+// The app's rule for which text a platform gets.
+const textFor=(r,platform)=>(r?.variants&&Object.hasOwn(r.variants,platform??'')?r.variants[platform]:r?.text)??'';
 
 const str=(description,extra)=>({type:'string',description,...extra});
-const draftFields={name:str('Short name, up to 100 characters'),text:str('The post text'),link:str('Optional https:// link to media or a page'),
+const draftFields={name:str('Short name, up to 100 characters'),text:str('The post text'),variants:{type:'object',additionalProperties:{type:'string'},description:'Text that differs on one platform, keyed by platform name. On update this replaces all platform versions.'},link:str('Optional https:// link to media or a page'),
  platforms:{type:'array',items:{type:'string',enum:platforms},description:'Intended platforms; leave out for any'}};
 const none={type:'object',properties:{}};
 export const tools=[
@@ -33,11 +35,11 @@ export function createMcpHandler({base,fetcher=fetch}){
  }
  // The instant, and the same moment as the user reads it in the app.
  const when=(ms,zone='Asia/Kolkata')=>ms?{time:new Date(ms).toISOString(),localTime:new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:zone}).format(ms),timeZone:zone}:{time:null};
- const item=r=>({id:r.id,name:r.label,stage:r.metadata?.stage??'',platforms:r.metadata?.platforms??[],text:r.text??'',link:r.link??''});
+ const item=r=>({id:r.id,name:r.label,stage:r.metadata?.stage??'',platforms:r.metadata?.platforms??[],text:r.text??'',variants:r.variants??{},link:r.link??''});
  async function call(name,args){
   if(name==='create_draft'){
    if(typeof args.text!=='string'||!args.text.trim())throw Error('Give the post text.');
-   const saved=await change(()=>({type:'reference',label:args.name,text:args.text,link:args.link??'',metadata:{format:'text',stage:'draft',platforms:args.platforms??[]}}));
+   const saved=await change(()=>({type:'reference',label:args.name,text:args.text,link:args.link??'',...(args.variants&&{variants:args.variants}),metadata:{format:'text',stage:'draft',platforms:args.platforms??[]}}));
    return {saved:item(saved.state.library.at(-1)),note:'Saved as a draft. The user must reload the app to see it.'};
   }
   if(name==='update_draft'){
@@ -45,7 +47,7 @@ export function createMcpHandler({base,fetcher=fetch}){
     const r=state.library.find(x=>x.id===args.id);
     if(!r)throw Error('No content has this id.');
     if(r.metadata?.stage==='ready'||!r.metadata||state.plans.some(p=>p.status!=='cancelled'&&p.targets.some(t=>t.reference===r.id)))throw Error('Only drafts that no plan uses can be changed here. Ask the user to edit this one in the app.');
-    return {type:'update-reference',id:r.id,revision:r.revision,label:args.name??r.label,metadata:{...r.metadata,...(args.platforms&&{platforms:args.platforms})},...(args.text!==undefined&&{text:args.text}),...(args.link!==undefined&&{link:args.link})};
+    return {type:'update-reference',id:r.id,revision:r.revision,label:args.name??r.label,metadata:{...r.metadata,...(args.platforms&&{platforms:args.platforms})},...(args.text!==undefined&&{text:args.text}),...(args.variants!==undefined&&{variants:args.variants}),...(args.link!==undefined&&{link:args.link})};
    });
    return {saved:item(saved.state.library.find(x=>x.id===args.id))};
   }
@@ -57,7 +59,7 @@ export function createMcpHandler({base,fetcher=fetch}){
   if(name==='list_library')return state.library.map(item);
   if(name==='list_plans')return state.plans.map(p=>({id:p.id,status:p.status,needsReview:p.stale,targets:p.targets.map(t=>({account:account(t.account),content:content(t.reference)?.label,...when(t.at??p.at,state.prefs.timezone),posted:Boolean(t.posted)}))}));
   return state.plans.filter(p=>['approved','planned'].includes(p.status)).flatMap(p=>p.targets.filter(t=>!t.posted&&(t.at??p.at)<=Date.now())
-   .map(t=>({account:account(t.account),content:content(t.reference)?.label,text:content(t.reference)?.text??'',...when(t.at??p.at,state.prefs.timezone),needsReview:p.stale})));
+   .map(t=>({account:account(t.account),content:content(t.reference)?.label,text:textFor(content(t.reference),state.accounts.find(a=>a.id===t.account)?.platform),...when(t.at??p.at,state.prefs.timezone),needsReview:p.stale})));
  }
  // JSON-RPC over MCP's initialize handshake. Returns null for notifications.
  return async function handle({id,method,params}){

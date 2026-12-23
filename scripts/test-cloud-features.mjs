@@ -29,3 +29,19 @@ test('the time zone preference is checked and survives a backup',()=>{
  assert.equal(validateBackup({version:1,payload:saved}).prefs.timezone,'Europe/London');
  for(const bad of ['Mars/Base','',5,'<img>'])assert.throws(()=>set(bad));
 });
+
+const metadata={format:'text',stage:'ready',platforms:[]};
+test('platform versions are saved, restored, backed up and removed; old content is unchanged',()=>{
+ const run=(s,op)=>applyStudioCommand(s,op);
+ let s=run(fresh(),{type:'reference',label:'A',text:'Main',metadata});
+ assert.equal('variants' in s.library[0],false);
+ const edit=extra=>run(s,{type:'update-reference',id:s.library[0].id,revision:s.library[0].revision,label:'A',metadata,...extra});
+ s=edit({variants:{X:'Short',LinkedIn:'  '}});
+ assert.deepEqual(s.library[0].variants,{X:'Short'});assert.equal(s.library[0].text,'Main');assert.equal(s.library[0].revision,2);
+ assert.throws(()=>edit({variants:{X:'Short'}}),/No reference changes/);
+ assert.throws(()=>edit({variants:{Nowhere:'x'}}));assert.throws(()=>edit({variants:['x']}));
+ assert.equal(validateBackup(JSON.parse(JSON.stringify({version:1,payload:s}))).library[0].variants.X,'Short');
+ s=edit({variants:{}});assert.equal('variants' in s.library[0],false);
+ s=run(s,{type:'restore-reference',id:s.library[0].id,revision:3,restore:2});
+ assert.deepEqual(s.library[0].variants,{X:'Short'});
+});

@@ -53,6 +53,14 @@ export function postText(value){
  if(v===null||v.length>10000||/[\x00-\x08\x0b-\x1f\x7f]/.test(v)||v.isWellFormed?.()===false)fail('Enter post text of up to 10000 characters.');
  return v;
 }
+// Text that differs on one platform. An empty entry means that platform uses the main text.
+export function postVariants(value){
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!platforms.includes(k)))fail('Choose listed platforms for the platform versions.');
+ const out={};
+ for(const p of platforms)if(Object.hasOwn(value,p)){const v=postText(value[p]);if(v.trim())out[p]=v}
+ if(Object.values(out).join('').length>30000)fail('The platform versions are too long together.');
+ return out;
+}
 // Rendered as a link in the browser, so only https is accepted.
 export function postLink(value){
  if(value==='')return '';
@@ -66,6 +74,7 @@ function setPost(r,op){
   if(op[key]===undefined)continue;
   const v=clean(op[key]);if(v.trim())r[key]=v;else delete r[key];
  }
+ if(op.variants!==undefined){const v=postVariants(op.variants);if(Object.keys(v).length)r.variants=v;else delete r.variants}
 }
 export function contentMetadata(value){
  if(!value||typeof value!=='object'||Array.isArray(value)||!contentFormats.includes(value.format)||!contentStages.includes(value.stage)||!Array.isArray(value.platforms)||value.platforms.length>platforms.length||value.platforms.some(p=>!platforms.includes(p))||new Set(value.platforms).size!==value.platforms.length)fail('Choose a content format, planning status and valid intended platforms.');
@@ -93,9 +102,9 @@ export function validateCampaign(c){
 const live=['review','planned','approved'];
 const timeOf=(p,t)=>t.at??p.at;
 const remember=(r,at)=>{
- r.history=[{revision:r.revision,label:r.label,metadata:r.metadata??null,at,text:r.text||'',link:r.link||''},...(r.history||[])].slice(0,10);
+ r.history=[{revision:r.revision,label:r.label,metadata:r.metadata??null,at,text:r.text||'',link:r.link||'',...(r.variants&&{variants:r.variants})},...(r.history||[])].slice(0,10);
  // Only the newest versions keep their post text, so history cannot fill the workspace.
- for(const h of r.history.slice(3)){delete h.text;delete h.link}
+ for(const h of r.history.slice(3)){delete h.text;delete h.link;delete h.variants}
 };
 // The engine only describes side effects; apply the safe, internal-only ones here.
 function applyRun(s,{run,effects},notice,now){
@@ -209,8 +218,8 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
      const r=s.library.find(x=>x.id===op.id);
      if(!r||!Number.isSafeInteger(op.revision)||r.revision!==op.revision)fail('The content reference changed. Reload and try again.',409);
      const name=label(op.label),metadata=contentMetadata(op.metadata);
-     const post={text:r.text,link:r.link};setPost(post,op);
-     if(r.label===name&&JSON.stringify(r.metadata)===JSON.stringify(metadata)&&post.text===r.text&&post.link===r.link)fail('No reference changes to save.');
+     const post={text:r.text,link:r.link,variants:r.variants};setPost(post,op);
+     if(r.label===name&&JSON.stringify(r.metadata)===JSON.stringify(metadata)&&post.text===r.text&&post.link===r.link&&JSON.stringify(post.variants)===JSON.stringify(r.variants))fail('No reference changes to save.');
      if(r.revision>=Number.MAX_SAFE_INTEGER)fail('Reference revision limit.');
      remember(r,now());
      setPost(r,op);r.label=name;r.metadata=metadata;r.type='Content metadata';r.eligible=metadata.stage==='ready';r.revision++;
@@ -222,7 +231,7 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
      if(!old?.metadata)fail('That version is not available. Reload and try again.',409);
      const saved={...old};remember(r,now());
      // Versions too old to hold post text leave the current text in place.
-     setPost(r,{text:saved.text,link:saved.link});r.label=old.label;r.metadata=old.metadata;r.type='Content metadata';r.eligible=old.metadata.stage==='ready';r.revision++;
+     setPost(r,{text:saved.text,link:saved.link,...(saved.text!==undefined&&{variants:saved.variants||{}})});r.label=old.label;r.metadata=old.metadata;r.type='Content metadata';r.eligible=old.metadata.stage==='ready';r.revision++;
      break
     }
     case 'save-workflow':upsert(s.workflows,op.id,validateWorkflow(op.definition),20,'Workflow');break;

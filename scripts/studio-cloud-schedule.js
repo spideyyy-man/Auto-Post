@@ -97,7 +97,7 @@ function targetBlock(p,t){
  let html='<div class="stack approval-target"'+platformAttr(t.account)+'><div class="row between"><span>'+esc(accountName(t.account))+'<br><small>'+esc(r?.label||'Removed reference')+'</small></span><small>'+esc(at?fmt(at):'No time set')+'</small></div>';
  if(t.posted)return html+'<div class="row"><span class="tag good">Posted '+esc(fmt(t.posted.at))+'</span>'+safeLink(t.posted.url,'View post')+'</div></div>';
  if(p.status==='cancelled')return html+'</div>';
- html+=cloudPost(r,planOpen(p)&&!p.stale);
+ html+=cloudPost(r,planOpen(p)&&!p.stale,acct(t.account)?.platform);
  if(planOpen(p))html+='<div class="row">'+button('mark-posted',p.id,'Mark as posted','','data-account="'+esc(t.account)+'"')+'</div>';
  return html+'</div>';
 }
@@ -105,7 +105,7 @@ function dueNow(){
  const due=state.plans.filter(planOpen).flatMap(p=>p.targets.filter(t=>!t.posted&&(t.at??p.at)<=Date.now()).map(t=>[p,t])).sort(([p,t],[q,u])=>(t.at??p.at)-(u.at??q.at));
  const row=([p,t])=>{
   const r=state.library.find(x=>x.id===t.reference);
-  return '<div class="item due approval-target"'+platformAttr(t.account)+'><div class="item-main"><h3>'+esc(r?.label||'Removed reference')+'</h3><small>'+esc(accountName(t.account)+' · '+fmt(t.at??p.at))+'</small>'+(p.stale?'<small>Content or account changed. Open the plan before posting.</small>':'')+'</div><div class="item-actions">'+(r?.text&&!p.stale?smallButton('copy-text','Copy text','data-id="'+esc(r.id)+'"'):'')+safeLink(r?.link,'Media link')+button('mark-posted',p.id,'Mark as posted','primary','data-account="'+esc(t.account)+'"')+button('open-plan',p.id,'Open','flat')+'</div></div>';
+  return '<div class="item due approval-target"'+platformAttr(t.account)+'><div class="item-main"><h3>'+esc(r?.label||'Removed reference')+'</h3><small>'+esc(accountName(t.account)+' · '+fmt(t.at??p.at))+'</small>'+(p.stale?'<small>Content or account changed. Open the plan before posting.</small>':'')+'</div><div class="item-actions">'+(p.stale?'':copyButton(r,acct(t.account)?.platform))+safeLink(r?.link,'Media link')+button('mark-posted',p.id,'Mark as posted','primary','data-account="'+esc(t.account)+'"')+button('open-plan',p.id,'Open','flat')+'</div></div>';
  };
  return '<div class="section-heading"><h2>Due now</h2></div><div class="card" id="due-now">'+(due.slice(0,5).map(row).join('')||empty('Nothing is waiting to be posted.'))+(due.length>5?button('go-calendar','attention',(due.length-5)+' more due · see all','link'):'')+'</div>';
 }
@@ -115,12 +115,12 @@ const statusClass=p=>p.stale||p.status==='review'||p.status==='changes'?'warn':p
 function planRow(p){
  const open=planOpen(p),refOf=t=>state.library.find(r=>r.id===t.reference);
  const titles=[...new Set(p.targets.map(t=>refOf(t)?.label||'Removed reference'))].join(', ');
- const first=refOf(p.targets[0]),text=first?.text||'';
+ const first=refOf(p.targets[0]),text=textFor(first,acct(p.targets[0].account)?.platform);
  const targets=p.targets.map(t=>{
   const at=t.at??p.at,r=refOf(t);
   let end='';
   if(t.posted)end='<span class="tag good">Posted '+esc(fmt(t.posted.at))+'</span>'+safeLink(t.posted.url,'View post');
-  else if(open)end=(r?.text&&!p.stale?smallButton('copy-text','Copy text','data-id="'+esc(r.id)+'"'):'')+safeLink(r?.link,'Open media link')+button('mark-posted',p.id,'Mark as posted','','data-account="'+esc(t.account)+'"');
+  else if(open)end=(p.stale?'':copyButton(r,acct(t.account)?.platform))+safeLink(r?.link,'Open media link')+button('mark-posted',p.id,'Mark as posted','','data-account="'+esc(t.account)+'"');
   return '<li class="approval-target"'+platformAttr(t.account)+'><span><strong>'+esc(accountName(t.account))+'</strong> <small>'+esc(at?fmt(at):'No time set')+'</small></span><span class="row">'+end+'</span></li>';
  }).join('');
  const main=p.status==='review'?(pastDue(p)?button('cal-entry',p.id,'Reschedule','primary'):button('approve',p.id,'Approve plan','primary',p.stale?'disabled title="Content or account changed. Edit the plan."':''))+button('changes',p.id,'Request changes'):open&&pastDue(p)?button('cal-entry',p.id,'Reschedule'):'';
@@ -305,7 +305,7 @@ async function loadPublisher(){
 // The text of the post a "plan|account" choice points at.
 function storedText(value){
  const [plan,account]=value.split('|'),target=state.plans.find(p=>p.id===plan)?.targets.find(t=>t.account===account);
- return state.library.find(r=>r.id===target?.reference)?.text||'';
+ return textFor(state.library.find(r=>r.id===target?.reference),acct(account)?.platform);
 }
 document.addEventListener('change',e=>{if(e.target.id==='publisher-target')$('publisher-text').value=storedText(e.target.value)});
 function publisherCard(){

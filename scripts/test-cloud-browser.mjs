@@ -141,6 +141,9 @@ try{
  await nav('Create Post');await page.click('[data-target]');await page.click('[data-step=next]');
  await page.fill('#post-text','Written here.\nPosted by hand.');
  assert.match(await page.textContent('#post-counts'),/LinkedIn 29 \/ 3000/);
+ await page.click('#view details.variant summary');await page.fill('#view [data-variant=LinkedIn]','LinkedIn only.');
+ assert.match(await page.textContent('#post-counts'),/LinkedIn 14 \/ 3000/);assert.match(await page.textContent('#post-preview'),/LinkedIn only\./);
+ await page.fill('#view [data-variant=LinkedIn]','');
  await page.click('[data-act=save-post]');await page.waitForSelector('text=Save changes');
  assert.equal(row.payload.library.at(-1).text,'Written here.\nPosted by hand.');
  assert.equal(await page.inputValue('#shared'),row.payload.library.at(-1).id);

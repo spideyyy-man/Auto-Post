@@ -67,11 +67,22 @@ function cloudComposerGuidance(d){
 // The stored post, shown wherever someone has to read or copy it.
 const smallButton=(act,label,attrs)=>'<button type="button" class="flat" data-act="'+act+'" '+attrs+'>'+label+'</button>';
 const safeLink=(url,label)=>/^https:\/\//.test(url||'')?'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+label+'</a>':'';
-function cloudPost(r,copy=true){
- if(!r?.text&&!r?.link)return '';
- return '<div class="stack post-block">'+(r.text?'<div class="post-text" tabindex="0" role="group" aria-label="Post text">'+esc(r.text)+'</div>':'')+
-  '<div class="row">'+(r.text&&copy?smallButton('copy-text','Copy text','data-id="'+esc(r.id)+'"'):'')+safeLink(r.link,'Open media link')+'</div></div>';
+const copyButton=(r,platform,copy=true)=>textFor(r,platform)&&copy?smallButton('copy-text','Copy text','data-id="'+esc(r.id)+'" data-platform-name="'+esc(platform||'')+'"'):'';
+const postBox=(text,label='Post text')=>text?'<div class="post-text" tabindex="0" role="group" aria-label="'+esc(label)+'">'+esc(text)+'</div>':'';
+// With a platform, that platform's text; without one, the main text and every platform version.
+function cloudPost(r,copy=true,platform){
+ const own=platform?[]:Object.keys(r?.variants||{});
+ if(!r?.link&&!own.length&&!textFor(r,platform))return '';
+ return '<div class="stack post-block">'+postBox(textFor(r,platform))+
+  '<div class="row">'+copyButton(r,platform,copy)+safeLink(r.link,'Open media link')+'</div>'+
+  (own.length?'<details><summary>Platform versions ('+own.length+')</summary><div class="stack">'+own.map(p=>'<strong>'+esc(p)+'</strong>'+postBox(r.variants[p],p+' text')+(copy?'<div class="row">'+copyButton(r,p)+'</div>':'')).join('')+'</div></details>':'')+'</div>';
 }
+// One optional text per platform. Left empty, the platform uses the main text.
+function variantFields(names,variants){
+ return names.map(p=>{const own=variants[p]||'',max=postLimits[p];return '<details class="variant"'+(own?' open':'')+'><summary>Different text for '+esc(p)+'</summary><label>'+esc(p)+' text (empty uses the main text)<textarea data-variant="'+esc(p)+'" rows="4" maxlength="10000">'+esc(own)+'</textarea></label>'+(max?'<small>Limit '+max+' characters.</small>':'')+'</details>'}).join('');
+}
+const cleanVariants=v=>Object.fromEntries(Object.entries(v||{}).filter(([,t])=>t.trim()).sort(([a],[b])=>a.localeCompare(b)));
+const sameVariants=(a,b)=>JSON.stringify(cleanVariants(a))===JSON.stringify(cleanVariants(b));
 async function copyText(value){
  try{await navigator.clipboard.writeText(value);notify('Copied.')}catch{notify('Copying is blocked here. Select the text and copy it.')}
 }
@@ -125,7 +136,7 @@ document.addEventListener('click',e=>{
  if(!['cloud-analyze-draft','copy-text','copy-draft','use-draft'].includes(act))return;
  e.preventDefault();e.stopImmediatePropagation();
  if(act==='cloud-analyze-draft')return openCloudAnalysis();
- if(act==='copy-text')return copyText(state.library.find(r=>r.id===id)?.text||'');
+ if(act==='copy-text')return copyText(textFor(state.library.find(r=>r.id===id),platformName));
  const text=$(box).value;
  if(!text.trim())return notify('Write some text first.');
  if(act==='copy-draft')return copyText(text);
@@ -243,7 +254,7 @@ function openCloudReference(r){
  const m=r?.metadata;
  dialogContext={kind:'cloud-reference',id:r?.id,revision:r?.revision};
  const options=(values,selected)=>Object.entries(values).map(([key,name])=>'<option value="'+esc(key)+'" '+(key===selected?'selected':'')+'>'+esc(name)+'</option>').join('');
- $('dialog-content').innerHTML='<form id="cloud-reference-form" class="stack"><h2 id="dialog-title">'+(r?.id?'Edit content reference':'Add content reference')+'</h2><p class="muted">'+(r?.id?'Editing a reference creates a new revision. Plans using an older revision will need review.':'Write the post and say where it is meant to go.')+'</p><label>Name<input id="cloud-ref-name" maxlength="100" required value="'+esc(r?.label||'')+'"></label><label>Post text (optional)<textarea id="cloud-ref-text" rows="7" maxlength="10000">'+esc(r?.text||'')+'</textarea></label><label>Media link (optional)<input id="cloud-ref-link" type="url" maxlength="500" placeholder="https://" value="'+esc(r?.link||'')+'"></label><label>Category (optional)<input id="cloud-ref-category" maxlength="40" value="'+esc(m?.category||'')+'"></label><label>Content format<select id="cloud-ref-format" required><option value="">Choose format</option>'+options(cloudFormats,m?.format)+'</select></label><label>Planning status<select id="cloud-ref-stage">'+options(cloudStages,m?.stage||(draft&&page==='Create Post'?'ready':'draft'))+'</select></label><fieldset id="cloud-ref-platforms" class="checks"><legend>Intended platforms (optional)</legend>'+cloudChecks(platforms,m?.platforms||[])+'</fieldset><small>Leave all unticked for any platform. Ready means ready for planning.</small><div class="row between"><button type="button" data-dialog-close>Cancel</button><button type="submit" class="primary">Save reference</button></div>'+(r?.id?cloudHistory(r):'')+'<button type="button" class="flat" data-act="save-template">Save these details as a template</button></form>';
+ $('dialog-content').innerHTML='<form id="cloud-reference-form" class="stack"><h2 id="dialog-title">'+(r?.id?'Edit content reference':'Add content reference')+'</h2><p class="muted">'+(r?.id?'Editing a reference creates a new revision. Plans using an older revision will need review.':'Write the post and say where it is meant to go.')+'</p><label>Name<input id="cloud-ref-name" maxlength="100" required value="'+esc(r?.label||'')+'"></label><label>Post text (optional)<textarea id="cloud-ref-text" rows="7" maxlength="10000">'+esc(r?.text||'')+'</textarea></label>'+variantFields([...new Set([...(m?.platforms||[]),...Object.keys(r?.variants||{}),...state.accounts.map(a=>a.platform)])],r?.variants||{})+'<label>Media link (optional)<input id="cloud-ref-link" type="url" maxlength="500" placeholder="https://" value="'+esc(r?.link||'')+'"></label><label>Category (optional)<input id="cloud-ref-category" maxlength="40" value="'+esc(m?.category||'')+'"></label><label>Content format<select id="cloud-ref-format" required><option value="">Choose format</option>'+options(cloudFormats,m?.format)+'</select></label><label>Planning status<select id="cloud-ref-stage">'+options(cloudStages,m?.stage||(draft&&page==='Create Post'?'ready':'draft'))+'</select></label><fieldset id="cloud-ref-platforms" class="checks"><legend>Intended platforms (optional)</legend>'+cloudChecks(platforms,m?.platforms||[])+'</fieldset><small>Leave all unticked for any platform. Ready means ready for planning.</small><div class="row between"><button type="button" data-dialog-close>Cancel</button><button type="submit" class="primary">Save reference</button></div>'+(r?.id?cloudHistory(r):'')+'<button type="button" class="flat" data-act="save-template">Save these details as a template</button></form>';
  $('workspace-dialog').showModal();$('cloud-ref-name').focus();
 }
 createReference=()=>openCloudReference();
@@ -258,7 +269,8 @@ document.addEventListener('submit',async e=>{
  const c=dialogContext;if(c?.kind!=='cloud-reference')return;
  const metadata=cloudMetadataInput(),old=c.id?state.library.find(x=>x.id===c.id):null;
  const text=$('cloud-ref-text').value,link=$('cloud-ref-link').value.trim();
- const result=await studioRequest({type:c.id?'update-reference':'reference',id:c.id,revision:c.revision,label:$('cloud-ref-name').value,metadata,...(text!==(old?.text||'')&&{text}),...(link!==(old?.link||'')&&{link})});
+ const variants=Object.fromEntries(Array.from(e.target.querySelectorAll('[data-variant]'),el=>[el.dataset.variant,el.value]));
+ const result=await studioRequest({type:c.id?'update-reference':'reference',id:c.id,revision:c.revision,label:$('cloud-ref-name').value,metadata,...(text!==(old?.text||'')&&{text}),...(link!==(old?.link||'')&&{link}),...(!sameVariants(variants,old?.variants)&&{variants})});
  if(result){
   $('workspace-dialog').close();
   const last=state.library.at(-1);
