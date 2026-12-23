@@ -49,7 +49,7 @@ test('analysis accepts voice, comparison and adaptations',()=>{
 test('preview shell includes the workflows page',async()=>{
  const preview=createCloudPreview({url:'https://example.invalid',writeCapability:'mock',publishableKey:'mock'});
  const html=await (await preview(new Request('https://preview.invalid/'))).text();
- assert.ok(html.includes("'Workflows':workflows}"));assert.ok(html.includes('i===6?'));
+ assert.ok(html.includes("'Workflows':workflows,"));assert.ok(html.includes('i===6?'));
 });
 const later=()=>Date.now()+3600000;
 function twoAccounts(){
