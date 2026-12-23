@@ -1,6 +1,6 @@
 // Strict check of an uploaded backup, in the same shape as the local data file: {version,payload}.
 // Unknown fields are refused: everything here is later drawn in the browser.
-import {platforms,contentMetadata,postText,postLink,postVariants,validateCampaign} from './studio-cloud-rules.mjs';
+import {platforms,contentMetadata,postText,postLink,postVariants,postMedia,validateCampaign} from './studio-cloud-rules.mjs';
 import {validateWorkflow} from './studio-cloud-workflow.mjs';
 import {validateVoice} from './studio-cloud-intelligence.mjs';
 
@@ -24,10 +24,11 @@ const metadata=v=>{contentMetadata(v)};
 // Stored text and links must already be in the form the app itself would have saved.
 const text=v=>must(postText(v)===v);
 const link=v=>must(postLink(v)===v);
+const media=v=>must(JSON.stringify(postMedia(v))===JSON.stringify(v));
 const variants=v=>must(JSON.stringify(postVariants(v))===JSON.stringify(v));
 
 const account=shape({id,platform:oneOf(...platforms),label:str(100),enabled:bool},{connected:oneOf(false),group:str(40)});
-const reference=shape({id,label:str(100),type:str(40)},{revision:int,metadata,eligible:bool,text,link,variants,
+const reference=shape({id,label:str(100),type:str(40)},{revision:int,metadata,eligible:bool,text,link,variants,media,
  history:list(shape({revision:int,label:str(100),metadata:orNull(metadata),at:int},{text,link,variants}),10)});
 const target=shape({account:id,reference:id},{revision:int,at:int,posted:shape({at:int},{url:link})});
 const plan=shape({id,mode:oneOf('shared','individual'),targets:list(target,150),at:orNull(int),when:oneOf('draft','later','now'),approval:bool,

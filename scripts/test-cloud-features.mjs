@@ -3,6 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import os from 'node:os';
+import path from 'node:path';
+import {spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {sniffMedia} from './studio-cloud-media.mjs';
 import {applyStudioCommand} from './studio-cloud-rules.mjs';
 import {validateBackup} from './studio-cloud-backup.mjs';
 
@@ -44,4 +49,44 @@ test('platform versions are saved, restored, backed up and removed; old content 
  s=edit({variants:{}});assert.equal('variants' in s.library[0],false);
  s=run(s,{type:'restore-reference',id:s.library[0].id,revision:3,restore:2});
  assert.deepEqual(s.library[0].variants,{X:'Short'});
+});
+
+test('file types come from the bytes',()=>{
+ const sniff=bytes=>sniffMedia(Buffer.from(bytes,'latin1'));
+ assert.equal(sniff('\x89PNG\r\n\x1a\n0000'),'png');assert.equal(sniff('\xff\xd8\xff\xe0'),'jpg');
+ assert.equal(sniff('GIF89a'),'gif');assert.equal(sniff('RIFF0000WEBP'),'webp');
+ assert.equal(sniff('0000ftypisom'),'mp4');assert.equal(sniff('0000ftypqt  '),'mov');assert.equal(sniff('\x1aE\xdf\xa3'),'webm');
+ for(const bad of ['<svg onload=1>','MZ','0000ftypheic','',"<html>"])assert.equal(sniff(bad),'');
+});
+test('uploads are checked, served, attached and cleaned up',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cos-media-')),port=4612,base='http://127.0.0.1:'+port;
+ const child=spawn(process.execPath,[fileURLToPath(new URL('./start-local.mjs',import.meta.url))],{env:{...process.env,COS_LOCAL_PORT:String(port),COS_LOCAL_DATA:path.join(dir,'workspace.json')}});
+ try{
+  await new Promise((done,fail)=>{child.stdout.once('data',done);child.once('exit',()=>fail(Error('Local server stopped')))});
+  const png=Buffer.from('89504e470d0a1a0a0000000d49484452','hex');
+  const upload=(body,type,headers={})=>fetch(base+'/api/media',{method:'POST',headers:{'content-type':type,...headers},body});
+  assert.equal((await upload(png,'image/png',{origin:'https://other.invalid'})).status,403);
+  assert.equal((await upload('<svg/>','image/svg+xml')).status,415);
+  assert.equal((await upload('<html>','image/png')).status,400);
+  assert.equal((await upload(png,'image/jpeg')).status,400);
+  assert.equal((await upload(Buffer.concat([png,Buffer.alloc(10*1024*1024)]),'image/png').catch(()=>({status:413}))).status,413);
+  const kept=await (await upload(png,'image/png')).json(),spare=await (await upload(png,'image/png')).json();
+  assert.match(kept.id,/^[0-9a-f]{32}\.png$/);
+  const got=await fetch(base+'/api/media/'+kept.id+'?download=1');
+  assert.equal(got.headers.get('content-type'),'image/png');assert.match(got.headers.get('content-disposition'),/attachment/);
+  assert.deepEqual(Buffer.from(await got.arrayBuffer()),png);
+  const part=await fetch(base+'/api/media/'+kept.id,{headers:{range:'bytes=1-3'}});
+  assert.equal(part.status,206);assert.equal(await part.text(),'PNG');
+  for(const bad of ['..%2fworkspace.json','%2e%2e%2fworkspace.json','workspace.json',kept.id+'%00'])assert.equal((await fetch(base+'/api/media/'+bad)).status,404,bad);
+  const version=(await (await fetch(base+'/api/workspace',{headers:{authorization:'Bearer local'}})).json()).version;
+  const saved=await fetch(base+'/api/workspace',{method:'POST',headers:{authorization:'Bearer local','content-type':'application/json'},body:JSON.stringify({version,op:{type:'reference',label:'With file',metadata,media:[{id:kept.id,name:'a.png',size:kept.size}]}})});
+  assert.equal(saved.status,200);
+  const backup=await (await fetch(base+'/api/backup')).json();
+  assert.equal(validateBackup(backup).library[0].media[0].id,kept.id);
+  const clean=await fetch(base+'/api/media-cleanup',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});
+  assert.equal((await clean.json()).removed,1);
+  assert.equal((await fetch(base+'/api/media/'+kept.id)).status,200);
+  assert.equal((await fetch(base+'/api/media/'+spare.id)).status,404);
+  assert.deepEqual(fs.readdirSync(path.join(dir,'media')),[kept.id]);
+ }finally{child.kill();fs.rmSync(dir,{recursive:true,force:true})}
 });

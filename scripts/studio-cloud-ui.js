@@ -46,24 +46,24 @@ const postRef=id=>state.library.find(r=>r.id===id);
 function countTags(r,ids){
  return [...new Set(ids.map(id=>acct(id)?.platform).filter(Boolean))].map(p=>{const max=postLimits[p],length=[...textFor(r,p)].length;return '<span class="tag '+(max&&length>max?'warn':'neutral')+'">'+esc(p)+' '+length+(max?' / '+max+(length>max?' — too long':''):' characters')+'</span>'}).join('');
 }
-function previewCard(text,link,ids){
+function previewCard(text,link,ids,media){
  const a=acct(ids[0]);
- return '<figure class="post-preview" data-platform="'+esc((a?.platform||'').toLowerCase())+'"><figcaption>'+icon(a?.platform||'?')+'<span><strong>'+esc(a?.label||'Account')+'</strong><br><small>'+esc((a?.platform||'')+(ids.length>1?' and '+(ids.length-1)+' more':''))+'</small></span></figcaption><div class="post-text">'+(esc(text)||'<span class="muted">Your post appears here.</span>')+'</div>'+(link?'<small class="preview-link">'+esc(link)+'</small>':'')+'</figure>';
+ return '<figure class="post-preview" data-platform="'+esc((a?.platform||'').toLowerCase())+'"><figcaption>'+icon(a?.platform||'?')+'<span><strong>'+esc(a?.label||'Account')+'</strong><br><small>'+esc((a?.platform||'')+(ids.length>1?' and '+(ids.length-1)+' more':''))+'</small></span></figcaption><div class="post-text">'+(esc(text)||'<span class="muted">Your post appears here.</span>')+'</div>'+mediaStrip(media,{download:false})+(link?'<small class="preview-link">'+esc(link)+'</small>':'')+'</figure>';
 }
 // One preview for each different text among the chosen accounts.
 function previews(r,ids){
  const groups=new Map();
  for(const id of ids){const t=textFor(r,acct(id)?.platform);groups.set(t,[...(groups.get(t)||[]),id])}
- return groups.size?[...groups].map(([t,g])=>previewCard(t,r.link||'',g)).join(''):previewCard(r.text||'',r.link||'',ids);
+ return groups.size?[...groups].map(([t,g])=>previewCard(t,r.link||'',g,r.media)).join(''):previewCard(r.text||'',r.link||'',ids,r.media);
 }
 // Typed text belongs to the content it was typed over; choosing other content drops it.
-const editorValues=d=>{const r=postRef(d.shared),typed=d.textFor===d.shared;return {r,text:(typed?d.text:null)??r?.text??'',link:(typed?d.link:null)??r?.link??'',variants:(typed?d.variants:null)??r?.variants??{}}};
-const editorDirty=d=>{const {r,text,link,variants}=editorValues(d);return text!==(r?.text||'')||link!==(r?.link||'')||!sameVariants(variants,r?.variants)};
+const editorValues=d=>{const r=postRef(d.shared),typed=d.textFor===d.shared;return {r,text:(typed?d.text:null)??r?.text??'',link:(typed?d.link:null)??r?.link??'',variants:(typed?d.variants:null)??r?.variants??{},media:(typed?d.media:null)??r?.media??[]}};
+const editorDirty=d=>{const {r,text,link,variants,media}=editorValues(d);return JSON.stringify(media)!==JSON.stringify(r?.media||[])||text!==(r?.text||'')||link!==(r?.link||'')||!sameVariants(variants,r?.variants)};
 function composerExtras(d){
  let html='';
  if(step===1&&d.mode==='shared'){
-  const {r,text,link,variants}=editorValues(d),names=[...new Set([...d.targets.map(id=>acct(id)?.platform).filter(Boolean),...Object.keys(variants)])];
-  html+='<div class="stack editor"><label>Post text<textarea id="post-text" rows="7" maxlength="10000" placeholder="Write your post">'+esc(text)+'</textarea></label><div class="row counts" id="post-counts">'+countTags({text,variants},d.targets)+'</div>'+variantFields(names,variants)+'<label>Media or page link (optional)<input id="post-link" type="url" maxlength="500" placeholder="https://" value="'+esc(link)+'"></label><div class="row"><button type="button" data-act="save-post">'+(r?'Save changes':'Save post')+'</button>'+(r?'<small>Saving changes updates this content everywhere; plans that use it need a new review.</small>':'<small>Continue also saves it to your library.</small>')+'</div>'+aiPanel(d)+'<div id="post-preview">'+previews({text,link,variants},d.targets)+'</div></div>';
+  const {r,text,link,variants,media}=editorValues(d),names=[...new Set([...d.targets.map(id=>acct(id)?.platform).filter(Boolean),...Object.keys(variants)])];
+  html+='<div class="stack editor"><label>Post text<textarea id="post-text" rows="7" maxlength="10000" placeholder="Write your post">'+esc(text)+'</textarea></label><div class="row counts" id="post-counts">'+countTags({text,variants},d.targets)+'</div>'+variantFields(names,variants)+mediaField(media)+'<label>Media or page link (optional)<input id="post-link" type="url" maxlength="500" placeholder="https://" value="'+esc(link)+'"></label><div class="row"><button type="button" data-act="save-post">'+(r?'Save changes':'Save post')+'</button>'+(r?'<small>Saving changes updates this content everywhere; plans that use it need a new review.</small>':'<small>Continue also saves it to your library.</small>')+'</div>'+aiPanel(d)+'<div id="post-preview">'+previews({text,link,variants,media},d.targets)+'</div></div>';
  }else{
   const shown=d.mode==='shared'?[[postRef(d.shared),d.targets]]:d.targets.map(id=>[postRef(d.individual[id]),[id]]);
   html+=shown.filter(([r])=>r).map(([r,ids])=>'<div class="stack">'+previews(r,ids)+'<div class="row counts">'+countTags(r,ids)+smallButton('edit-cloud-reference',r.text?'Edit post':'Write post','data-id="'+esc(r.id)+'"')+'</div></div>').join('');
@@ -73,17 +73,19 @@ function composerExtras(d){
 const composerPlain=composer;
 composer=()=>composerPlain().replace(draft?.mode==='shared'?/<button data-act="add-reference" class="flat">[^<]*<\/button>/:'','').replace('Use one reference for all selected accounts, or choose a different one for each.','Write one post for all selected accounts, or choose saved content for each.').replace('Approval requests appear in your inbox. Publishing is disabled.','Approval requests appear in your inbox.').replace(/<p class="muted" style="[^"]*">Planning only\. Publishing is disabled\.<\/p>/,'').replace('Write the post in the reference, then copy it from here when it is time.','').replace('Content reference for all accounts','Start from saved content').replace('Select a content reference','New post');
 async function savePost(){
- const d=draft,{r,text,link,variants}=editorValues(d),url=link.trim();
- if(!text.trim()&&!url){notify('Write some text or add a link first.');return false}
- const metadata=r?.metadata||{format:url&&!text.trim()?'link':'text',stage:'ready',platforms:[]};
- const label=r?.label||text.trim().split('\n')[0].slice(0,60)||'Link post';
- if(!await studioRequest({type:r?'update-reference':'reference',...(r&&{id:r.id,revision:r.revision}),label,metadata,...(text!==(r?.text||'')&&{text}),...(url!==(r?.link||'')&&{link:url}),...(!sameVariants(variants,r?.variants)&&{variants})}))return false;
+ if(mediaUploading){notify('Wait for the upload to finish.');return false}
+ const d=draft,{r,text,link,variants,media}=editorValues(d),url=link.trim();
+ if(!text.trim()&&!url&&!media.length){notify('Write some text, or add a file or link first.');return false}
+ const kind=media.some(m=>/\.(mp4|mov|webm)$/.test(m.id))?'video':media.length>1?'carousel':media.length?'image':url&&!text.trim()?'link':'text';
+ const metadata=r?.metadata||{format:kind,stage:'ready',platforms:[]};
+ const label=r?.label||text.trim().split('\n')[0].slice(0,60)||media[0]?.name.slice(0,60)||'Link post';
+ if(!await studioRequest({type:r?'update-reference':'reference',...(r&&{id:r.id,revision:r.revision}),label,metadata,...(text!==(r?.text||'')&&{text}),...(url!==(r?.link||'')&&{link:url}),...(!sameVariants(variants,r?.variants)&&{variants}),...(JSON.stringify(media)!==JSON.stringify(r?.media||[])&&{media})}))return false;
  if(!r)d.shared=state.library.at(-1).id;
- delete d.text;delete d.link;delete d.variants;render();return true;
+ delete d.text;delete d.link;delete d.variants;delete d.media;render();return true;
 }
 document.addEventListener('input',e=>{
  const t=e.target,platform=t.closest?.('#view')&&t.dataset?.variant;if(!draft||(t.id!=='post-text'&&t.id!=='post-link'&&!platform))return;
- if(draft.textFor!==draft.shared){delete draft.text;delete draft.link;delete draft.variants;draft.textFor=draft.shared}
+ if(draft.textFor!==draft.shared){delete draft.text;delete draft.link;delete draft.variants;delete draft.media;draft.textFor=draft.shared}
  if(platform)draft.variants={...editorValues(draft).variants,[platform]:t.value};else draft[t.id==='post-text'?'text':'link']=t.value;
  const post=editorValues(draft);
  $('post-counts').innerHTML=countTags(post,draft.targets);$('post-preview').innerHTML=previews(post,draft.targets);

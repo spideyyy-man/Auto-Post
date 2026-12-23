@@ -35,7 +35,7 @@ export function createMcpHandler({base,fetcher=fetch}){
  }
  // The instant, and the same moment as the user reads it in the app.
  const when=(ms,zone='Asia/Kolkata')=>ms?{time:new Date(ms).toISOString(),localTime:new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:zone}).format(ms),timeZone:zone}:{time:null};
- const item=r=>({id:r.id,name:r.label,stage:r.metadata?.stage??'',platforms:r.metadata?.platforms??[],text:r.text??'',variants:r.variants??{},link:r.link??''});
+ const item=r=>({id:r.id,name:r.label,stage:r.metadata?.stage??'',platforms:r.metadata?.platforms??[],text:r.text??'',variants:r.variants??{},link:r.link??'',files:(r.media??[]).map(m=>m.name)});
  async function call(name,args){
   if(name==='create_draft'){
    if(typeof args.text!=='string'||!args.text.trim())throw Error('Give the post text.');
@@ -59,7 +59,7 @@ export function createMcpHandler({base,fetcher=fetch}){
   if(name==='list_library')return state.library.map(item);
   if(name==='list_plans')return state.plans.map(p=>({id:p.id,status:p.status,needsReview:p.stale,targets:p.targets.map(t=>({account:account(t.account),content:content(t.reference)?.label,...when(t.at??p.at,state.prefs.timezone),posted:Boolean(t.posted)}))}));
   return state.plans.filter(p=>['approved','planned'].includes(p.status)).flatMap(p=>p.targets.filter(t=>!t.posted&&(t.at??p.at)<=Date.now())
-   .map(t=>({account:account(t.account),content:content(t.reference)?.label,text:textFor(content(t.reference),state.accounts.find(a=>a.id===t.account)?.platform),...when(t.at??p.at,state.prefs.timezone),needsReview:p.stale})));
+   .map(t=>({account:account(t.account),content:content(t.reference)?.label,files:(content(t.reference)?.media??[]).map(m=>m.name),text:textFor(content(t.reference),state.accounts.find(a=>a.id===t.account)?.platform),...when(t.at??p.at,state.prefs.timezone),needsReview:p.stale})));
  }
  // JSON-RPC over MCP's initialize handshake. Returns null for notifications.
  return async function handle({id,method,params}){

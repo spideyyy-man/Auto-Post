@@ -2,6 +2,8 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import {spawn} from 'node:child_process';
 import {chromium} from 'playwright';
 import {createCloudPreview} from './studio-cloud-preview.mjs';
 const origin='https://synthetic.invalid',user='11111111-1111-4111-8111-111111111111';
@@ -161,6 +163,22 @@ try{
  assert.equal(row.payload.plans.at(-1).status,'posted');
  assert.equal(row.payload.plans.at(-1).targets[0].posted.url,'https://example.invalid/post/1');
  assert.equal(await page.locator('#due-now [data-act=mark-posted]').count(),0);
+ // Upload needs the app running on this computer.
+ const dir=fs.mkdtempSync(os.tmpdir()+'/cos-browser-');
+ const child=spawn(process.execPath,['scripts/start-local.mjs'],{env:{...process.env,COS_LOCAL_PORT:'4620',COS_LOCAL_DATA:dir+'/workspace.json'}});
+ try{
+  await new Promise(done=>child.stdout.once('data',done));
+  const local=await browser.newPage();local.on('pageerror',e=>errors.push(e.message));
+  await local.goto('http://127.0.0.1:4620/');await local.click('.nav[data-page=Library]');await local.click('[data-act=add-reference]');
+  await local.fill('#cloud-ref-name','Picture post');await local.selectOption('#cloud-ref-format','image');
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64');
+  await local.setInputFiles('#workspace-dialog [data-media-add]',{name:'dot.png',mimeType:'image/png',buffer:png});
+  await local.waitForSelector('#workspace-dialog .media-strip img');await local.click('#workspace-dialog button[type=submit]');
+  await local.waitForFunction(()=>document.querySelector('#view .media-strip img')?.naturalWidth===1);
+  const [download]=await Promise.all([local.waitForEvent('download'),local.click('#view .media-strip a')]);
+  assert.equal(download.suggestedFilename(),'dot.png');
+  await local.close();
+ }finally{child.kill();fs.rmSync(dir,{recursive:true,force:true})}
  assert.deepEqual(errors,[]);
 }catch(e){
  for(const context of browser.contexts())for(const page of context.pages())await page.screenshot({path:'browser-evidence/failure.png',fullPage:true});

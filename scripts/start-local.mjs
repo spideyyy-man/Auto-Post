@@ -6,6 +6,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createCloudPreview} from './studio-cloud-preview.mjs';
 import {validateBackup} from './studio-cloud-backup.mjs';
+import {createMediaHandler} from './studio-cloud-media.mjs';
 
 const port=Number(process.env.COS_LOCAL_PORT||4600);
 const file=process.env.COS_LOCAL_DATA||fileURLToPath(new URL('../data/local-workspace.json',import.meta.url));
@@ -41,11 +42,13 @@ const aiStore={
 const mcp={script:fileURLToPath(new URL('./mcp-server.mjs',import.meta.url)),...(port!==4600&&{port})};
 const app=createCloudPreview({url:'https://local.invalid',writeCapability:'local',publishableKey:'local',fetcher,aiStore});
 const hosts=['127.0.0.1:'+port,'localhost:'+port];
+const media=createMediaHandler({dir:path.join(path.dirname(file),'media'),used:()=>new Set(row.payload.library.flatMap(r=>(r.media||[]).map(m=>m.id)))});
 
 http.createServer(async(req,res)=>{
  try{
   // Refuses other host names, so a web page cannot reach this through DNS rebinding.
   if(!hosts.includes(req.headers.host)){res.writeHead(403);return res.end()}
+  if(req.url.startsWith('/api/media'))return await media(req,res);
   const restore=req.url==='/api/restore';
   const chunks=[];let size=0;
   for await(const c of req){if((size+=c.length)>(restore?8388608:131072)){res.writeHead(413);return res.end()}chunks.push(c)}

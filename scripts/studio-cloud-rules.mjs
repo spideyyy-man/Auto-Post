@@ -61,6 +61,18 @@ export function postVariants(value){
  if(Object.values(out).join('').length>30000)fail('The platform versions are too long together.');
  return out;
 }
+// Files uploaded on this computer. The extension, set by the server from the file's bytes, is the type.
+export const mediaTypes={jpg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm'};
+export const mediaId=/^[0-9a-f]{32}\.(jpg|png|gif|webp|mp4|mov|webm)$/;
+export const mediaLimit=id=>mediaTypes[id.split('.').pop()].startsWith('video/')?200*1024*1024:10*1024*1024;
+export function postMedia(value){
+ const bad=()=>fail('Check the attached files: up to 10 can be added to one post.');
+ if(!Array.isArray(value)||value.length>10||new Set(value.map(m=>m?.id)).size!==value.length)bad();
+ return value.map(m=>{
+  if(typeof m?.id!=='string'||!mediaId.test(m.id)||typeof m.name!=='string'||!m.name||m.name.length>100||/[\x00-\x1f\x7f]/.test(m.name)||!Number.isSafeInteger(m.size)||m.size<1||m.size>mediaLimit(m.id))bad();
+  return {id:m.id,name:m.name,size:m.size};
+ });
+}
 // Rendered as a link in the browser, so only https is accepted.
 export function postLink(value){
  if(value==='')return '';
@@ -75,6 +87,7 @@ function setPost(r,op){
   const v=clean(op[key]);if(v.trim())r[key]=v;else delete r[key];
  }
  if(op.variants!==undefined){const v=postVariants(op.variants);if(Object.keys(v).length)r.variants=v;else delete r.variants}
+ if(op.media!==undefined){const v=postMedia(op.media);if(v.length)r.media=v;else delete r.media}
 }
 export function contentMetadata(value){
  if(!value||typeof value!=='object'||Array.isArray(value)||!contentFormats.includes(value.format)||!contentStages.includes(value.stage)||!Array.isArray(value.platforms)||value.platforms.length>platforms.length||value.platforms.some(p=>!platforms.includes(p))||new Set(value.platforms).size!==value.platforms.length)fail('Choose a content format, planning status and valid intended platforms.');
@@ -218,8 +231,8 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
      const r=s.library.find(x=>x.id===op.id);
      if(!r||!Number.isSafeInteger(op.revision)||r.revision!==op.revision)fail('The content reference changed. Reload and try again.',409);
      const name=label(op.label),metadata=contentMetadata(op.metadata);
-     const post={text:r.text,link:r.link,variants:r.variants};setPost(post,op);
-     if(r.label===name&&JSON.stringify(r.metadata)===JSON.stringify(metadata)&&post.text===r.text&&post.link===r.link&&JSON.stringify(post.variants)===JSON.stringify(r.variants))fail('No reference changes to save.');
+     const post={text:r.text,link:r.link,variants:r.variants,media:r.media};setPost(post,op);
+     if(r.label===name&&JSON.stringify(r.metadata)===JSON.stringify(metadata)&&post.text===r.text&&post.link===r.link&&JSON.stringify(post.variants)===JSON.stringify(r.variants)&&JSON.stringify(post.media)===JSON.stringify(r.media))fail('No reference changes to save.');
      if(r.revision>=Number.MAX_SAFE_INTEGER)fail('Reference revision limit.');
      remember(r,now());
      setPost(r,op);r.label=name;r.metadata=metadata;r.type='Content metadata';r.eligible=metadata.stage==='ready';r.revision++;
