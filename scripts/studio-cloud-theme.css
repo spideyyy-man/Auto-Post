@@ -247,4 +247,5 @@ dialog .catalog-grid{grid-template-columns:minmax(0,1fr)}
 .post-account summary{min-height:2.5rem;line-height:2.5rem;cursor:pointer}
 [data-brand-form]+[data-brand-form]{margin-top:var(--space-4)}
 #posting-card,#reminder-card,#slot-card,#ai-card,#media-card{scroll-margin-top:var(--space-4)}
-@media(max-width:680px){.top{flex-wrap:wrap}#brand-switch{max-width:8rem}}
+/* The page title keeps its width; the buttons move under it when they do not fit. */
+@media(max-width:680px){.top{flex-wrap:wrap}.top>div:first-child{flex:1 0 auto}#brand-switch{max-width:8rem}}
