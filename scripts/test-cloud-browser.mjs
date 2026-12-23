@@ -181,7 +181,7 @@ try{
  assert.equal(series().length,3);assert.equal(series()[1].at-series()[0].at,7*86400000);
  assert.equal(row.payload.library.at(-1).comment,'Link in the first comment.');
  const statuses=()=>series().map(p=>p.status).join();
- await page.click('[data-act=bulk-all]');await page.click('[data-act=bulk-approve]');await page.waitForSelector('text=changed.');assert.equal(statuses(),'approved,approved,approved');
+ await page.click('#appr-review');await page.click('[data-act=bulk-all]');await page.click('[data-act=bulk-approve]');await page.waitForSelector('text=changed.');assert.equal(statuses(),'approved,approved,approved');
  await page.click('#appr-scheduled');for(const p of series())await page.check('[data-pick="'+p.id+'"]');
  await page.click('[data-act=bulk-cancel]');await page.click('[data-act=bulk-cancel]');await page.waitForSelector('#undo-bar button');assert.equal(statuses(),'cancelled,cancelled,cancelled');
  await page.click('#undo-bar button');await page.waitForSelector('#undo-bar',{state:'hidden'});await page.waitForFunction(n=>state.plans.slice(n).every(p=>p.status==='review'),before);

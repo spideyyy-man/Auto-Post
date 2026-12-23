@@ -7,7 +7,8 @@ import {applyStudioCommand,platforms} from './studio-cloud-rules.mjs';
 import {validateBackup} from './studio-cloud-backup.mjs';
 import {createCloudPreview} from './studio-cloud-preview.mjs';
 
-const context=vm.createContext({Intl,TextEncoder,URL});
+// The page globals the SEO and ads scripts register themselves with.
+const context=vm.createContext({Intl,TextEncoder,URL,pages:[['Analytics'],['Settings']],names:{},routeNames:{},glyphs:{},drawAi(){},render(){},document:{addEventListener(){}}});
 const read=name=>fs.readFileSync(new URL(name,import.meta.url),'utf8');
 const tools=vm.runInContext(['./studio-cloud-time.js','./studio-cloud-seo.js','./studio-cloud-ads.js','./studio-cloud-tools.js'].map(read).join('\n')+
  ';({nextFreeSlot,laterWall,csvText,parseCsv,importPosts,exportPlans,batches,postedItems,resultsSheet,importResults,averages,bestTimes})',context);
