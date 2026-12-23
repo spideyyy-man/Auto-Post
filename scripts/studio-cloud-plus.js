@@ -72,7 +72,7 @@ const approvalsBeforeBulk=approvals;
 approvals=()=>{
  for(const id of picked)if(!pickable(state.plans.find(p=>p.id===id)))picked.delete(id);
  const html=approvalsBeforeBulk();if(focusedPlanId||!state.plans.some(pickable))return html;
- const bar='<div class="row bulk" role="group" aria-label="Change selected plans"><button type="button" data-act="bulk-all">Select all shown</button><span role="status" id="bulk-count">'+picked.size+' selected</span><button type="button" data-act="bulk-approve">Approve</button><label class="row">Move by days<input type="number" id="bulk-days" value="7" min="-365" max="365"></label><button type="button" data-act="bulk-move">Move</button><button type="button" class="flat" data-act="bulk-cancel">Cancel plans</button></div>';
+ const bar='<div class="row bulk" role="group" aria-label="Change selected plans"><button type="button" data-act="bulk-all">Select all shown</button><span role="status" id="bulk-count">'+picked.size+' selected</span><button type="button" data-act="bulk-approve">Approve</button><button type="button" data-act="bulk-review">Make review page</button><label class="row">Move by days<input type="number" id="bulk-days" value="7" min="-365" max="365"></label><button type="button" data-act="bulk-move">Move</button><button type="button" class="flat" data-act="bulk-cancel">Cancel plans</button></div>';
  return html.replace('<div class="rows">',m=>bar+m);
 };
 async function bulk(kind,button){
