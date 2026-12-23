@@ -103,6 +103,21 @@ function roomForPlan(s){
  let i=s.plans.findIndex(p=>p.status==='cancelled');if(i<0)i=s.plans.findIndex(p=>p.status==='posted');if(i<0)return false;
  s.plans.splice(i,1);return true;
 }
+export const resultMetrics=['reach','likes','comments','shares','clicks'];
+// Numbers the user typed from the platform; a blank one is left out rather than counted as zero.
+export function postResults(value){
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.entries(value).some(([k,v])=>!resultMetrics.includes(k)||!Number.isSafeInteger(v)||v<0||v>1e12))fail('Enter results as whole numbers of 0 or more.');
+ return Object.fromEntries(resultMetrics.filter(k=>Object.hasOwn(value,k)).map(k=>[k,value[k]]));
+}
+export function postingSlot(value){
+ if(typeof value?.account!=='string'||!Number.isInteger(value.day)||value.day<0||value.day>6||!/^([01]\d|2[0-3]):[0-5]\d$/.test(value.time))fail('Choose an account, a weekday and a time.');
+ return {account:value.account,day:value.day,time:value.time};
+}
+export function snippet(value,label){
+ const text=postText(value?.text).trim();
+ if(!['hashtags','comment'].includes(value?.kind)||!text||text.length>2200)fail('Enter a name and up to 2200 characters of text.');
+ return {kind:value.kind,label:label(value.label),text};
+}
 export const campaignObjectives=['Awareness','Traffic','Engagement','Leads','App promotion','Sales'];
 // A Meta ads plan. Drafts may be incomplete; only the name is required.
 export function validateCampaign(c){
@@ -184,6 +199,15 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
  if(!op||typeof op!=='object')fail('Invalid command.');
  const s=structuredClone(state),sources=()=>({items});
  const notice=(s,text,plan)=>{if(s.prefs.notifications)s.notifications.unshift({id:randomUUID(),text,plan,at:now(),read:false});s.notifications=s.notifications.slice(0,200)};
+ // Several changes saved as one: all of them apply, or none.
+ if(op.type==='batch'){
+  if(!Array.isArray(op.ops)||!op.ops.length||op.ops.length>100||op.ops.some(o=>!o||o.type==='batch'))fail('Choose between 1 and 100 changes at a time.');
+  return op.ops.reduce((s,o)=>{
+   // '$last' is the content an earlier step in the same batch has just added.
+   if(o.type==='plan'&&Array.isArray(o.targets))o={...o,targets:o.targets.map(t=>t?.reference==='$last'?{...t,reference:s.library.at(-1)?.id}:t)};
+   return applyStudioCommand(s,o,{now,items});
+  },state);
+ }
    const label=v=>{if(typeof v!=='string'||!v.trim()||v.trim().length>100||/[\r\n]/.test(v))fail('Enter a short name without line breaks.');return v.trim()};
    const account=id=>s.accounts.find(a=>a.id===id);
    const ref=id=>[...s.library,...sources().items].find(r=>r.id===id);
@@ -275,9 +299,35 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
     case 'preference':{const ok=op.key==='timezone'?isTimeZone(op.value):op.key==='reminderLead'?reminderLeads.includes(op.value):['approval','notifications'].includes(op.key)&&typeof op.value==='boolean';if(!ok)fail('Preference could not be saved.');s.prefs[op.key]=op.value;break}
     case 'rename-account':{const a=existing(op.id),name=label(op.label);uniqueName(name,a);a.label=name;break}
     case 'group-account':{const a=existing(op.id);if(typeof op.group!=='string'||op.group.trim().length>40||/[\r\n]/.test(op.group))fail('Enter a group name of up to 40 characters.');if(op.group.trim())a.group=op.group.trim();else delete a.group;break}
-    case 'delete-account':dropTargets('account',op.id,'account');remove(s.accounts,op.id,'Account');break;
-    case 'delete-reference':dropTargets('reference',op.id,'content');remove(s.library,op.id,'Content reference');break;
-    case 'delete-plan':{const p=plan(op.id);if(p&&!['draft','changes','cancelled','posted'].includes(p.status))fail('Only draft, returned, cancelled or posted plans can be deleted.',409);remove(s.plans,op.id,'Plan');break}
+    case 'delete-account':dropTargets('account',op.id,'account');remove(s.accounts,op.id,'Account');if(s.slots)s.slots=s.slots.filter(x=>x.account!==op.id);delete s.trash;break;
+    // The last deleted content or plan is kept so it can be put back.
+    case 'delete-reference':{const kept={reference:s.library.find(r=>r.id===op.id),plans:structuredClone(s.plans.filter(p=>p.targets.some(t=>t.reference===op.id)))};dropTargets('reference',op.id,'content');remove(s.library,op.id,'Content reference');s.trash=kept;break}
+    case 'undo-delete':{
+     const kept=s.trash;if(!kept)fail('There is nothing to undo.',409);
+     if(kept.reference){if(s.library.length>=200)fail('Reference limit.');s.library.push(kept.reference)}
+     for(const p of kept.plans){
+      const i=s.plans.findIndex(x=>x.id===p.id);
+      if(i>=0)s.plans[i]=p;else{if(!roomForPlan(s))fail('Plan limit reached.');s.plans.push(p)}
+     }
+     delete s.trash;break
+    }
+    case 'duplicate-reference':{
+     const r=s.library.find(x=>x.id===op.id);if(!r)fail('Content reference no longer exists.',409);
+     if(s.library.length>=200)fail('Reference limit.');
+     const {history,...copy}=structuredClone(r);
+     s.library.push({...copy,id:randomUUID(),revision:1,label:r.label.slice(0,93)+' (copy)'});break
+    }
+    case 'save-slot':{const slot=postingSlot(op.slot);existing(slot.account);s.slots??=[];if(s.slots.some(x=>x.account===slot.account&&x.day===slot.day&&x.time===slot.time))fail('This posting time is already listed.',409);upsert(s.slots,undefined,slot,300,'Posting time');break}
+    case 'delete-slot':remove(s.slots??[],op.id,'Posting time');break;
+    case 'save-snippet':upsert(s.snippets??=[],op.id,snippet(op.snippet,label),30,'Saved text');break;
+    case 'delete-snippet':remove(s.snippets??[],op.id,'Saved text');break;
+    case 'results':{
+     const t=plan(op.id)?.targets.find(x=>x.account===op.account);
+     if(!t?.posted)fail('Results can be added only to a posted item.',409);
+     const r=postResults(op.results);if(Object.keys(r).length)t.posted.results=r;else delete t.posted.results;
+     break
+    }
+    case 'delete-plan':{const p=plan(op.id);if(p&&!['draft','changes','cancelled','posted'].includes(p.status))fail('Only draft, returned, cancelled or posted plans can be deleted.',409);remove(s.plans,op.id,'Plan');s.trash={plans:[p]};break}
     case 'plan':{
      const p={id:randomUUID(),...planFields(),created:now()};
      if(!roomForPlan(s))fail('Plan limit reached. Delete or cancel a plan first.');

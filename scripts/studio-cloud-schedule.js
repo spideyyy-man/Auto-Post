@@ -205,7 +205,14 @@ savePlan=async()=>{
  const targets=d.targets.map(account=>{const reference=d.mode==='shared'?d.shared:d.individual[account],own=d.when==='later'&&d.times?.[account]?fromInput(d.times[account]):null;return {account,reference,revision:state.library.find(r=>r.id===reference)?.revision,...(own!==null&&own!==at&&{at:own})}});
  if(targets.some(t=>!cloudReferenceFits(state.library.find(r=>r.id===t.reference),acct(t.account))))return notify('Choose references ready for planning and intended for each selected platform.');
  const bad=d.when==='later'&&targets.map(t=>planError(t.at??at)).find(Boolean);if(bad)return notify(bad);
- if(await studioRequest({type:d.editing?'update-plan':'plan',...(d.editing&&{id:d.editing}),mode:d.mode,targets,at,when:d.when,approval:d.approval})){
+ let op={type:d.editing?'update-plan':'plan',...(d.editing&&{id:d.editing}),mode:d.mode,targets,at,when:d.when,approval:d.approval};
+ if(!d.editing&&d.when==='later'&&d.repeat){
+  const count=d.count||4;
+  if(!Number.isInteger(count)||count<2||count>12)return notify('Repeat between 2 and 12 times.');
+  const move=(ms,n)=>instantOf(laterWall(zoneInput(ms),d.repeat,n),userZone()),first=op;
+  op={type:'batch',ops:Array.from({length:count},(_,n)=>n?{...first,at:move(at,n),targets:targets.map(t=>({...t,...(t.at!==undefined&&{at:move(t.at,n)})}))}:first)};
+ }
+ if(await studioRequest(op)){
   if(at)calDate=dayKey(at);
   draft=null;goto(d.when==='draft'?'Overview':d.approval?'Approvals':'Calendar');notify('Plan saved.');
  }
