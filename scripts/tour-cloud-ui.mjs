@@ -97,6 +97,7 @@ async function open(size,scheme,port=4601){
  await page?.context().close();
  const context=await browser.newContext({viewport:sizes[size],colorScheme:scheme,reducedMotion:'reduce'});
  page=await context.newPage();page.setDefaultTimeout(4000);
+ await page.addInitScript(()=>{window.cosMcp={script:'C:/Users/you/Content OS/scripts/mcp-server.mjs'}});
  page.on('pageerror',e=>note('['+mode+'] page error: '+e.message));
  page.on('console',m=>{if(m.type()==='error')note('['+mode+'] console: '+m.text())});
  page.on('request',()=>requests++);

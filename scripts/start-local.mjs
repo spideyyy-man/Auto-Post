@@ -37,6 +37,8 @@ const aiStore={
   fs.mkdirSync(path.dirname(aiFile),{recursive:true});fs.writeFileSync(aiFile,JSON.stringify(value),{mode:0o600});
  }
 };
+// Shown in Settings so the user can copy it into Claude.
+const mcp={script:fileURLToPath(new URL('./mcp-server.mjs',import.meta.url)),...(port!==4600&&{port})};
 const app=createCloudPreview({url:'https://local.invalid',writeCapability:'local',publishableKey:'local',fetcher,aiStore});
 const hosts=['127.0.0.1:'+port,'localhost:'+port];
 
@@ -60,7 +62,7 @@ http.createServer(async(req,res)=>{
   }
   const r=await app(new Request('http://'+req.headers.host+req.url,{method:req.method,headers:req.headers,body:chunks.length?Buffer.concat(chunks):undefined}));
   let body=Buffer.from(await r.arrayBuffer());
-  if(req.url==='/')body=body.toString().replace('</script>',()=>"\nwindow.cosLocal=true;gate.close();STUDIO_TOKEN='local';window.startCloudStudio();\n</script>");
+  if(req.url==='/')body=body.toString().replace('</script>',()=>"\nwindow.cosLocal=true;window.cosMcp="+JSON.stringify(mcp).replaceAll('<','')+";gate.close();STUDIO_TOKEN='local';window.startCloudStudio();\n</script>");
   res.writeHead(r.status,Object.fromEntries(r.headers));res.end(body);
  }catch{res.writeHead(500);res.end()}
 }).listen(port,'127.0.0.1',()=>console.log('Content OS is running at http://127.0.0.1:'+port+'  (close this window to stop)'));

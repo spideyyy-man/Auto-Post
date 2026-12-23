@@ -55,9 +55,25 @@ function aiPanel(d){
  if(!aiInfo)loadAi();
  return '<details class="ai-help"'+(aiOpen?' open':'')+'><summary>Write with AI</summary><div class="stack" id="ai-panel">'+aiPanelBody(d)+'</div></details>';
 }
+// Claude through MCP: the user's own app and subscription do the writing. Only the local server knows the path.
+function mcpSnippets({script,port}){
+ const env=port?{env:{COS_LOCAL_PORT:String(port)}}:{};
+ return {code:'claude mcp add --scope user '+(port?'--env COS_LOCAL_PORT='+port+' --transport stdio ':'')+'content-os -- node "'+script+'"',
+  desktop:JSON.stringify({mcpServers:{'content-os':{command:'node',args:[script],...env}}},null,2)};
+}
+function mcpCard(){
+ const title='<h2>Use your Claude subscription</h2><p class="muted">Claude Desktop or Claude Code can read your plans and save drafts here. It cannot approve, delete or publish.</p>';
+ if(!window.cosMcp)return title+'<p class="muted">Available only in the app running on your own computer.</p>';
+ const s=mcpSnippets(window.cosMcp),block=(key,label)=>'<h3>'+label+'</h3><pre class="snippet" tabindex="0" aria-label="'+label+' setup">'+esc(s[key])+'</pre><div class="row">'+smallButton('mcp-copy','Copy','data-index="'+key+'" aria-label="Copy '+label+' setup"')+'</div>';
+ return title+block('code','Claude Code')+block('desktop','Claude Desktop')+'<small>Desktop: Settings, Developer, Edit Config; paste, then quit and reopen Claude. Keep this app running. More in docs/connect-claude.md.</small>';
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(b?.dataset.act!=='mcp-copy')return;
+ e.preventDefault();e.stopImmediatePropagation();copyText(mcpSnippets(window.cosMcp)[b.dataset.index]);
+},true);
 const settingsBeforeAi=settings;
 // Loaded once: a late reply must not wipe what is being typed into the form.
-settings=()=>{if(!aiInfo||aiInfo.error)loadAi();return settingsBeforeAi()+'<section class="card stack" id="ai-card" style="margin-top:16px">'+aiCard()+'</section>'};
+settings=()=>{if(!aiInfo||aiInfo.error)loadAi();return settingsBeforeAi()+'<section class="card stack" id="ai-card" style="margin-top:16px">'+aiCard()+'</section><section class="card stack" style="margin-top:16px">'+mcpCard()+'</section>'};
 document.addEventListener('toggle',e=>{if(e.target.classList?.contains('ai-help'))aiOpen=e.target.open},true);
 for(const type of ['input','change'])document.addEventListener(type,e=>{
  const t=e.target,key=t.dataset?.ai;
