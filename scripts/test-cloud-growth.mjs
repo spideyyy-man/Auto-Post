@@ -7,7 +7,7 @@ import vm from 'node:vm';
 
 // Stands in for the page globals the script registers itself with.
 function load(files,names){
- const context={Intl,URL,pages:[['Analytics'],['Settings']],names:{},routeNames:{},glyphs:{},document:{addEventListener(){}}};
+ const context={Intl,URL,pages:[['Analytics'],['Settings']],names:{},routeNames:{},glyphs:{},drawAi(){},render(){},document:{addEventListener(){}}};
  vm.createContext(context);
  const source=files.map(f=>fs.readFileSync(new URL(f,import.meta.url),'utf8')).join(String.fromCharCode(10));
  return vm.runInContext(source+';({'+names+'})',context);
