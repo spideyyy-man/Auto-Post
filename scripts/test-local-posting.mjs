@@ -43,7 +43,8 @@ test('nothing is sent until connected, confirmed or switched on, and secrets sta
 test('automatic posting sends an approved due post once, and only inside the window',async()=>{
  const s=setup();hook(s);s.posting.setAuto('main',s.account,true);
  await s.tick(s.at+1000);assert.equal(s.calls.length,0,'not approved yet');
- s.approve();
+ // Back to before the planned time: a plan cannot be approved after it.
+ await s.tick(s.at-60000);s.approve();
  await s.tick(s.at-1000);assert.equal(s.calls.length,0,'not due');
  await s.tick(s.at+3600001);assert.equal(s.calls.length,0,'more than an hour late');
  await Promise.all([s.tick(s.at+1000),s.tick(s.at+1000)]);await s.tick(s.at+2000);
