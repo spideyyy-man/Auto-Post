@@ -33,3 +33,24 @@ composer=()=>{
  return html.replace('<label class="choice"><input type="checkbox" id="approval"',m=>extra+m);
 };
 
+let importFile='',importMode='draft';
+const readImport=()=>importPosts(importFile,state,{mode:importMode,zone:userZone(),now:Date.now(),platforms});
+function importPreview(){
+ if(!importFile)return '';
+ const result=readImport();
+ if(result.error)return '<p role="alert">'+esc(result.error)+'</p>';
+ const good=result.rows.filter(r=>!r.errors.length);
+ return '<div class="tablewrap" role="region" aria-label="Import preview" tabindex="0"><table><thead><tr><th>Row</th><th>Name</th><th>Will be saved as</th></tr></thead><tbody>'+result.rows.map(r=>'<tr><td>'+r.line+'</td><td>'+esc(r.name.slice(0,60))+'</td><td>'+(r.errors.length?'<span class="tag warn">'+esc(r.errors.join(' '))+'</span>':esc(r.outcome))+'</td></tr>').join('')+'</tbody></table></div><div class="row"><button type="button" class="primary" data-act="import-run" '+(good.length?'':'disabled')+'>Import '+plural(good.length,'row')+'</button><button type="button" data-act="import-clear">Cancel</button></div>'+(good.length<result.rows.length?'<small>Rows with a problem are left out.</small>':'');
+}
+function spreadsheetCard(){
+ return '<h2>Import and export</h2><div class="row"><button type="button" data-act="csv-template">Download template</button><button type="button" data-act="csv-export">Export plans (CSV)</button></div><label>Import posts from a CSV file<input type="file" id="import-file" accept=".csv,text/csv"></label><label>Import as<select id="import-mode">'+cloudOptions([['draft','Drafts in the library'],['plan','Plans at the given account and time']],importMode)+'</select></label><small>Times are read in '+esc(userZone())+'.'+(state.prefs.approval?' Plans with a time wait for approval.':'')+'</small><div class="stack" id="import-preview">'+importPreview()+'</div>';
+}
+async function runImport(){
+ const groups=(readImport().rows||[]).filter(r=>!r.errors.length).map(r=>r.ops);if(!groups.length)return;
+ const total=groups.flat().length,before=state.library.length;
+ // The file is dropped first, so a second press cannot import it twice.
+ importFile='';
+ const done=await saveGroups(groups),added=state.library.length-before;
+ render();notify(done===total?plural(added,'post')+' imported.':'Stopped after '+plural(added,'post')+'. Import the remaining rows again.');
+}
+
