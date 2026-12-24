@@ -85,7 +85,7 @@ function watchWhatsApp(){
 }
 sections.splice(1,0,['postiz-card','Postiz'],['whatsapp-card','WhatsApp']);
 const settingsBeforeConnect=settings;
-settings=()=>settingsBeforeConnect()+(window.cosLocal?'<section class="card stack" id="postiz-card" style="margin-top:16px">'+postizCard()+'</section><section class="card stack" id="whatsapp-card" style="margin-top:16px">'+waCard()+'</section>':'');
+settings=()=>settingsBeforeConnect()+(window.cosLocal?(window.cosDesktop?'':'<section class="card stack" id="postiz-card" style="margin-top:16px">'+postizCard()+'</section>')+'<section class="card stack" id="whatsapp-card" style="margin-top:16px">'+waCard()+'</section>':'');
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button'),act=b?.dataset.act;
  if(!b||b.disabled||!/^(postiz|wa)-/.test(act||''))return;

@@ -1,0 +1,41 @@
+{
+ "name": "content-os-desktop",
+ "productName": "Content OS",
+ "version": "0.1.0",
+ "private": true,
+ "type": "module",
+ "main": "main.mjs",
+ "description": "Content OS as a standalone desktop app",
+ "author": "Content OS",
+ "scripts": {
+  "start": "node payload.mjs && electron .",
+  "dist": "node payload.mjs && electron-builder --win --publish never"
+ },
+ "dependencies": {
+  "baileys": "7.3.0",
+  "qrcode": "1.5.4"
+ },
+ "devDependencies": {
+  "electron": "45.8.2",
+  "electron-builder": "26.18.0"
+ },
+ "build": {
+  "appId": "local.contentos.app",
+  "productName": "Content OS",
+  "asar": false,
+  "files": [
+   "main.mjs",
+   "payload/**"
+  ],
+  "directories": {
+   "output": "dist"
+  },
+  "win": {
+   "target": "nsis",
+   "icon": "payload/icon.png"
+  },
+  "nsis": {
+   "artifactName": "Content-OS-Setup-${version}.exe"
+  }
+ }
+}

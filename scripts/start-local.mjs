@@ -123,7 +123,7 @@ http.createServer(async(req,res)=>{
   }
   const r=await current.app(new Request('http://'+req.headers.host+req.url,{method:req.method,headers:req.headers,body:chunks.length?Buffer.concat(chunks):undefined}));
   let out=Buffer.from(await r.arrayBuffer());
-  if(route==='/')out=out.toString().replace('</script>',()=>"\nwindow.cosLocal=true;window.cosBrand="+JSON.stringify(brand)+";window.cosMcp="+JSON.stringify(mcp).replaceAll('<','')+";gate.close();STUDIO_TOKEN='local';window.startCloudStudio();\n</script>");
+  if(route==='/')out=out.toString().replace('</script>',()=>"\nwindow.cosLocal=true;window.cosDesktop="+!!process.env.COS_DESKTOP+";window.cosBrand="+JSON.stringify(brand)+";window.cosMcp="+JSON.stringify(mcp).replaceAll('<','')+";gate.close();STUDIO_TOKEN='local';window.startCloudStudio();\n</script>");
   res.writeHead(r.status,Object.fromEntries(r.headers));res.end(out);
  }catch{res.writeHead(500);res.end()}
 // COS_LOCAL_BIND is for the container only, where the published port is bound to 127.0.0.1.

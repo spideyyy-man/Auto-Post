@@ -2,6 +2,10 @@
 
 Everything runs on your computer and is reachable only from it. You connect your own platform accounts.
 
+## Standalone app (Windows)
+
+Run `Content-OS-Setup-<version>.exe` (built by the "Desktop app" GitHub Actions workflow). No Docker or Node. It adds Desktop and Start menu icons and includes direct posting, workflows and WhatsApp, not Postiz. Closing the window keeps it running by the clock; right-click the icon there to quit or to start it when you sign in. Data is in `%APPDATA%\Content OS`, separate from the `data` folder: move your work with Download backup and Restore (pictures and video are not in the backup). The installer is not code-signed, so Windows shows a warning.
+
 ## Two ways to start
 
 | | Full | App only |

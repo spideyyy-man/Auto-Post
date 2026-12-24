@@ -1,0 +1,42 @@
+name: Desktop app
+on:
+  push:
+    branches: [cloud-saas-migration]
+    paths: ['desktop/**','scripts/**','workers/**','.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run dist
+      - name: Install silently and open the installed app
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\Content-OS-Setup-*.exe
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Content OS.exe' | Select-Object -First 1).FullName
+          if (!$exe) { throw 'The installer did not install the app.' }
+          $env:COS_SMOKE = "$env:RUNNER_TEMP\smoke.json"
+          Start-Process $exe -PassThru | Wait-Process -Timeout 120
+          Get-Content $env:COS_SMOKE
+          if (!(Get-Content $env:COS_SMOKE -Raw | ConvertFrom-Json).ok) { exit 1 }
+          "Installer size: $([math]::Round($setup.Length/1MB)) MB"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: content-os-windows-installer
+          path: desktop/dist/Content-OS-Setup-*.exe
+          if-no-files-found: error

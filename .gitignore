@@ -15,6 +15,7 @@ providers.env
 *.pyc
 __pycache__/
 node_modules/
+desktop/payload/
 .venv/
 venv/
 data/
