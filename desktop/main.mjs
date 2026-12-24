@@ -57,7 +57,7 @@ async function check(){
  await new Promise(r=>setTimeout(r,3000));
  const text=await window.webContents.executeJavaScript('document.body.innerText');
  const whatsapp=await (await fetch(HOME+'/api/whatsapp')).json();
- const ok=/Overview/.test(text)&&whatsapp.available===true&&whatsapp.status==='unlinked';
+ const ok=/Workflows/.test(text)&&whatsapp.available===true&&whatsapp.status==='unlinked';
  fs.writeFileSync(smoke,JSON.stringify({ok,whatsapp,text:text.slice(0,300)}));
  app.exit(ok?0:1);
 }
