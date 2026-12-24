@@ -13,6 +13,8 @@ Everything runs on your computer and is reachable only from it. You connect your
 | macOS, Linux | `sh start.sh`, stop with `sh stop.sh` | `sh start-local.sh` |
 | You get | the app, Postiz, WhatsApp | the app and direct posting |
 
+**One icon (Windows):** run `create-shortcut.cmd` once. The Content OS icon on your Desktop then starts Docker Desktop and everything else and opens the app. If less than 4 GB of memory is free, or Docker cannot run, it opens the app alone, without Postiz and WhatsApp.
+
 The app is at http://127.0.0.1:4600 and Postiz at http://localhost:4007. The first full start takes 10 minutes or more.
 
 The first start writes random passwords to `docker/local/.env`. Keep that file: the databases only open with it. It is not in git. Stopping keeps your data. `docker compose down -v` in `docker/local` erases the databases, uploads and the WhatsApp session.
