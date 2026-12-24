@@ -87,7 +87,7 @@ http.createServer(async(req,res)=>{
     const b=body();
     if(b.action==='connect'||b.action==='oauth-start'){
      if(connections.view(brand).map[b.account])return json(409,{error:'This account posts through Postiz. Remove its Postiz channel first.'});
-     if(b.action==='oauth-start')return json(200,{authorize:posting.startSignIn(brand,b.account,b.fields,'http://localhost:'+port+'/oauth/linkedin'),...posting.view(brand)});
+     if(b.action==='oauth-start')return json(200,{authorize:posting.startSignIn(brand,b.account,b.fields,'http://localhost:'+port+'/oauth'),...posting.view(brand)});
      return json(200,posting.connect(brand,b.account,b.fields));
     }
     if(b.action==='disconnect')return json(200,posting.disconnect(brand,b.account));

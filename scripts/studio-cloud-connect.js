@@ -133,7 +133,7 @@ document.addEventListener('submit',async e=>{
  try{const server=form.elements.server.value;await postizRequest({action:'connect',key:form.elements.key.value.trim(),server:server==='own'?form.elements.own.value.trim():server});const account=form.dataset.account;form.reset();await studioRequest();render();notify('Postiz connected.');if(account)openPostizConnect(account)}
  catch(err){form.querySelector('[role=alert]').textContent=err.message}
 },true);
-// Accounts that Postiz can sign in to get a Connect button on their own row.
+// Postiz is the second route for these: the app's own sign-in window offers it.
 const postizSignIns={LinkedIn:[['linkedin','Sign in to LinkedIn'],['linkedin-page','Sign in for a company page']],Facebook:[['facebook','Sign in to Facebook']],
  Instagram:[['instagram-standalone','Sign in to Instagram'],['instagram','Through a Facebook page']],YouTube:[['youtube','Sign in to YouTube']]};
 const sameAs=(c,a)=>c.platform.replace(/[^a-z]/g,'').replace(/(?<=.)(standalone|page)$/,'')===a.platform.toLowerCase().replace(/[^a-z]/g,'');
@@ -142,12 +142,10 @@ const noteBeforePostiz=connectionNote,buttonBeforePostiz=connectionButton;
 connectionNote=a=>{
  const channel=throughPostiz(a);
  if(channel)return 'Connected through Postiz: '+esc(channel.name);
- return window.cosLocal&&postizSignIns[a.platform]&&!postInfo.connections[a.id]?'Not connected':noteBeforePostiz(a);
+ return noteBeforePostiz(a);
 };
 connectionButton=a=>{
  if(throughPostiz(a))return '';
- // LinkedIn keeps the app's own sign-in; its window offers Postiz as well.
- if(a.platform!=='LinkedIn'&&window.cosLocal&&postizSignIns[a.platform])return button('postiz-connect','','Connect','primary','data-account="'+esc(a.id)+'" aria-label="Connect '+esc(a.label)+'"');
  return buttonBeforePostiz(a);
 };
 function openPostizConnect(accountId,link){

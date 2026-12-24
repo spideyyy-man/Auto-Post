@@ -1,14 +1,22 @@
 // Loaded after studio-cloud-brands.js: posting from this computer to accounts the user has connected.
-const postPlatforms=['LinkedIn','Bluesky','Mastodon','Telegram','Discord'];
+const postPlatforms=['LinkedIn','Facebook','Instagram','YouTube','Bluesky','Mastodon','Telegram','Discord'];
 const postFields={
  LinkedIn:[['clientId','Client ID','text',''],['clientSecret','Client secret','password','']],
+ Facebook:[['clientId','App ID','text',''],['clientSecret','App secret','password',''],['pageName','Page name (only if you manage several)','text','']],
+ Instagram:[['clientId','App ID','text',''],['clientSecret','App secret','password',''],['pageName','Linked Facebook Page (only if you manage several)','text','']],
+ YouTube:[['clientId','Client ID','text','….apps.googleusercontent.com'],['clientSecret','Client secret','password','']],
  Bluesky:[['handle','Handle','text','name.bsky.social'],['appPassword','App password','password','xxxx-xxxx-xxxx-xxxx']],
  Mastodon:[['instance','Your server','text','mastodon.social'],['token','Access token','password','']],
  Telegram:[['botToken','Bot token','password',''],['chat','Channel','text','@channelname']],
  Discord:[['webhook','Webhook address','password','https://discord.com/api/webhooks/…']]
 };
+const signInNames={LinkedIn:'LinkedIn',Facebook:'Facebook',Instagram:'Facebook',YouTube:'Google'};
+const callback=platform=>'http://localhost:'+(window.location?.port||4600)+'/oauth/'+platform;
 const postHelp={
- LinkedIn:'Once only: at linkedin.com/developers create an app. Under Products add "Share on LinkedIn" and "Sign In with LinkedIn using OpenID Connect". Under Auth add this redirect URL, then copy the Client ID and secret here: http://localhost:'+(window.location?.port||4600)+'/oauth/linkedin. This posts to your own profile, not a company page. LinkedIn sign-in lasts about 60 days.',
+ LinkedIn:'Once only: at linkedin.com/developers create an app. Under Products add "Share on LinkedIn" and "Sign In with LinkedIn using OpenID Connect". Under Auth add this redirect URL, then copy the Client ID and secret here: '+callback('linkedin')+'. This posts to your own profile, not a company page. LinkedIn sign-in lasts about 60 days.',
+ Facebook:'Once only: at developers.facebook.com create an app for managing a Page and add Facebook Login. Keep it in development mode and you, as its admin, can use it without review. If it asks for a redirect address, enter '+callback('facebook')+'. Posts to a Facebook Page, not a personal profile. Meta may show posts from a development-mode app only to people on the app.',
+ Instagram:'Needs an Instagram Business or Creator account linked to a Facebook Page. Once only: at developers.facebook.com create a Meta app with Facebook Login (the same app serves Facebook). If it asks for a redirect address, enter '+callback('instagram')+'. Pictures pass through your Page as unpublished photos so Instagram can fetch them.',
+ YouTube:'Once only: at console.cloud.google.com create a project, enable "YouTube Data API v3", set up the consent screen and publish it (in Testing, sign-in ends after 7 days), then create an OAuth client of type "Desktop app". Google warns that the app is unverified: that is your own app. Videos are uploaded as public, not made for kids; Google may hold uploads from an unreviewed project as private.',
  Bluesky:'In Bluesky: Settings, Privacy and security, App passwords. Never your account password.',
  Mastodon:'On your server: Preferences, Development, New application, with write:statuses and write:media.',
  Telegram:'Create a bot with @BotFather and add it to your channel as an administrator that can post.',
@@ -53,14 +61,14 @@ async function sendPost(b){
  }
 }
 const connectForm=a=>'<form class="stack" data-post-form="'+esc(a.id)+'"><small>'+postHelp[a.platform]+'</small>'+
- postFields[a.platform].map(([key,label,type,hint])=>'<label>'+label+'<input name="'+key+'" type="'+type+'" required autocomplete="off" spellcheck="false" maxlength="300" placeholder="'+esc(hint)+'"></label>').join('')+
+ postFields[a.platform].map(([key,label,type,hint])=>'<label>'+label+'<input name="'+key+'" type="'+type+'" '+(key==='pageName'?'':'required ')+'autocomplete="off" spellcheck="false" maxlength="300" placeholder="'+esc(hint)+'"></label>').join('')+
  '<p role="alert"></p><div class="row"><button type="submit" class="primary">Connect</button></div></form>';
 function postingCard(){
  const title='<h2>Direct posting</h2>';
  if(!window.cosLocal)return title+'<p class="muted">Available only in the app running on your own computer.</p>';
  const mine=state.accounts.filter(a=>postPlatforms.includes(a.platform));
- const intro='<p class="muted">LinkedIn profiles, Bluesky, Mastodon, Telegram channels and Discord can be posted to from here. Sign-in details stay in a file on this computer and are not in backups. Other platforms are posted by hand.</p>';
- if(!mine.length)return title+intro+empty('Add a LinkedIn, Bluesky, Mastodon, Telegram or Discord account above to connect it.');
+ const intro='<p class="muted">LinkedIn profiles, Facebook Pages, Instagram, YouTube, Bluesky, Mastodon, Telegram channels and Discord can be posted to from here. Sign-in details stay in a file on this computer and are not in backups. Other platforms are posted by hand.</p>';
+ if(!mine.length)return title+intro+empty('Add a LinkedIn, Facebook, Instagram, YouTube, Bluesky, Mastodon, Telegram or Discord account above to connect it.');
  const rows=mine.map(a=>{
   const c=postInfo.connections[a.id],name=a.platform+' · '+a.label;
   if(c)return '<div class="stack post-account"><div class="row between"><span><strong>'+esc(name)+'</strong><br><small>Connected: '+esc(c.name)+'</small></span><button type="button" class="flat" data-act="post-disconnect" data-account="'+esc(a.id)+'" aria-label="Disconnect '+esc(name)+'">Disconnect</button></div>'+
@@ -76,7 +84,7 @@ settings=()=>settingsBeforePosting()+'<section class="card stack" id="posting-ca
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b||b.disabled||!['post-connect','post-now','post-send','post-disconnect'].includes(b.dataset.act))return;
  e.preventDefault();e.stopImmediatePropagation();
- if(b.dataset.act==='post-connect'){const a=acct(b.dataset.account);return openDialog(closeHead('Connect '+esc(a.platform+' · '+a.label))+connectForm(a)+(a.platform==='LinkedIn'?'<p class="muted">No developer app? Postiz can sign in for you instead.</p><div class="row"><button type="button" data-act="postiz-connect" data-account="'+esc(a.id)+'">Connect through Postiz</button></div>':''),'connect')}
+ if(b.dataset.act==='post-connect'){const a=acct(b.dataset.account);return openDialog(closeHead('Connect '+esc(a.platform+' · '+a.label))+connectForm(a)+(signInNames[a.platform]?'<div class="row"><button type="button" data-act="postiz-connect" data-account="'+esc(a.id)+'">No developer app? Connect through Postiz</button></div>':''),'connect')}
  if(b.dataset.act==='post-now')return openPost(b.dataset.id,b.dataset.account);
  if(b.dataset.act==='post-send')return sendPost(b);
  if(!b.dataset.confirm){b.dataset.confirm='1';b.textContent='Confirm: forget sign-in';return}
@@ -92,16 +100,16 @@ document.addEventListener('submit',async e=>{
  const id=e.target.dataset?.postForm;if(!id)return;
  e.preventDefault();e.stopImmediatePropagation();
  const form=e.target;
- if(acct(id)?.platform==='LinkedIn')return signIn(form,id);
+ if(signInNames[acct(id)?.platform])return signIn(form,id);
  try{await postingRequest({action:'connect',account:id,fields:Object.fromEntries(new FormData(form))});form.reset();if(form.closest('#workspace-dialog'))$('workspace-dialog').close();await studioRequest();render();notify('Connected. Nothing is posted until you choose to.')}
  catch(err){form.querySelector('[role=alert]').textContent=err.message}
 },true);
-// LinkedIn signs in on its own page, in the browser. This waits for the app to hear back.
+// These sign in on their own page, in the browser. This waits for the app to hear back.
 async function signIn(form,id){
- const box=form.querySelector('[role=alert]');
+ const box=form.querySelector('[role=alert]'),name=signInNames[acct(id).platform];
  let authorize;
  try{({authorize}=await postingRequest({action:'oauth-start',account:id,fields:Object.fromEntries(new FormData(form))}))}catch(err){box.textContent=err.message;return}
- form.innerHTML='<p>Sign in and press Allow. This window closes when LinkedIn answers.</p><div class="row"><a class="signin" target="_blank" rel="noopener" href="'+esc(authorize)+'">Open LinkedIn sign-in</a></div><p role="status">Waiting for LinkedIn…</p>';
+ form.innerHTML='<p>Sign in and press Allow. This window closes when '+name+' answers.</p><div class="row"><a class="signin" target="_blank" rel="noopener" href="'+esc(authorize)+'">Open '+name+' sign-in</a></div><p role="status">Waiting for '+name+'…</p>';
  for(let tries=0;tries<300&&form.isConnected&&(!form.closest('#workspace-dialog')||$('workspace-dialog').open);tries++){
   await new Promise(done=>setTimeout(done,2000));
   await postingRequest().catch(()=>{});

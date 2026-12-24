@@ -127,7 +127,7 @@ test('only public https servers and real Discord webhooks are accepted',async()=
 test('LinkedIn signs in once per link and posts to the member, with pictures kept on LinkedIn hosts',async()=>{
  const s=setup('LinkedIn'),redirect='http://localhost:4600/oauth/linkedin',app={clientId:'abcd1234efgh',clientSecret:'secretsecret12'};
  assert.throws(()=>s.posting.connect('main',s.account,app),/Sign in with LinkedIn/);
- const authorize=new URL(s.posting.startSignIn('main',s.account,app,redirect)),state=authorize.searchParams.get('state');
+ const authorize=new URL(s.posting.startSignIn('main',s.account,app,'http://localhost:4600/oauth')),state=authorize.searchParams.get('state');
  assert.equal(authorize.searchParams.get('redirect_uri'),redirect);assert.ok(!authorize.href.includes(app.clientSecret));
  await assert.rejects(s.posting.finishSignIn({state:'forged',code:'c'}),/old or was already used/);assert.equal(s.calls.length,0);
  s.respond(url=>url.includes('accessToken')?Response.json({access_token:'tok-123',expires_in:5184000}):url.includes('userinfo')?Response.json({sub:'abc_1',name:'Member'}):Response.json({id:'urn:li:share:42'}));
@@ -138,5 +138,55 @@ test('LinkedIn signs in once per link and posts to the member, with pictures kep
  const post=s.calls.at(-1);assert.equal(post.url,'https://api.linkedin.com/v2/ugcPosts');assert.equal(JSON.parse(post.options.body).author,'urn:li:person:abc_1');
  const ctx={name:'LinkedIn',now:Date.now,fetcher:async()=>Response.json({value:{asset:'urn:li:digitalmediaAsset:1',uploadMechanism:{'com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest':{uploadUrl:'https://linkedin.com.example.net/u'}}}})};
  await assert.rejects(providers.LinkedIn.send({token:'t',person:'urn:li:person:a'},{text:'x',files:[{type:'image/png',bytes:()=>Buffer.from('x')}]},ctx),/did not accept a picture/);
+ s.done();
+});
+
+// Signs in against fake Meta or Google, then posts what was approved.
+async function signedIn(platform,app,reply){
+ const s=setup(platform);s.respond(reply);
+ const authorize=new URL(s.posting.startSignIn('main',s.account,app,'http://localhost:4600/oauth'));
+ assert.ok(!authorize.href.includes(app.clientSecret));
+ await s.posting.finishSignIn({state:authorize.searchParams.get('state'),code:'c'});
+ return {s,authorize};
+}
+const meta={clientId:'123456789012',clientSecret:'secretsecret12'};
+const pages={data:[{id:'11',name:'Shop',access_token:'page-token',instagram_business_account:{id:'22',username:'shop'}},{id:'33',name:'Other',access_token:'other-token'}]};
+
+test('Facebook takes the named Page and posts to it',async()=>{
+ const reply=url=>url.includes('access_token')&&url.includes('oauth')?Response.json({access_token:'user-token'}):url.includes('me/accounts')?Response.json(pages):Response.json({id:'11_99'});
+ await assert.rejects(signedIn('Facebook',meta,reply),/Type the Page name exactly.*Shop, Other/);
+ const {s}=await signedIn('Facebook',{...meta,pageName:'shop'},reply);
+ assert.equal(s.posting.view('main').connections[s.account].name,'Shop');assert.ok(!JSON.stringify(s.posting.view('main')).includes('page-token'));
+ s.approve();assert.equal((await s.send()).url,'https://www.facebook.com/11_99');
+ assert.match(s.calls.at(-1).url,/\/11\/(feed|photos)$/);assert.equal(s.calls.at(-1).options.headers.authorization,'OAuth page-token');
+ s.done();
+});
+
+test('Instagram picks the Page with a linked account, and hosts a picture there before publishing',async()=>{
+ const reply=url=>url.includes('oauth')?Response.json({access_token:'user-token'}):url.includes('me/accounts')?Response.json(pages):
+  url.includes('/photos')?Response.json({id:'55'}):url.includes('fields=images')?Response.json({images:[{source:'https://cdn.example/p.jpg'}]}):
+  url.includes('status_code')?Response.json({status_code:'FINISHED'}):url.includes('permalink')?Response.json({permalink:'https://www.instagram.com/p/abc/'}):Response.json({id:'77'});
+ const {s}=await signedIn('Instagram',meta,reply);
+ assert.equal(s.posting.view('main').connections[s.account].name,'@shop');
+ const seen=[],ctx={name:'Instagram',now:Date.now,wait:async()=>{},fetcher:async(url,options)=>{seen.push({url,options});return reply(url)}};
+ const url=await providers.Instagram.send({ig:'22',page:'11',token:'t'},{text:'Hi',files:[{type:'image/jpeg',name:'p.jpg',bytes:()=>Buffer.from('x')}]},ctx);
+ assert.equal(url,'https://www.instagram.com/p/abc/');
+ assert.match(String(seen[0].options.body),/name="published"\r\n\r\nfalse/);
+ assert.match(String(seen.find(c=>c.url.endsWith('/22/media')).options.body),/cdn\.example/);
+ assert.match(providers.Instagram.problem({text:'Hi',files:[]}),/needs a picture/);
+ s.done();
+});
+
+test('YouTube signs in on this computer, refreshes before uploading, and takes one video',async()=>{
+ const app={clientId:'12345-abc.apps.googleusercontent.com',clientSecret:'GOCSPX-secretsecret'};
+ const reply=url=>url.includes('oauth2.googleapis')?Response.json({access_token:'a',refresh_token:'r'}):url.includes('channels')?Response.json({items:[{snippet:{title:'My channel'}}]}):Response.json({id:'dQw4w9WgXcQ'});
+ const {s,authorize}=await signedIn('YouTube',app,reply);
+ assert.equal(authorize.searchParams.get('redirect_uri'),'http://127.0.0.1:4600/oauth/youtube');
+ assert.equal(s.posting.view('main').connections[s.account].name,'My channel');
+ let body;const ctx={name:'YouTube',now:Date.now,fetcher:async(url,options)=>{if(url.includes('/upload/'))body=String(options.body);return reply(url)}};
+ const video={type:'video/mp4',name:'v.mp4',bytes:()=>Buffer.from('movie')};
+ assert.equal(await providers.YouTube.send({refresh:'r',clientId:app.clientId,clientSecret:app.clientSecret},{text:'Title <here>\nMore',files:[video]},ctx),'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+ assert.match(body,/"title":"Title here"/);assert.match(body,/movie/);
+ assert.match(providers.YouTube.problem({text:'x',files:[]}),/one video/);
  s.done();
 });

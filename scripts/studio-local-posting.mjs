@@ -10,7 +10,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {applyStudioCommand,isPlanStale,mediaTypes} from './studio-cloud-rules.mjs';
 import {writeJson} from './studio-local-brands.mjs';
 
-export const postingPlatforms=['LinkedIn','Bluesky','Mastodon','Telegram','Discord'];
+export const postingPlatforms=['LinkedIn','Facebook','Instagram','YouTube','Bluesky','Mastodon','Telegram','Discord'];
 const HOUR=3600000;
 const fail=(message,code=400)=>{throw Object.assign(Error(message),{code})};
 const problem=(status,message)=>Object.assign(Error(message),{status,code:502});
@@ -80,10 +80,46 @@ export function facets(text){
 
 // LinkedIn's self-serve products: sign in with OpenID Connect, then post to the member's own profile.
 const linkedInVersion={'x-restli-protocol-version':'2.0.0'};
+
+// Meta and Google: the user's own developer app. Instagram and Facebook share one Meta app.
+const GRAPH='https://graph.facebook.com/v27.0/';
+const form=(ctx,url,token,fields,publish)=>sendForm(ctx,url,fields,publish,{authorization:'OAuth '+token});
+const read=async(ctx,url,token)=>(await call(ctx,url,{headers:{authorization:'OAuth '+token}})).data;
+const urlEncoded=(ctx,url,fields)=>call(ctx,url,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:String(new URLSearchParams(fields))});
+const graphId=(data,name)=>{const id=data?.id;if(!/^\d[\d_]{0,60}$/.test(id??''))throw problem('failed',name+' did not accept a file.');return id};
+const metaSignIn=(scope,pick)=>({
+ id:/^\d{5,25}$/,
+ authorize:(s,state)=>'https://www.facebook.com/v27.0/dialog/oauth?'+new URLSearchParams({response_type:'code',client_id:s.clientId,redirect_uri:s.redirect,state,scope}),
+ async finish(code,s,ctx){
+  const app={client_id:s.clientId,client_secret:s.clientSecret};
+  const short=(await urlEncoded(ctx,GRAPH+'oauth/access_token',{...app,redirect_uri:s.redirect,code})).data?.access_token;
+  // Page tokens taken from a long-lived user token do not expire on a timer.
+  const long=(await urlEncoded(ctx,GRAPH+'oauth/access_token',{...app,grant_type:'fb_exchange_token',fb_exchange_token:short})).data?.access_token;
+  const pages=(await read(ctx,GRAPH+'me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&limit=100',long))?.data??[];
+  return pick(pages,s.pageName);
+ }
+});
+function onePage(pages,wanted,what){
+ const found=wanted?pages.filter(p=>String(p.name).toLowerCase()===wanted.toLowerCase()):pages;
+ if(found.length===1)return found[0];
+ if(!pages.length)fail('No '+what+' was found. Allow your Page on the Facebook screen, then connect again.');
+ fail('Type the Page name exactly, then connect again. Found: '+pages.map(p=>String(p.name).slice(0,60)).slice(0,10).join(', ')+'.');
+}
+const GOOGLE_TOKEN='https://oauth2.googleapis.com/token';
 export const providers={
  LinkedIn:{
   connect(){fail('Use Sign in with LinkedIn to connect this account.')},
   label:c=>c.name,
+  signIn:{
+   id:/^[\w-]{8,40}$/,
+   authorize:(s,state)=>'https://www.linkedin.com/oauth/v2/authorization?'+new URLSearchParams({response_type:'code',client_id:s.clientId,redirect_uri:s.redirect,state,scope:'openid profile w_member_social'}),
+   async finish(code,s,ctx){
+    const token=(await urlEncoded(ctx,'https://www.linkedin.com/oauth/v2/accessToken',{grant_type:'authorization_code',code,client_id:s.clientId,client_secret:s.clientSecret,redirect_uri:s.redirect})).data;
+    const who=(await call(ctx,'https://api.linkedin.com/v2/userinfo',{headers:{authorization:'Bearer '+token?.access_token}})).data;
+    if(!token?.access_token||!/^[\w-]{1,100}$/.test(who?.sub??''))fail('LinkedIn did not complete the sign-in.');
+    return {token:token.access_token,person:'urn:li:person:'+who.sub,name:String(who.name||'LinkedIn member').slice(0,100),expires:ctx.now()+(Number(token.expires_in)||0)*1000};
+   }
+  },
   problem({text,files}){
    if([...text].length>3000)return 'LinkedIn allows 3000 characters.';
    if(files.some(isVideo))return 'Video is not sent to LinkedIn from here. Post it yourself.';
@@ -102,6 +138,111 @@ export const providers={
    }
    const {data}=await sendJson(ctx,api+'ugcPosts',{author:c.person,lifecycleState:'PUBLISHED',specificContent:{'com.linkedin.ugc.ShareContent':{shareCommentary:{text},shareMediaCategory:media.length?'IMAGE':'NONE',...(media.length&&{media})}},visibility:{'com.linkedin.ugc.MemberNetworkVisibility':'PUBLIC'}},true,auth);
    return /^urn:li:\w+:\d+$/.test(data?.id??'')?'https://www.linkedin.com/feed/update/'+data.id+'/':'';
+  }
+ },
+ Facebook:{
+  connect(){fail('Use Sign in with Facebook to connect this account.')},
+  label:c=>c.name,
+  signIn:metaSignIn('pages_show_list,pages_read_engagement,pages_manage_posts',(pages,wanted)=>{
+   const p=onePage(pages,wanted,'Facebook Page');
+   return {page:p.id,token:p.access_token,name:String(p.name).slice(0,100)};
+  }),
+  problem({files}){
+   if(files.some(isVideo)&&files.length>1)return 'Facebook takes one video, or up to 10 pictures, from here.';
+   if(files.length>10)return 'Facebook takes up to 10 pictures from here.';
+  },
+  async send(c,{text,files},ctx){
+   const page=GRAPH+c.page+'/',site='https://www.facebook.com/';
+   if(files.length&&isVideo(files[0])){
+    const {data}=await form(ctx,page+'videos',c.token,[['description',text],['source',upload(files[0])]],true);
+    return data?.id?site+c.page+'/videos/'+data.id:'';
+   }
+   let reply;
+   if(files.length===1)reply=await form(ctx,page+'photos',c.token,[['caption',text],['source',upload(files[0])]],true);
+   else{
+    const ids=[];
+    for(const f of files)ids.push(graphId((await form(ctx,page+'photos',c.token,[['published','false'],['source',upload(f)]])).data,'Facebook'));
+    reply=await form(ctx,page+'feed',c.token,[['message',text],...ids.map((id,i)=>['attached_media['+i+']',JSON.stringify({media_fbid:id})])],true);
+   }
+   const id=reply.data?.post_id??reply.data?.id;
+   return /^\d+_\d+$/.test(id??'')?site+id:'';
+  }
+ },
+ Instagram:{
+  connect(){fail('Use Sign in with Facebook to connect this account.')},
+  label:c=>c.name,
+  signIn:metaSignIn('pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish',(pages,wanted)=>{
+   const p=onePage(pages.filter(p=>p.instagram_business_account),wanted,'Page with a linked Instagram Business or Creator account');
+   const ig=p.instagram_business_account;
+   return {ig:ig.id,page:p.id,token:p.access_token,name:'@'+String(ig.username||p.name).slice(0,100)};
+  }),
+  problem({text,files}){
+   if(!files.length)return 'Instagram needs a picture or a video.';
+   if([...text].length>2200)return 'Instagram allows 2200 characters.';
+   if(files.some(isVideo)&&files.length>1)return 'Instagram takes one video, or up to 10 pictures, from here.';
+   if(files.length>10)return 'Instagram takes up to 10 pictures from here.';
+   if(files.some(f=>f.type==='image/gif'))return 'Instagram does not take GIF files.';
+  },
+  async send(c,{text,files},ctx){
+   const media=GRAPH+c.ig+'/media';
+   const container=async fields=>graphId((await form(ctx,media,c.token,fields)).data,'Instagram');
+   // Instagram fetches pictures from a web address. An unpublished photo on the linked Page provides one.
+   const address=async f=>{
+    const photo=graphId((await form(ctx,GRAPH+c.page+'/photos',c.token,[['published','false'],['source',upload(f)]])).data,'Facebook');
+    const url=(await read(ctx,GRAPH+photo+'?fields=images',c.token))?.images?.[0]?.source;
+    if(!String(url).startsWith('https://'))throw problem('failed','Facebook did not give an address for a picture.');
+    return url;
+   };
+   let id;
+   if(isVideo(files[0])){
+    id=await container([['media_type','REELS'],['upload_type','resumable'],['caption',text]]);
+    const bytes=files[0].bytes();
+    await call(ctx,'https://rupload.facebook.com/ig-api-upload/v27.0/'+id,{method:'POST',headers:{authorization:'OAuth '+c.token,offset:'0',file_size:String(bytes.length)},body:bytes});
+   }else if(files.length===1)id=await container([['image_url',await address(files[0])],['caption',text]]);
+   else{
+    const children=[];
+    for(const f of files)children.push(await container([['image_url',await address(f)],['is_carousel_item','true']]));
+    id=await container([['media_type','CAROUSEL'],['children',children.join(',')],['caption',text]]);
+   }
+   for(let tries=0;;tries++){
+    const status=(await read(ctx,GRAPH+id+'?fields=status_code',c.token))?.status_code;
+    if(status==='FINISHED')break;
+    if(status!=='IN_PROGRESS'||tries>=100)throw problem('failed','Instagram could not process the file. Nothing was posted.');
+    await ctx.wait(3000);
+   }
+   const done=graphId((await form(ctx,GRAPH+c.ig+'/media_publish',c.token,[['creation_id',id]],true)).data,'Instagram');
+   // The post is out; a missing link must not turn that into a failure.
+   const link=await read(ctx,GRAPH+done+'?fields=permalink',c.token).catch(()=>null);
+   return link?.permalink??'';
+  }
+ },
+ YouTube:{
+  connect(){fail('Use Sign in with Google to connect this account.')},
+  label:c=>c.name,
+  signIn:{
+   id:/^[\w-]{5,100}\.apps\.googleusercontent\.com$/,
+   authorize:(s,state)=>'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({response_type:'code',client_id:s.clientId,redirect_uri:s.redirect,state,access_type:'offline',prompt:'consent',scope:'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly'}),
+   async finish(code,s,ctx){
+    const t=(await urlEncoded(ctx,GOOGLE_TOKEN,{grant_type:'authorization_code',code,client_id:s.clientId,client_secret:s.clientSecret,redirect_uri:s.redirect})).data;
+    const who=await call(ctx,'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true',{headers:{authorization:'Bearer '+t?.access_token}});
+    const title=who.data?.items?.[0]?.snippet?.title;
+    if(!t?.refresh_token||!title)fail('No YouTube channel was found for that Google account.');
+    return {refresh:t.refresh_token,clientId:s.clientId,clientSecret:s.clientSecret,name:String(title).slice(0,100)};
+   }
+  },
+  problem({text,files}){
+   if(files.length!==1||!isVideo(files[0]))return 'YouTube takes exactly one video.';
+   if([...text].length>5000)return 'YouTube allows 5000 characters.';
+  },
+  async send(c,{text,files},ctx){
+   let token;
+   try{token=(await urlEncoded(ctx,GOOGLE_TOKEN,{grant_type:'refresh_token',refresh_token:c.refresh,client_id:c.clientId,client_secret:c.clientSecret})).data?.access_token}catch{}
+   if(!token)throw problem('failed','YouTube sign-in no longer works. Connect the account again.');
+   const clean=text.replace(/[<>]/g,''),title=clean.split('\n')[0].trim().slice(0,100)||'Video',edge='cos-'+randomBytes(16).toString('hex');
+   const meta={snippet:{title,description:clean,categoryId:'22'},status:{privacyStatus:'public',selfDeclaredMadeForKids:false}};
+   const body=Buffer.concat([Buffer.from('--'+edge+'\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(meta)+'\r\n--'+edge+'\r\ncontent-type: '+files[0].type+'\r\n\r\n'),files[0].bytes(),Buffer.from('\r\n--'+edge+'--')]);
+   const {data}=await call(ctx,'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=multipart&part=snippet,status',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'multipart/related; boundary='+edge},body},true);
+   return /^[\w-]{5,20}$/.test(data?.id??'')?'https://www.youtube.com/watch?v='+data.id:'';
   }
  },
  Bluesky:{
@@ -250,32 +391,32 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
   data.connections[id]={...providers[a.platform].connect(fields??{}),platform:a.platform,auto:false,autoSince:null};
   store(ws,data);return view(brand);
  }
- // Returns the address to open. The reply comes back to redirect with the same state, once, within ten minutes.
- function startSignIn(brand,id,fields,redirect){
-  const ws=open(brand),a=account(ws,id);
-  if(a.platform!=='LinkedIn')fail('Sign-in is offered for LinkedIn only.');
-  const clientId=String(fields?.clientId??'').trim(),clientSecret=String(fields?.clientSecret??'').trim();
-  if(!/^[\w-]{8,40}$/.test(clientId))fail('Enter the Client ID from your LinkedIn app.');
-  if(!/^[\w.=+\/-]{8,200}$/.test(clientSecret))fail('Enter the Client Secret from your LinkedIn app.');
+ // Returns the address to open. The reply comes back to redirectBase/<platform> with the same state, once, within ten minutes.
+ function startSignIn(brand,id,fields,redirectBase){
+  const ws=open(brand),{platform}=account(ws,id),signIn=Object.hasOwn(providers,platform)&&providers[platform].signIn;
+  if(!signIn)fail('Sign-in is not offered for '+platform+'.');
+  const clientId=String(fields?.clientId??'').trim(),clientSecret=String(fields?.clientSecret??'').trim(),pageName=String(fields?.pageName??'').trim().slice(0,100);
+  if(!signIn.id.test(clientId))fail('Enter the Client ID from your '+platform+' developer app.');
+  if(!/^[\w.=+\/-]{8,200}$/.test(clientSecret))fail('Enter the Client Secret from your developer app.');
   for(const [key,s] of signIns)if(s.until<now())signIns.delete(key);
   const state=randomBytes(24).toString('base64url');
-  signIns.set(state,{brand,id,clientId,clientSecret,redirect,until:now()+600000});
-  return 'https://www.linkedin.com/oauth/v2/authorization?'+new URLSearchParams({response_type:'code',client_id:clientId,redirect_uri:redirect,state,scope:'openid profile w_member_social'});
+  // Google's desktop sign-in is documented with the loopback number; Meta and LinkedIn take the name.
+  const base=platform==='YouTube'?redirectBase.replace('//localhost:','//127.0.0.1:'):redirectBase;
+  const s={brand,id,platform,clientId,clientSecret,pageName,redirect:base+'/'+platform.toLowerCase(),until:now()+600000};
+  signIns.set(state,s);
+  return signIn.authorize(s,state);
  }
  async function finishSignIn({state,code,error}){
   const s=signIns.get(state);signIns.delete(state);
   if(!s||s.until<now())fail('This sign-in link is old or was already used. Press Connect again.');
-  if(error||!code)fail('LinkedIn sign-in was cancelled or refused.');
-  const ctx={fetcher,wait,now,name:'LinkedIn'};
-  let token,who;
-  try{
-   token=(await call(ctx,'https://www.linkedin.com/oauth/v2/accessToken',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:String(new URLSearchParams({grant_type:'authorization_code',code,client_id:s.clientId,client_secret:s.clientSecret,redirect_uri:s.redirect}))})).data;
-   who=(await call(ctx,'https://api.linkedin.com/v2/userinfo',{headers:{authorization:'Bearer '+token?.access_token}})).data;
-  }catch{fail('LinkedIn did not complete the sign-in. Check the Client ID, the Client Secret and the redirect URL.')}
-  if(!token?.access_token||!/^[\w-]{1,100}$/.test(who?.sub??''))fail('LinkedIn did not complete the sign-in.');
-  const ws=open(s.brand);account(ws,s.id);
+  if(error||!code)fail(s.platform+' sign-in was cancelled or refused.');
+  let found;
+  try{found=await providers[s.platform].signIn.finish(code,s,{fetcher,wait,now,name:s.platform})}
+  catch(e){if(e.code===400)throw e;fail(s.platform+' did not complete the sign-in. Check the Client ID, the Client Secret and the redirect URL.')}
+  const ws=open(s.brand);
+  if(account(ws,s.id).platform!==s.platform)fail('The account changed. Press Connect again.',409);
   const data=load(ws);
-  data.connections[s.id]={platform:'LinkedIn',token:token.access_token,person:'urn:li:person:'+who.sub,name:String(who.name||'LinkedIn member').slice(0,100),expires:now()+(Number(token.expires_in)||0)*1000,auto:false,autoSince:null};
+  data.connections[s.id]={...found,platform:s.platform,auto:false,autoSince:null};
   store(ws,data);
  }
  function disconnect(brand,id){const ws=open(brand),data=load(ws);delete data.connections[id];store(ws,data);return view(brand)}
