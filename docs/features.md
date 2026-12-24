@@ -9,6 +9,12 @@ accounts, content, plans, media, posting connections and backup. What you had be
 files stay where they were. The AI connection is shared. Each browser tab keeps the brand it opened; reminders cover
 the brand on screen. Brands cannot be deleted from the app.
 
+## Workflows
+Workflows, New workflow. Steps can check the content, ask for approval, add a note, save a draft post or write a
+message. A WhatsApp message step can send to your own number (link WhatsApp first; it is tried for one hour).
+**Start by itself** runs a workflow daily or weekly on one piece of content, only while the app is running; a start
+missed by more than an hour is skipped. Nothing is published.
+
 ## Posting from the app
 Settings, Direct posting. Add a planning account for the platform first. Nothing is sent until you connect it and
 press **Post now** and confirm, or switch on automatic posting.

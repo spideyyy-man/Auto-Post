@@ -1,5 +1,6 @@
 // Postiz and WhatsApp for the app on this computer. Both are off until the user connects them, and nothing is
-// sent without a click, except WhatsApp reminders to the linked number itself when switched on.
+// sent without a click, except WhatsApp messages to the linked number itself: reminders when switched on,
+// and workflow steps set to send there.
 // The Postiz key and the send records stay in postiz.json beside the brand's data: never sent to the page,
 // never part of a backup.
 import fs from 'node:fs';
@@ -9,6 +10,7 @@ import {createPostizPublisher} from './studio-cloud-connectors.mjs';
 import {fits,platformSettings} from './studio-cloud-publisher.mjs';
 import {composeText} from './studio-local-posting.mjs';
 import {applyStudioCommand,isPlanStale,mediaTypes} from './studio-cloud-rules.mjs';
+import {dueSlot} from './studio-cloud-workflow.mjs';
 import {writeJson} from './studio-local-brands.mjs';
 
 const DAY=86400000;
@@ -141,7 +143,7 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
   if(accept!==true)fail('Accept the warning first.');
   await worker('/link',{});return whatsapp();
  }
- async function unlink(){await worker('/unlink',{});writeJson(waFile,{reminders:false,reminded:{}},0o600);return whatsapp()}
+ async function unlink(){await worker('/unlink',{});writeJson(waFile,{...settingsOf(),reminders:false},0o600);return whatsapp()}
  async function setReminders(on){
   if(typeof on!=='boolean')fail('Invalid setting.');
   writeJson(waFile,{...settingsOf(),reminders:on},0o600);return whatsapp();
@@ -184,5 +186,30 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
   for(const [k,at] of Object.entries(latest.reminded))if(at<now()-90*DAY)delete latest.reminded[k];
   writeJson(waFile,latest,0o600);
  }
- return {view,connect,disconnect,map,send,refresh,whatsapp,link,unlink,setReminders,groups,sendWhatsApp,remind};
+ // Starts the workflows whose time has come.
+ function runSchedules(){
+  for(const {id:brand} of brands.list()){
+   const ws=open(brand);
+   for(const w of ws.row.payload.workflows??[]){
+    const slot=w.schedule&&dueSlot(w.schedule,ws.row.payload.prefs.timezone,now());
+    if(!slot||w.ran===slot)continue;
+    try{ws.save({version:ws.row.version+1,payload:applyStudioCommand(ws.row.payload,{type:'run-scheduled',workflow:w.id},{now})})}
+    catch(e){console.error('Scheduled workflow failed: '+e.message)}
+   }
+  }
+ }
+ // Workflow messages to the linked number itself, for an hour after the step ran.
+ async function sendSteps(){
+  const queued=[];
+  for(const {id:brand} of brands.list())for(const run of open(brand).row.payload.runs??[])for(const [i,p] of (run.previews??[]).entries())
+   if(p.self&&p.at>now()-DAY/24)queued.push({key:['w',brand,run.id,i].join('|'),text:p.text});
+  if(!queued.length||(await whatsapp()).status!=='open')return;
+  for(const {key,text} of queued){
+   if(settingsOf().reminded[key])continue;
+   const r=await worker('/send',{to:'self',text},{'idempotency-key':sha(key)});
+   if(r.state==='blocked')return;
+   const latest=settingsOf();latest.reminded[key]=now();writeJson(waFile,latest,0o600);
+  }
+ }
+ return {view,connect,disconnect,map,send,refresh,whatsapp,link,unlink,setReminders,groups,sendWhatsApp,remind,runSchedules,sendSteps};
 }

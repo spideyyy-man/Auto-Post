@@ -1,4 +1,4 @@
-// Draft-only workflow engine. Pure: nothing is sent, scheduled or published; side effects are returned as data.
+// Workflow engine. Pure: it sends and publishes nothing itself; side effects are returned as data.
 import {randomUUID} from 'node:crypto';
 const fail=(m,code=400)=>{throw Object.assign(Error(m),{code})};
 const ID=/^[a-z0-9-]{1,32}$/;
@@ -6,7 +6,7 @@ const shapes={
  condition:{keys:['field','op','value','then','else'],edges:['then','else']},
  approval:{keys:['label','then','else'],edges:['then','else']},
  notify:{keys:['text','next'],edges:['next']},
- message:{keys:['channel','text','next'],edges:['next']},
+ message:{keys:['channel','text','send','next'],edges:['next']},
  'draft-plan':{keys:['next'],edges:['next']}
 };
 const isObject=v=>Boolean(v)&&typeof v==='object'&&!Array.isArray(v);
@@ -15,7 +15,7 @@ const text=(v,max)=>{if(typeof v!=='string'||!v.trim()||v.trim().length>max)fail
 const oneOf=(v,list)=>{if(!list.includes(v))fail('Unsupported workflow option.');return v};
 
 export function validateWorkflow(def){
- only(def,['name','start','nodes']);
+ only(def,['name','start','nodes','schedule']);
  if(!Array.isArray(def.nodes)||def.nodes.length<1||def.nodes.length>20)fail('A workflow needs 1 to 20 nodes.');
  const byId=new Map();
  const nodes=def.nodes.map(n=>{
@@ -26,7 +26,7 @@ export function validateWorkflow(def){
   if(n.type==='condition'){node.field=oneOf(n.field,['format','stage','platform','category']);node.op=oneOf(n.op,['equals','not-equals']);node.value=text(n.value,60)}
   if(n.type==='approval')node.label=text(n.label,100);
   if(n.type==='notify')node.text=text(n.text,200);
-  if(n.type==='message'){node.channel=oneOf(n.channel,['whatsapp','email','slack']);node.text=text(n.text,500)}
+  if(n.type==='message'){node.channel=oneOf(n.channel,['whatsapp','email','slack']);node.text=text(n.text,500);if(n.send!==undefined){if(n.channel!=='whatsapp'||n.send!=='me')fail('Only a WhatsApp message to your own number can be sent.');node.send='me'}}
   for(const k of shapes[n.type].edges){if(n[k]!==null&&typeof n[k]!=='string')fail('Each edge must name a node or be null.');node[k]=n[k]}
   byId.set(node.id,node);return node;
  });
@@ -41,7 +41,29 @@ export function validateWorkflow(def){
  if(!byId.has(def.start))fail('Choose an existing start node.');
  visit(def.start);
  if(done.size!==nodes.length)fail('Every node must be reachable from the start.');
- return {name:text(def.name,60),start:def.start,nodes};
+ return {name:text(def.name,60),start:def.start,nodes,...(def.schedule!==undefined&&{schedule:validateSchedule(def.schedule)})};
+}
+
+function validateSchedule(s){
+ only(s,['day','time','reference','account','since']);
+ const id=v=>{if(typeof v!=='string'||!v||v.length>64)fail('Choose what the schedule runs on.');return v};
+ if(s.since!==undefined&&!Number.isSafeInteger(s.since))fail('Invalid schedule.');
+ if(typeof s.time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(s.time))fail('Choose a start time.');
+ return {day:oneOf(s.day,['daily','0','1','2','3','4','5','6']),time:s.time,reference:id(s.reference),...(s.account!==undefined&&{account:id(s.account)}),...(s.since!==undefined&&{since:s.since})};
+}
+
+// The schedule's slot that is due now, as 'date time' in the user's zone, or ''. A slot more than an hour old,
+// or from before the schedule was saved, is skipped rather than caught up.
+export function dueSlot(schedule,timezone,now){
+ const zone=new Intl.DateTimeFormat('en-CA',{timeZone:timezone||'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',weekday:'short',hourCycle:'h23'});
+ const read=at=>{const p=Object.fromEntries(zone.formatToParts(at).map(x=>[x.type,x.value]));return {day:String(['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(p.weekday)),date:p.year+'-'+p.month+'-'+p.day,time:p.hour+':'+p.minute}};
+ // shortcut: minute-by-minute look back, so times near midnight and clock changes need no date arithmetic.
+ for(let back=0;back<60;back++){
+  const at=now-back*60000,local=read(at);
+  if(local.time!==schedule.time||(schedule.day!=='daily'&&schedule.day!==local.day))continue;
+  return at>=(schedule.since??0)?local.date+' '+local.time:'';
+ }
+ return '';
 }
 
 // Keeps only the fields the engine reads, so runs stay small and detached from caller objects.
@@ -67,13 +89,13 @@ function advance(run,id,at){
   if(node.type==='notify')effects.push({type:'notify',text:node.text});
   if(node.type==='message'){
    const fill={reference:reference.label??'',platform:account?.platform??(reference.platforms.join(', ')||'any platform')};
-   effects.push({type:'message-preview',channel:node.channel,text:node.text.replace(/\{(reference|platform)\}/g,(_,k)=>fill[k])});
+   effects.push({type:'message-preview',channel:node.channel,text:node.text.replace(/\{(reference|platform)\}/g,(_,k)=>fill[k]),...(node.send&&{self:true})});
   }
   if(node.type==='draft-plan'){
    if(!account){run.status='failed';record(run,node,'failed','No account is selected for the draft plan.',at);return {run,effects}}
    effects.push({type:'draft-plan',account:account.id,reference:reference.id,revision:reference.revision});
   }
-  record(run,node,'done',node.type==='message'?'Preview only; nothing was sent.':'',at);id=node.next;
+  record(run,node,'done',node.type==='message'?(node.send?'Queued for your own WhatsApp number.':'Preview only; nothing was sent.'):'',at);id=node.next;
  }
  run.at=null;run.status='completed';
  return {run,effects};
@@ -81,7 +103,7 @@ function advance(run,id,at){
 const expect=(run,statuses)=>{if(!statuses.includes(run?.status))fail('This run cannot do that in its current state.',409);return structuredClone(run)};
 
 export function startRun(workflow,context,{now=Date.now,id=randomUUID()}={}){
- const flow=validateWorkflow(workflow),at=now();
+ const {schedule,...flow}=validateWorkflow(workflow),at=now();
  return advance({id,status:'completed',at:flow.start,workflow:flow,context:snapshot(context),history:[],created:at},flow.start,at);
 }
 export function decideRun(run,approved,{now=Date.now}={}){

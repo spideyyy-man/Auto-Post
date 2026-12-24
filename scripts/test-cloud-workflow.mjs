@@ -13,6 +13,12 @@ const context=(account={id:'a1',platform:'LinkedIn'},platforms=['LinkedIn'])=>({
 const options={now:()=>1000,id:'run-1'};
 const freeze=v=>{if(v&&typeof v==='object'){Object.values(v).forEach(freeze);Object.freeze(v)}return v};
 
+test('only a WhatsApp message to yourself can be set to send, and schedules are checked',()=>{
+ const bad=change=>{const f=flow();change(f);assert.throws(()=>validateWorkflow(f),{code:400})};
+ bad(f=>{f.nodes[2].send='919876543210'});
+ bad(f=>{f.nodes[2].send='me';f.nodes[2].channel='email'});
+ bad(f=>{f.schedule={day:'daily',time:'25:00',reference:'r1'}});
+});
 test('condition takes both branches',()=>{
  assert.equal(startRun(flow(),context(),options).run.status,'waiting-approval');
  const other=startRun(flow(),context({id:'a2',platform:'X'},['X']),options);

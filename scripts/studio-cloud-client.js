@@ -359,11 +359,11 @@ document.addEventListener('change',async e=>{
  e.stopImmediatePropagation();if(!await studioRequest(op))render();
 },true);
 $('workspace-dialog').addEventListener('cancel',e=>{if(studioBusy)e.preventDefault()});
-// Workflows: a linear step list. Conditions and approvals can jump ahead or stop. Nothing is ever sent.
-pages.splice(4,0,['Workflows','⇄','Automate reviews and drafts. Nothing is sent or published.']);
+// Workflows: a linear step list. Conditions and approvals can jump ahead or stop. Nothing is published.
+pages.splice(4,0,['Workflows','⇄','Automate reviews and drafts. Nothing is published.']);
 names.Workflows=routeNames.Workflows='Workflows';routeNames.Workflows='workflows';
 glyphs.Workflows='<circle cx="6" cy="6" r="2"/><circle cx="18" cy="18" r="2"/><path d="M8 6h6a4 4 0 0 1 4 4v6"/>';
-const stepTypes={condition:'Only continue if…',approval:'Ask for approval',notify:'Add a note to the inbox',message:'Write a message (not sent)','draft-plan':'Save as a draft post'};
+const stepTypes={condition:'Only continue if…',approval:'Ask for approval',notify:'Add a note to the inbox',message:'Write a message','draft-plan':'Save as a draft post'};
 const runLabels={'waiting-approval':'Waiting for approval',completed:'Completed',rejected:'Rejected',failed:'Failed',cancelled:'Cancelled'};
 const runChoice={workflow:'',reference:'',account:''};
 let flowDraft=null;
@@ -380,9 +380,9 @@ function flowDefinition(f){
   if(s.type==='condition')return {...node,field:s.field||'stage',op:s.op||'equals',value:s.value||'',then:next,else:otherwise};
   if(s.type==='approval')return {...node,label:s.label||'',then:next,else:otherwise};
   if(s.type==='notify')return {...node,text:s.text||'',next};
-  if(s.type==='message')return {...node,channel:s.channel||'whatsapp',text:s.text||'',next};
+  if(s.type==='message')return {...node,channel:s.channel||'whatsapp',text:s.text||'',next,...((s.channel||'whatsapp')==='whatsapp'&&s.send==='me'&&{send:'me'})};
   return {...node,next};
- })};
+ }),...(f.schedule?.day&&{schedule:{day:f.schedule.day,time:f.schedule.time,reference:f.schedule.reference,...(f.schedule.account&&{account:f.schedule.account})}})};
 }
 function flowSteps(w){
  return w.nodes.map(n=>({...n,otherwise:n.else?Number(n.else.slice(1)):''}));
@@ -395,18 +395,24 @@ function renderFlowDialog(){
   (s.type==='condition'?select(i,'field','If',[['stage','Planning status'],['format','Format'],['platform','Platform'],['category','Category']],s.field)+select(i,'op','Comparison',[['equals','is'],['not-equals','is not']],s.op)+input(i,'value','Value (e.g. ready, video, LinkedIn)',s.value,60)+otherwise(s,i,'If not'):'')+
   (s.type==='approval'?input(i,'label','What should the reviewer check?',s.label,100)+otherwise(s,i,'If rejected'):'')+
   (s.type==='notify'?input(i,'text','Notification text',s.text,200):'')+
-  (s.type==='message'?select(i,'channel','Channel',[['whatsapp','WhatsApp'],['email','Email'],['slack','Slack']],s.channel)+input(i,'text','Message ({reference} and {platform} are filled in)',s.text,500)+'<small>Preview only. Nothing is sent.</small>':'')+
+  (s.type==='message'?select(i,'channel','Channel',[['whatsapp','WhatsApp'],['email','Email'],['slack','Slack']],s.channel)+input(i,'text','Message ({reference} and {platform} are filled in)',s.text,500)+((s.channel||'whatsapp')==='whatsapp'?select(i,'send','What happens',[['','Show a preview only'],['me','Send to my own WhatsApp number']],s.send||'')+'<small>Sending works only in the app on your computer, with WhatsApp linked in Settings. It is tried for one hour.</small>':'<small>Preview only. Nothing is sent.</small>'):'')+
   '<button type="button" class="flat" data-act="remove-step" data-index="'+i+'" aria-label="Remove step '+(i+1)+'" '+(f.steps.length<2?'disabled':'')+'>Remove step</button></fieldset>').join('')+
+  scheduleFields(f.schedule||{})+
   '<button type="button" data-act="add-step" '+(f.steps.length>=20?'disabled':'')+'>+ Add step</button><p id="flow-error" role="alert"></p><div class="row between"><button type="button" data-dialog-close>Cancel</button><button type="submit" class="primary">Save workflow</button></div></form>';
 }
+function scheduleFields(s){
+ const select=(key,label,entries)=>'<label>'+label+'<select data-schedule="'+key+'"'+(key==='reference'&&s.day?' required':'')+'>'+cloudOptions(entries,s[key]||'')+'</select></label>';
+ return '<fieldset class="card stack"><legend>Start by itself</legend>'+select('day','How often',[['','No, I press Run'],['daily','Every day'],...['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map((n,i)=>[String(i),'Every '+n])])+
+  (s.day?'<label>At<input type="time" data-schedule="time" required value="'+esc(s.time||'')+'"></label>'+select('reference','On this content',[['','Choose content'],...state.library.map(r=>[r.id,r.label])])+select('account','For this account',[['','No account'],...activeAccounts().map(a=>[a.id,a.platform+' · '+a.label])])+'<small>Runs while the app is running on your computer. A start missed by more than an hour is skipped.</small>':'')+'</fieldset>';
+}
 function openFlow(w){
- flowDraft=w?{id:w.id,name:w.name,steps:flowSteps(w)}:{name:'Review before draft',steps:starterSteps()};
+ flowDraft=w?{id:w.id,name:w.name,steps:flowSteps(w),schedule:w.schedule&&{...w.schedule}}:{name:'Review before draft',steps:starterSteps()};
  dialogContext={kind:'flow'};renderFlowDialog();$('workspace-dialog').showModal();$('flow-name').focus();
 }
 function runCard(run){
  const act=(name,label,cls='')=>'<button class="'+cls+'" data-act="'+name+'" data-id="'+esc(run.id)+'">'+label+'</button>';
  return '<div class="card stack"><div class="row between"><strong>'+esc(run.workflow.name)+' · '+esc(run.context.reference.label)+'</strong><span class="tag '+(run.status==='completed'?'good':run.status==='cancelled'?'neutral':'warn')+'">'+esc(runLabels[run.status])+'</span></div><small>'+esc(fmt(run.created))+'</small><details '+(['waiting-approval','failed'].includes(run.status)?'open':'')+'><summary>History</summary><ol>'+run.history.map(h=>'<li>'+esc(stepTypes[h.type]||h.type)+' — '+esc(h.outcome)+(h.note?': '+esc(h.note):'')+'</li>').join('')+'</ol></details>'+
-  (run.previews||[]).map(p=>'<div class="card stack"><span class="tag neutral">'+esc(p.channel)+' preview · not sent</span><p>'+esc(p.text)+'</p></div>').join('')+
+  (run.previews||[]).map(p=>'<div class="card stack"><span class="tag neutral">'+esc(p.channel)+(p.self?' · for your own number':' preview · not sent')+'</span><p>'+esc(p.text)+'</p></div>').join('')+
   (run.status==='waiting-approval'?'<div class="row">'+act('run-approve','Approve','primary')+act('run-reject','Reject')+act('cancel-run','Cancel run','flat')+'</div>':'')+
   (run.status==='failed'?'<div class="row">'+act('retry-run','Retry with selected account','primary')+act('cancel-run','Cancel run','flat')+'</div>':'')+'</div>';
 }
@@ -414,15 +420,20 @@ function workflows(){
  const flows=state.workflows||[],runs=state.runs||[];
  const select=(key,label,entries,none)=>'<label>'+label+'<select data-run="'+key+'"><option value="">'+none+'</option>'+cloudOptions(entries,runChoice[key])+'</select></label>';
  return '<div class="two"><section class="card stack"><div class="row between"><h2>Workflows</h2><button class="primary" data-act="new-flow">+ New workflow</button></div>'+
-  (flows.map(w=>'<div class="card stack"><strong>'+esc(w.name)+'</strong><ol>'+w.nodes.map(n=>'<li>'+esc(stepTypes[n.type])+'</li>').join('')+'</ol><div class="row"><button data-act="edit-flow" data-id="'+esc(w.id)+'">Edit</button><button class="flat" data-act="delete-flow" data-id="'+esc(w.id)+'">Delete</button></div></div>').join('')||empty('Create a workflow to check, approve and draft content.'))+
-  '</section><section class="card stack" style="align-self:start"><h2>Run a workflow</h2>'+select('workflow','Workflow',flows.map(w=>[w.id,w.name]),'Choose a workflow')+select('reference','Content',state.library.map(r=>[r.id,r.label]),'Choose content')+select('account','Account',activeAccounts().map(a=>[a.id,a.platform+' · '+a.label]),'No account')+'<button class="primary" data-act="run-flow" '+(!flows.length||!state.library.length?'disabled':'')+'>Run</button><small>Runs only change this workspace. No messages, schedules or posts leave it.</small></section></div><div class="card stack" style="margin-top:16px"><h2>Run history</h2>'+(runs.map(runCard).join('')||empty('No runs yet.'))+'</div>';
+  (flows.map(w=>'<div class="card stack"><strong>'+esc(w.name)+'</strong><ol>'+w.nodes.map(n=>'<li>'+esc(stepTypes[n.type])+(n.send?' to my WhatsApp':'')+'</li>').join('')+'</ol>'+(w.schedule?'<small>Starts '+(w.schedule.day==='daily'?'every day':'weekly')+' at '+esc(w.schedule.time)+'</small>':'')+'<div class="row"><button data-act="edit-flow" data-id="'+esc(w.id)+'">Edit</button><button class="flat" data-act="delete-flow" data-id="'+esc(w.id)+'">Delete</button></div></div>').join('')||empty('Create a workflow to check, approve and draft content.'))+
+  '</section><section class="card stack" style="align-self:start"><h2>Run a workflow</h2>'+select('workflow','Workflow',flows.map(w=>[w.id,w.name]),'Choose a workflow')+select('reference','Content',state.library.map(r=>[r.id,r.label]),'Choose content')+select('account','Account',activeAccounts().map(a=>[a.id,a.platform+' · '+a.label]),'No account')+'<button class="primary" data-act="run-flow" '+(!flows.length||!state.library.length?'disabled':'')+'>Run</button><small>Nothing is published. The only thing that can leave is a step set to message your own WhatsApp number.</small></section></div><div class="card stack" style="margin-top:16px"><h2>Run history</h2>'+(runs.map(runCard).join('')||empty('No runs yet.'))+'</div>';
 }
 document.addEventListener('change',e=>{
  const t=e.target;
  if(t.dataset.run){runChoice[t.dataset.run]=t.value;return}
+ if(t.dataset.schedule&&flowDraft){
+  (flowDraft.schedule??={})[t.dataset.schedule]=t.value;
+  if(t.dataset.schedule==='day'){renderFlowDialog();document.querySelector('[data-schedule="day"]')?.focus()}
+  return;
+ }
  const key=t.dataset.stepField;if(!key||!flowDraft)return;
  flowDraft.steps[t.dataset.index][key]=t.value;
- if(key==='type'){const index=t.dataset.index;flowDraft.name=$('flow-name').value;renderFlowDialog();document.querySelector('[data-step-field="type"][data-index="'+index+'"]')?.focus()}
+ if(key==='type'||key==='channel'){const index=t.dataset.index;flowDraft.name=$('flow-name').value;renderFlowDialog();document.querySelector('[data-step-field="'+key+'"][data-index="'+index+'"]')?.focus()}
 },true);
 document.addEventListener('input',e=>{const t=e.target;if(flowDraft&&t.dataset.stepField)flowDraft.steps[t.dataset.index][t.dataset.stepField]=t.value;if(flowDraft&&t.id==='flow-name')flowDraft.name=t.value});
 document.addEventListener('submit',async e=>{
@@ -445,7 +456,7 @@ document.addEventListener('click',async e=>{
  else if(act==='run-flow'){if(!runChoice.workflow||!runChoice.reference)return notify('Choose a workflow and content.');op={type:'run-workflow',workflow:runChoice.workflow,reference:runChoice.reference,...(runChoice.account&&{account:runChoice.account})}}
  else if(act==='run-approve'||act==='run-reject')op={type:'decide-run',id,approved:act==='run-approve'};
  else op={type:act,id,...(act==='retry-run'&&runChoice.account&&{account:runChoice.account})};
- if(await studioRequest(op))notify('Workflow updated. Nothing was sent or published.');
+ if(await studioRequest(op))notify('Workflow updated. Nothing was published.');
 },true);
 
 window.startCloudStudio=()=>studioRequest();

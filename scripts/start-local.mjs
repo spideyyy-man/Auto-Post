@@ -115,6 +115,8 @@ http.createServer(async(req,res)=>{
    try{payload=validateBackup(body())}catch{return json(400,{error:'This is not a valid backup file. Nothing was changed.'})}
    // Kept apart from .bak, which the next save replaces.
    if(fs.existsSync(ws.file))fs.copyFileSync(ws.file,ws.file+'.before-restore');
+   // Restored schedules start from now, not from the backup's past.
+   for(const w of payload.workflows??[])if(w.schedule)w.schedule.since=Date.now();
    ws.save({version:ws.row.version+1,payload});
    // A restored plan must not go out by itself.
    posting.autoOff(brand);return json(200,{ok:true});
@@ -129,5 +131,8 @@ http.createServer(async(req,res)=>{
  console.log('Content OS is running at http://127.0.0.1:'+port+'  (close this window to stop)');
  // Started only once the port is ours, so a second copy of the app never posts.
  setInterval(()=>posting.tick(),30000);
- setInterval(()=>connections.remind().catch(e=>console.error('WhatsApp reminder failed: '+e.message)),60000);
+ // One after the other: both keep their send records in the same file.
+setInterval(async()=>{
+ try{connections.runSchedules();await connections.sendSteps();await connections.remind()}catch(e){console.error('Scheduled work failed: '+e.message)}
+},60000);
 });

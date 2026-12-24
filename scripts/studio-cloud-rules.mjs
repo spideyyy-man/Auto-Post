@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {validateWorkflow,startRun,decideRun,retryRun,cancelRun} from './studio-cloud-workflow.mjs';
+import {validateWorkflow,dueSlot,startRun,decideRun,retryRun,cancelRun} from './studio-cloud-workflow.mjs';
 import {validateVoice} from './studio-cloud-intelligence.mjs';
 export const platforms=['LinkedIn','YouTube','Instagram','Facebook','Threads','X','TikTok','Pinterest','Reddit','Discord','Slack','Telegram','Bluesky','Mastodon','Twitch','Kick','Google Business Profile','Dribbble','Lemmy','Farcaster','Nostr','VK','Medium','Dev.to','Hashnode','WordPress','Listmonk','Moltbook','Whop','Skool','MeWe','Tumblr','LinkedIn Page','Instagram Standalone','TikTok Business'];
 const fail=(m,code=400)=>{throw Object.assign(Error(m),{code})};
@@ -141,7 +141,7 @@ function applyRun(s,{run,effects},notice,now){
  const skip=note=>run.history.push({node:'',type:'draft-plan',outcome:'skipped',note,at:now()});
  for(const e of effects){
   if(e.type==='notify')notice(s,e.text,null);
-  if(e.type==='message-preview')run.previews=[...(run.previews||[]),{channel:e.channel,text:e.text}];
+  if(e.type==='message-preview')run.previews=[...(run.previews||[]),{channel:e.channel,text:e.text,...(e.self&&{self:true,at:now()})}];
   if(e.type==='draft-plan'){
    const r=s.library.find(x=>x.id===e.reference),a=s.accounts.find(x=>x.id===e.account);
    if(!referenceFitsAccount(r,a,e.revision)){skip('Draft plan not created: the reference or account is not eligible.');continue}
@@ -275,11 +275,29 @@ export function applyStudioCommand(state,op,{now=Date.now,items=[]}={}){
      setPost(r,{text:saved.text,link:saved.link,...(saved.text!==undefined&&{variants:saved.variants||{},comment:saved.comment||''})});r.label=old.label;r.metadata=old.metadata;r.type='Content metadata';r.eligible=old.metadata.stage==='ready';r.revision++;
      break
     }
-    case 'save-workflow':upsert(s.workflows,op.id,validateWorkflow(op.definition),20,'Workflow');break;
+    case 'save-workflow':{
+     const flow=validateWorkflow(op.definition);
+     if(flow.schedule){workflowContext(s,flow.schedule.reference,flow.schedule.account);flow.schedule.since=now()}
+     upsert(s.workflows,op.id,flow,20,'Workflow');break
+    }
+    case 'run-scheduled':{
+     const w=s.workflows.find(x=>x.id===op.workflow),slot=w?.schedule&&dueSlot(w.schedule,s.prefs.timezone,now());
+     if(!slot||w.ran===slot)fail('This workflow is not due.',409);
+     const {id,ran,...definition}=w,{reference,account}=w.schedule;
+     // Marked even when it cannot run, so it is reported once and not retried every minute.
+     w.ran=slot;
+     const open=['waiting-approval','failed'],full=s.runs.length>=50,done=s.runs.findLastIndex(x=>!open.includes(x.status));
+     let context;try{context=workflowContext(s,reference,account)}catch{}
+     if(!context||(full&&done<0)){notice(s,'Scheduled workflow "'+w.name+'" did not run: '+(context?'finish or cancel open runs first.':'its content or account is no longer available.'),null);break}
+     if(full)s.runs.splice(done,1);
+     const run=applyRun(s,startRun(definition,context,{now}),notice,now);s.runs.unshift(run);
+     if(run.status!=='completed')notice(s,'Scheduled workflow "'+w.name+'" '+(run.status==='failed'?'failed.':'is waiting for your approval.'),null);
+     break
+    }
     case 'delete-workflow':remove(s.workflows,op.id,'Workflow');break;
     case 'run-workflow':{
      const w=s.workflows.find(x=>x.id===op.workflow);if(!w)fail('Workflow no longer exists.',409);
-     const {id,...definition}=w;
+     const {id,ran,...definition}=w;
      if(s.runs.length>=50){const done=s.runs.findLastIndex(x=>!['waiting-approval','failed'].includes(x.status));if(done<0)fail('Finish or cancel open runs first.',409);s.runs.splice(done,1)}
      s.runs.unshift(applyRun(s,startRun(definition,workflowContext(s,op.reference,op.account),{now}),notice,now));break
     }

@@ -8,6 +8,7 @@ import {createBrands} from './studio-local-brands.mjs';
 import {createPosting} from './studio-local-posting.mjs';
 import {createConnections} from './studio-local-connect.mjs';
 import {applyStudioCommand} from './studio-cloud-rules.mjs';
+import {validateBackup} from './studio-cloud-backup.mjs';
 import {createSender,jidOf} from '../workers/whatsapp/core.mjs';
 
 const start=Date.parse('2027-03-01T09:00Z'),KEY='k'.repeat(40);
@@ -70,6 +71,21 @@ test('WhatsApp reminders go to the own number only when switched on, once, witho
  assert.deepEqual(s.messages[2],{to:'919876543210',text:'Hello'});
  await assert.rejects(s.connections.sendWhatsApp('main',{plan:s.plan,account:s.account,to:'everyone'}),/number/);
  await assert.rejects(s.connections.link(false),/warning/);s.done();
+});
+test('a scheduled workflow runs once in its slot and messages only the own number, once',async()=>{
+ const s=setup();
+ // 09:00Z is 14:30 in India, the default zone.
+ s.run({type:'save-workflow',definition:{name:'Morning',start:'a',nodes:[{id:'a',type:'message',channel:'whatsapp',text:'{reference} today',send:'me',next:null}],schedule:{day:'daily',time:'14:40',reference:s.ws.row.payload.library[0].id}}});
+ const runs=()=>s.ws.row.payload.runs?.length??0;
+ s.connections.runSchedules();assert.equal(runs(),0);
+ s.clock(start+10*60000+5000);s.connections.runSchedules();s.clock(start+11*60000);s.connections.runSchedules();assert.equal(runs(),1);
+ s.status('linking');await s.connections.sendSteps();assert.equal(s.messages.length,0);
+ s.status('open');await s.connections.sendSteps();await s.connections.sendSteps();await s.make().sendSteps();
+ assert.deepEqual(s.messages,[{to:'self',text:'Post today'}]);
+ // A start missed by more than an hour is not caught up.
+ s.clock(start+86400000+2*3600000);s.connections.runSchedules();assert.equal(runs(),1);
+ assert.throws(()=>s.run({type:'run-scheduled',workflow:s.ws.row.payload.workflows[0].id}),/not due/);
+ validateBackup(structuredClone(s.ws.row));s.done();
 });
 test('the sender caps all recipients together and accepts only numbers, groups and itself',async()=>{
  const sent=[],sock={status:'open',self:'911111111111@s.whatsapp.net',sendMessage:async jid=>{sent.push(jid);return {key:{id:'m'}}}};

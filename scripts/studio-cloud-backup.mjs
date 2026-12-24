@@ -37,7 +37,7 @@ const notification=shape({id,text:str(500),at:int,read:bool},{plan:orNull(id)});
 const prefs=shape({approval:bool,notifications:bool,timezone:v=>{str(60)(v);try{new Intl.DateTimeFormat('en',{timeZone:v})}catch{must(false)}}},{reminderLead:oneOf(...reminderLeads)});
 const template=shape({id,label:str(100),metadata});
 const voice=v=>{must(isObject(v));const {id:key,...rules}=v;id(key);validateVoice(rules)};
-const workflow=v=>{must(isObject(v));const {id:key,...definition}=v;id(key);validateWorkflow(definition)};
+const workflow=v=>{must(isObject(v));const {id:key,ran,...definition}=v;id(key);if(ran!==undefined)str(20)(ran);validateWorkflow(definition)};
 const slot=v=>{shape({id,account:id,day:int,time:str(5)})(v);postingSlot(v)};
 const saved=v=>{shape({id,kind:str(10),label:str(100),text})(v);snippet(v,x=>x)};
 const trash=shape({plans:list(plan,500)},{reference});
@@ -49,7 +49,7 @@ const campaign=v=>{campaignShape(v);const {id:key,...plan}=v;validateCampaign(pl
 const run=shape({id,status:oneOf('waiting-approval','completed','rejected','failed','cancelled'),at:orNull(str(32)),workflow:v=>{validateWorkflow(v)},
  context:shape({reference:shape({id,label:str(100),format:str(20),stage:str(20),platforms:list(oneOf(...platforms),platforms.length),category:str(40)},{revision:int}),account:orNull(shape({id,platform:oneOf(...platforms)}))}),
  history:list(shape({node:str(32),type:str(32),outcome:str(32),note:str(200),at:int}),50),created:int},
- {previews:list(shape({channel:str(20),text:str(20000)}),20),retries:int});
+ {previews:list(shape({channel:str(20),text:str(20000)},{self:bool,at:int}),20),retries:int});
 
 const backup=shape({version:int,payload:shape({
  accounts:unique(account,150),library:unique(reference,200),plans:unique(plan,500),notifications:unique(notification,200),prefs

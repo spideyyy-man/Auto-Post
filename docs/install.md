@@ -56,7 +56,7 @@ To use a platform that needs a public address, Postiz has to be hosted with its 
 
 Off until you link it in Settings, WhatsApp, after accepting the warning. It uses [Baileys](https://github.com/WhiskeySockets/Baileys), an unofficial connection that WhatsApp has not approved: **the number can be restricted or banned.** Use a number you can afford to lose.
 
-It can remind your own number about approvals and due posts (if you switch that on), and send one post as text to one group or number when you click and confirm. There is no bulk or scheduled messaging to others, and it is limited to 20 messages an hour. Unlink it in the app or in WhatsApp's linked devices.
+It can remind your own number about approvals and due posts (if you switch that on), and send one post as text to one group or number when you click and confirm. A workflow message step can also be set to send to your own number. There is no bulk or scheduled messaging to others, and it is limited to 20 messages an hour. Unlink it in the app or in WhatsApp's linked devices.
 
 ## Licences
 
