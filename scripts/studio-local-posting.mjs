@@ -6,11 +6,11 @@ import path from 'node:path';
 import dns from 'node:dns';
 import net from 'node:net';
 import https from 'node:https';
-import {createHash} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {applyStudioCommand,isPlanStale,mediaTypes} from './studio-cloud-rules.mjs';
 import {writeJson} from './studio-local-brands.mjs';
 
-export const postingPlatforms=['Bluesky','Mastodon','Telegram','Discord'];
+export const postingPlatforms=['LinkedIn','Bluesky','Mastodon','Telegram','Discord'];
 const HOUR=3600000;
 const fail=(message,code=400)=>{throw Object.assign(Error(message),{code})};
 const problem=(status,message)=>Object.assign(Error(message),{status,code:502});
@@ -78,7 +78,32 @@ export function facets(text){
  return out;
 }
 
+// LinkedIn's self-serve products: sign in with OpenID Connect, then post to the member's own profile.
+const linkedInVersion={'x-restli-protocol-version':'2.0.0'};
 export const providers={
+ LinkedIn:{
+  connect(){fail('Use Sign in with LinkedIn to connect this account.')},
+  label:c=>c.name,
+  problem({text,files}){
+   if([...text].length>3000)return 'LinkedIn allows 3000 characters.';
+   if(files.some(isVideo))return 'Video is not sent to LinkedIn from here. Post it yourself.';
+   if(files.length>9)return 'LinkedIn takes up to 9 pictures from here.';
+  },
+  async send(c,{text,files},ctx){
+   const api='https://api.linkedin.com/v2/',auth={authorization:'Bearer '+c.token,...linkedInVersion},media=[];
+   for(const f of files){
+    const {data}=await sendJson(ctx,api+'assets?action=registerUpload',{registerUploadRequest:{recipes:['urn:li:digitalmediaRecipe:feedshare-image'],owner:c.person,serviceRelationships:[{relationshipType:'OWNER',identifier:'urn:li:userGeneratedContent'}]}},false,auth);
+    const asset=data?.value?.asset,to=data?.value?.uploadMechanism?.['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest']?.uploadUrl;
+    let host='';try{const u=new URL(to);if(u.protocol==='https:')host=u.hostname}catch{}
+    // The token goes with the file, so only LinkedIn's own servers may receive it.
+    if(!asset||!(host==='linkedin.com'||host.endsWith('.linkedin.com')))throw problem('failed','LinkedIn did not accept a picture.');
+    await call(ctx,to,{method:'POST',headers:{authorization:auth.authorization,'content-type':f.type},body:f.bytes()});
+    media.push({status:'READY',media:asset});
+   }
+   const {data}=await sendJson(ctx,api+'ugcPosts',{author:c.person,lifecycleState:'PUBLISHED',specificContent:{'com.linkedin.ugc.ShareContent':{shareCommentary:{text},shareMediaCategory:media.length?'IMAGE':'NONE',...(media.length&&{media})}},visibility:{'com.linkedin.ugc.MemberNetworkVisibility':'PUBLIC'}},true,auth);
+   return /^urn:li:\w+:\d+$/.test(data?.id??'')?'https://www.linkedin.com/feed/update/'+data.id+'/':'';
+  }
+ },
  Bluesky:{
   connect({handle,appPassword}){
    handle=String(handle??'').trim().replace(/^@/,'').toLowerCase();
@@ -195,7 +220,7 @@ export function composeText(r,platform){
 }
 
 export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>new Promise(done=>setTimeout(done,ms))}){
- const sending=new Set();let ticking=false;
+ const sending=new Set(),signIns=new Map();let ticking=false;
  const fileOf=ws=>path.join(ws.dir,'posting.json');
  // An unreadable file throws: starting over would forget what was already sent.
  const load=ws=>fs.existsSync(fileOf(ws))?JSON.parse(fs.readFileSync(fileOf(ws),'utf8')):{connections:{},log:{}};
@@ -208,7 +233,9 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
   const ws=open(brand),data=load(ws),connections={},log={};
   for(const a of ws.row.payload.accounts){
    const c=connectionFor(data,a);
-   if(c)connections[a.id]={platform:c.platform,name:providers[c.platform].label(c),auto:c.auto};
+   if(!c)continue;
+   const expired=Boolean(c.expires&&c.expires<=now());
+   connections[a.id]={platform:c.platform,name:providers[c.platform].label(c)+(expired?' (sign-in expired)':''),auto:c.auto,...(expired&&{expired})};
   }
   // A claim still marked as sending after a restart has no known result.
   for(const [key,entry] of Object.entries(data.log))log[key]=entry.status==='sending'&&!sending.has(brand+'|'+key)?{...entry,status:'uncertain',detail:'The app stopped while posting. Check there before posting again.'}:entry;
@@ -222,6 +249,34 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
   for(const key of Object.keys(data.connections))if(!ws.row.payload.accounts.some(x=>x.id===key))delete data.connections[key];
   data.connections[id]={...providers[a.platform].connect(fields??{}),platform:a.platform,auto:false,autoSince:null};
   store(ws,data);return view(brand);
+ }
+ // Returns the address to open. The reply comes back to redirect with the same state, once, within ten minutes.
+ function startSignIn(brand,id,fields,redirect){
+  const ws=open(brand),a=account(ws,id);
+  if(a.platform!=='LinkedIn')fail('Sign-in is offered for LinkedIn only.');
+  const clientId=String(fields?.clientId??'').trim(),clientSecret=String(fields?.clientSecret??'').trim();
+  if(!/^[\w-]{8,40}$/.test(clientId))fail('Enter the Client ID from your LinkedIn app.');
+  if(!/^[\w.=+\/-]{8,200}$/.test(clientSecret))fail('Enter the Client Secret from your LinkedIn app.');
+  for(const [key,s] of signIns)if(s.until<now())signIns.delete(key);
+  const state=randomBytes(24).toString('base64url');
+  signIns.set(state,{brand,id,clientId,clientSecret,redirect,until:now()+600000});
+  return 'https://www.linkedin.com/oauth/v2/authorization?'+new URLSearchParams({response_type:'code',client_id:clientId,redirect_uri:redirect,state,scope:'openid profile w_member_social'});
+ }
+ async function finishSignIn({state,code,error}){
+  const s=signIns.get(state);signIns.delete(state);
+  if(!s||s.until<now())fail('This sign-in link is old or was already used. Press Connect again.');
+  if(error||!code)fail('LinkedIn sign-in was cancelled or refused.');
+  const ctx={fetcher,wait,now,name:'LinkedIn'};
+  let token,who;
+  try{
+   token=(await call(ctx,'https://www.linkedin.com/oauth/v2/accessToken',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:String(new URLSearchParams({grant_type:'authorization_code',code,client_id:s.clientId,client_secret:s.clientSecret,redirect_uri:s.redirect}))})).data;
+   who=(await call(ctx,'https://api.linkedin.com/v2/userinfo',{headers:{authorization:'Bearer '+token?.access_token}})).data;
+  }catch{fail('LinkedIn did not complete the sign-in. Check the Client ID, the Client Secret and the redirect URL.')}
+  if(!token?.access_token||!/^[\w-]{1,100}$/.test(who?.sub??''))fail('LinkedIn did not complete the sign-in.');
+  const ws=open(s.brand);account(ws,s.id);
+  const data=load(ws);
+  data.connections[s.id]={platform:'LinkedIn',token:token.access_token,person:'urn:li:person:'+who.sub,name:String(who.name||'LinkedIn member').slice(0,100),expires:now()+(Number(token.expires_in)||0)*1000,auto:false,autoSince:null};
+  store(ws,data);
  }
  function disconnect(brand,id){const ws=open(brand),data=load(ws);delete data.connections[id];store(ws,data);return view(brand)}
  function setAuto(brand,id,on){
@@ -239,6 +294,7 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
  async function send(brand,{plan:planId,account:accountId,again=false,auto=false}){
   const ws=open(brand),state=ws.row.payload,a=account(ws,accountId),data=load(ws),c=connectionFor(data,a);
   if(!c)fail('Connect this account in Settings first.',409);
+  if(c.expires&&c.expires<=now())fail('The sign-in expired. Connect this account again in Settings.',409);
   const plan=state.plans.find(p=>p.id===planId),target=plan?.targets.find(t=>t.account===accountId);
   if(!target||target.posted||!(auto?['approved']:['approved','planned']).includes(plan.status))fail('This post is not waiting to be posted.',409);
   if(isPlanStale(state,plan))fail('The content or account changed. Review the plan first.',409);
@@ -298,5 +354,5 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
    }
   }finally{ticking=false}
  }
- return {view,connect,disconnect,setAuto,autoOff,send,tick};
+ return {view,connect,startSignIn,finishSignIn,disconnect,setAuto,autoOff,send,tick};
 }

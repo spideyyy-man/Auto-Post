@@ -57,6 +57,12 @@ http.createServer(async(req,res)=>{
   const json=(status,body,headers={})=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers});res.end(JSON.stringify(body))};
   const brand=String(req.headers['x-brand']||url.searchParams.get('brand')||'main'),current=serve(brand);
   if(!current)return json(404,{error:'This brand does not exist. Open the app again.'});
+  // LinkedIn sends the browser back here after sign-in. Only a state this server issued does anything.
+  if(route==='/oauth/linkedin'&&req.method==='GET'){
+   let message='Connected. You can close this tab and go back to Content OS.';
+   try{await posting.finishSignIn(Object.fromEntries(url.searchParams))}catch(e){message=e.code===400?e.message:'Sign-in failed. Press Connect again.'}
+   res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});return res.end(message);
+  }
   if(route.startsWith('/api/media'))return await current.media(req,res);
   const restore=route==='/api/restore';
   const chunks=[];let size=0;
@@ -79,8 +85,9 @@ http.createServer(async(req,res)=>{
     if(req.method==='GET')return json(200,posting.view(brand));
     if(!own())return json(403,{error:'Refused.'});
     const b=body();
-    if(b.action==='connect'){
+    if(b.action==='connect'||b.action==='oauth-start'){
      if(connections.view(brand).map[b.account])return json(409,{error:'This account posts through Postiz. Remove its Postiz channel first.'});
+     if(b.action==='oauth-start')return json(200,{authorize:posting.startSignIn(brand,b.account,b.fields,'http://localhost:'+port+'/oauth/linkedin'),...posting.view(brand)});
      return json(200,posting.connect(brand,b.account,b.fields));
     }
     if(b.action==='disconnect')return json(200,posting.disconnect(brand,b.account));

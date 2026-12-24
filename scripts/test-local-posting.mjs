@@ -123,3 +123,20 @@ test('only public https servers and real Discord webhooks are accepted',async()=
  await assert.rejects(safeFetch('https://127.0.0.1/'),/not a public server/);
  assert.equal(composeText({text:'see https://a.invalid',link:'https://a.invalid'},'X'),'see https://a.invalid');
 });
+
+test('LinkedIn signs in once per link and posts to the member, with pictures kept on LinkedIn hosts',async()=>{
+ const s=setup('LinkedIn'),redirect='http://localhost:4600/oauth/linkedin',app={clientId:'abcd1234efgh',clientSecret:'secretsecret12'};
+ assert.throws(()=>s.posting.connect('main',s.account,app),/Sign in with LinkedIn/);
+ const authorize=new URL(s.posting.startSignIn('main',s.account,app,redirect)),state=authorize.searchParams.get('state');
+ assert.equal(authorize.searchParams.get('redirect_uri'),redirect);assert.ok(!authorize.href.includes(app.clientSecret));
+ await assert.rejects(s.posting.finishSignIn({state:'forged',code:'c'}),/old or was already used/);assert.equal(s.calls.length,0);
+ s.respond(url=>url.includes('accessToken')?Response.json({access_token:'tok-123',expires_in:5184000}):url.includes('userinfo')?Response.json({sub:'abc_1',name:'Member'}):Response.json({id:'urn:li:share:42'}));
+ await s.posting.finishSignIn({state,code:'c'});
+ await assert.rejects(s.posting.finishSignIn({state,code:'c'}),/already used/);
+ assert.equal(s.posting.view('main').connections[s.account].name,'Member');assert.ok(!JSON.stringify(s.posting.view('main')).includes('tok-123'));
+ s.approve();assert.equal((await s.send()).url,'https://www.linkedin.com/feed/update/urn:li:share:42/');
+ const post=s.calls.at(-1);assert.equal(post.url,'https://api.linkedin.com/v2/ugcPosts');assert.equal(JSON.parse(post.options.body).author,'urn:li:person:abc_1');
+ const ctx={name:'LinkedIn',now:Date.now,fetcher:async()=>Response.json({value:{asset:'urn:li:digitalmediaAsset:1',uploadMechanism:{'com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest':{uploadUrl:'https://linkedin.com.example.net/u'}}}})};
+ await assert.rejects(providers.LinkedIn.send({token:'t',person:'urn:li:person:a'},{text:'x',files:[{type:'image/png',bytes:()=>Buffer.from('x')}]},ctx),/did not accept a picture/);
+ s.done();
+});

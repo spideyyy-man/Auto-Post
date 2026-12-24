@@ -29,10 +29,16 @@ press **Post now** and confirm, or switch on automatic posting.
 
 | Platform | What you need | Limits |
 | --- | --- | --- |
+| LinkedIn profile | Your own free LinkedIn developer app (see below) | 3000 characters; up to 9 pictures; no video; company pages are not supported |
 | Bluesky | Handle and an app password (never your account password) | 300 characters; 4 pictures of 2 MB, or 1 MP4 |
 | Mastodon | Server name and an access token with `write:statuses` and `write:media` | 4 files; your server sets sizes and length |
 | Telegram channel | Bot token from @BotFather; the bot must be a channel administrator | 4096 characters, 1024 with media; pictures 10 MB, video 50 MB |
 | Discord | A channel webhook address | 2000 characters; 10 MB of files; mentions do not ping |
+
+**LinkedIn, once:** at linkedin.com/developers create an app, add the products *Share on LinkedIn* and *Sign In with
+LinkedIn using OpenID Connect*, and under Auth add the redirect URL `http://localhost:4600/oauth/linkedin`. In the app,
+press **Connect** beside your LinkedIn account, paste the Client ID and secret, sign in and press Allow. Sign-in lasts
+about 60 days; then connect again.
 
 The link is added under the text. The first comment is not posted.
 

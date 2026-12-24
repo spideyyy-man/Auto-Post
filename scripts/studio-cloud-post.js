@@ -1,12 +1,14 @@
 // Loaded after studio-cloud-brands.js: posting from this computer to accounts the user has connected.
-const postPlatforms=['Bluesky','Mastodon','Telegram','Discord'];
+const postPlatforms=['LinkedIn','Bluesky','Mastodon','Telegram','Discord'];
 const postFields={
+ LinkedIn:[['clientId','Client ID','text',''],['clientSecret','Client secret','password','']],
  Bluesky:[['handle','Handle','text','name.bsky.social'],['appPassword','App password','password','xxxx-xxxx-xxxx-xxxx']],
  Mastodon:[['instance','Your server','text','mastodon.social'],['token','Access token','password','']],
  Telegram:[['botToken','Bot token','password',''],['chat','Channel','text','@channelname']],
  Discord:[['webhook','Webhook address','password','https://discord.com/api/webhooks/…']]
 };
 const postHelp={
+ LinkedIn:'Once only: at linkedin.com/developers create an app. Under Products add "Share on LinkedIn" and "Sign In with LinkedIn using OpenID Connect". Under Auth add this redirect URL, then copy the Client ID and secret here: http://localhost:'+(window.location?.port||4600)+'/oauth/linkedin. This posts to your own profile, not a company page. LinkedIn sign-in lasts about 60 days.',
  Bluesky:'In Bluesky: Settings, Privacy and security, App passwords. Never your account password.',
  Mastodon:'On your server: Preferences, Development, New application, with write:statuses and write:media.',
  Telegram:'Create a bot with @BotFather and add it to your channel as an administrator that can post.',
@@ -57,8 +59,8 @@ function postingCard(){
  const title='<h2>Direct posting</h2>';
  if(!window.cosLocal)return title+'<p class="muted">Available only in the app running on your own computer.</p>';
  const mine=state.accounts.filter(a=>postPlatforms.includes(a.platform));
- const intro='<p class="muted">Bluesky, Mastodon, Telegram channels and Discord can be posted to from here. Sign-in details stay in a file on this computer and are not in backups. Other platforms are posted by hand.</p>';
- if(!mine.length)return title+intro+empty('Add a Bluesky, Mastodon, Telegram or Discord account above to connect it.');
+ const intro='<p class="muted">LinkedIn profiles, Bluesky, Mastodon, Telegram channels and Discord can be posted to from here. Sign-in details stay in a file on this computer and are not in backups. Other platforms are posted by hand.</p>';
+ if(!mine.length)return title+intro+empty('Add a LinkedIn, Bluesky, Mastodon, Telegram or Discord account above to connect it.');
  const rows=mine.map(a=>{
   const c=postInfo.connections[a.id],name=a.platform+' · '+a.label;
   if(c)return '<div class="stack post-account"><div class="row between"><span><strong>'+esc(name)+'</strong><br><small>Connected: '+esc(c.name)+'</small></span><button type="button" class="flat" data-act="post-disconnect" data-account="'+esc(a.id)+'" aria-label="Disconnect '+esc(name)+'">Disconnect</button></div>'+
@@ -90,9 +92,26 @@ document.addEventListener('submit',async e=>{
  const id=e.target.dataset?.postForm;if(!id)return;
  e.preventDefault();e.stopImmediatePropagation();
  const form=e.target;
+ if(acct(id)?.platform==='LinkedIn')return signIn(form,id);
  try{await postingRequest({action:'connect',account:id,fields:Object.fromEntries(new FormData(form))});form.reset();if(form.closest('#workspace-dialog'))$('workspace-dialog').close();await studioRequest();render();notify('Connected. Nothing is posted until you choose to.')}
  catch(err){form.querySelector('[role=alert]').textContent=err.message}
 },true);
+// LinkedIn signs in on its own page, in the browser. This waits for the app to hear back.
+async function signIn(form,id){
+ const box=form.querySelector('[role=alert]');
+ let authorize;
+ try{({authorize}=await postingRequest({action:'oauth-start',account:id,fields:Object.fromEntries(new FormData(form))}))}catch(err){box.textContent=err.message;return}
+ form.innerHTML='<p>Sign in and press Allow. This window closes when LinkedIn answers.</p><div class="row"><a class="signin" target="_blank" rel="noopener" href="'+esc(authorize)+'">Open LinkedIn sign-in</a></div><p role="status">Waiting for LinkedIn…</p>';
+ for(let tries=0;tries<300&&form.isConnected&&(!form.closest('#workspace-dialog')||$('workspace-dialog').open);tries++){
+  await new Promise(done=>setTimeout(done,2000));
+  await postingRequest().catch(()=>{});
+  const c=postInfo.connections[id];
+  if(c&&!c.expired){
+   if(form.closest('#workspace-dialog'))$('workspace-dialog').close();
+   await studioRequest();render();return notify('Connected. Nothing is posted until you choose to.');
+  }
+ }
+}
 // The app may have posted something by itself: pick that up without disturbing anything being typed.
 async function watchPosting(){
  if(!window.cosLocal||!studioReady||!Object.values(postInfo.connections).some(c=>c.auto))return;
@@ -113,10 +132,10 @@ document.addEventListener('click',e=>{
 // The same sign-in form, opened from the account itself.
 connectionNote=a=>{
  if(!window.cosLocal)return 'Not connected';
- if(postInfo.connections[a.id])return 'Connected for posting';
+ if(postInfo.connections[a.id])return postInfo.connections[a.id].expired?'Sign-in expired':'Connected for posting';
  return postPlatforms.includes(a.platform)?'Not connected':'Posted by hand: the app cannot sign in to '+esc(a.platform)+' yet';
 };
-connectionButton=a=>window.cosLocal&&postPlatforms.includes(a.platform)&&!postInfo.connections[a.id]?button('post-connect','','Connect','primary','data-account="'+esc(a.id)+'" aria-label="Connect '+esc(a.label)+'"'):'';
+connectionButton=a=>window.cosLocal&&postPlatforms.includes(a.platform)&&(!postInfo.connections[a.id]||postInfo.connections[a.id].expired)?button('post-connect','',postInfo.connections[a.id]?'Connect again':'Connect','primary','data-account="'+esc(a.id)+'" aria-label="Connect '+esc(a.label)+'"'):'';
 const studioBeforePosting=window.startCloudStudio;
 window.startCloudStudio=async()=>{
  const result=await studioBeforePosting();
