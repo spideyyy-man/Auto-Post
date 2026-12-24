@@ -3,6 +3,9 @@
 Start the app with `start-local.cmd` and open http://127.0.0.1:4600. Everything is kept in the `data` folder.
 The app has no password: anyone who can use this computer can use it.
 
+## AI
+The AI page holds the AI connection (your own API key or Ollama) and the setup for Claude through MCP.
+
 ## Keyboard and appearance
 Press **?** for keyboard shortcuts. Settings, Appearance, offers nine themes, including
 automatic, and can switch off the moving backgrounds. The desktop app
@@ -21,7 +24,7 @@ message. A WhatsApp message step can send to your own number (link WhatsApp firs
 missed by more than an hour is skipped. Nothing is published.
 
 ## Posting from the app
-Settings, Direct posting. Add a planning account for the platform first. Nothing is sent until you connect it and
+Settings: add an account, then press **Connect** beside it. Nothing is sent until you connect it and
 press **Post now** and confirm, or switch on automatic posting.
 
 | Platform | What you need | Limits |

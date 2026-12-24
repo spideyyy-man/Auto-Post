@@ -93,7 +93,7 @@ overview=()=>{
 // Posting is by hand: copy the text, post it, then say so here.
 const planOpen=p=>['approved','planned'].includes(p.status);
 // Replaced by studio-cloud-post.js where an account can be posted to.
-let postNowButton=()=>'',connectionNote=()=>'Not connected';
+let postNowButton=()=>'',connectionNote=()=>'Not connected',connectionButton=()=>'';
 const pastDue=p=>p.when==='later'&&p.targets.some(t=>!t.posted&&(t.at??p.at)<=Date.now());
 function targetBlock(p,t){
  const r=state.library.find(x=>x.id===t.reference),at=t.at??p.at;
@@ -148,7 +148,7 @@ const baseSettings=settings;
 const zoneChoices=()=>[...new Set([userZone(),'Asia/Kolkata','UTC',...(Intl.supportedValuesOf?.('timeZone')||[])])].sort();
 const zonePicker=()=>'<label>Time zone<select id="pref-timezone">'+cloudOptions(zoneChoices().map(z=>[z,z]),userZone())+'</select></label><small>Every time is shown and typed in this zone. Scheduled posts keep the same moment.</small>';
 settings=()=>{
- const row=a=>'<div class="connection-row"'+platformAttr(a.id)+'>'+icon(a.platform)+'<div><strong>'+esc(a.label)+'</strong><br><small>'+connectionNote(a)+(a.enabled?'':' · disabled')+'</small></div><label class="choice"><input type="checkbox" data-enable="'+esc(a.id)+'" '+(a.enabled?'checked':'')+'>Enabled</label>'+button('rename-account',a.id,'Rename','','aria-label="Rename '+esc(a.label)+'"')+button('group-account',a.id,'Group','','aria-label="Set group for '+esc(a.label)+'"')+button('delete-account',a.id,'Delete','flat','aria-label="Delete '+esc(a.label)+'"')+'</div>';
+ const row=a=>'<div class="connection-row"'+platformAttr(a.id)+'>'+icon(a.platform)+'<div><strong>'+esc(a.label)+'</strong><br><small>'+connectionNote(a)+(a.enabled?'':' · disabled')+'</small></div>'+connectionButton(a)+'<label class="choice"><input type="checkbox" data-enable="'+esc(a.id)+'" '+(a.enabled?'checked':'')+'>Enabled</label>'+button('rename-account',a.id,'Rename','','aria-label="Rename '+esc(a.label)+'"')+button('group-account',a.id,'Group','','aria-label="Set group for '+esc(a.label)+'"')+button('delete-account',a.id,'Delete','flat','aria-label="Delete '+esc(a.label)+'"')+'</div>';
  const list=[...new Set(state.accounts.map(a=>a.platform))].sort().map(p=>{
   const mine=state.accounts.filter(a=>a.platform===p);
   return '<h3>'+esc(p)+'</h3>'+[...new Set(mine.map(a=>a.group||''))].sort().map(g=>(g?'<small>Group: '+esc(g)+'</small>':'')+mine.filter(a=>(a.group||'')===g).sort((a,b)=>a.label.localeCompare(b.label)).map(row).join('')).join('');

@@ -114,7 +114,7 @@ try{
   await nav('Calendar');for(const view of ['week','day']){await page.click('#cal-view-'+view);await shot('dark-calendar-'+view+'-'+size)}
  }
  // Connect an AI (fake provider) and take one suggestion into the editor.
- await dark(false);await page.setViewportSize({width:1440,height:900});await nav('Settings');
+ await dark(false);await page.setViewportSize({width:1440,height:900});await nav('AI');
  await page.selectOption('#ai-provider','anthropic');await page.fill('#ai-key','synthetic-key-123');await page.click('#ai-connect-form button[type=submit]');
  await page.waitForSelector('text=Connected: Anthropic');await shot('ai-settings');
  await nav('Create Post');await page.click('[data-target]');await page.click('[data-step=next]');

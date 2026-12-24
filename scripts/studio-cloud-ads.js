@@ -100,7 +100,7 @@ function adsVariantCard(v,i){
 }
 function adsAi(){
  if(!aiInfo)loadAi();
- if(!aiInfo?.ready)return '<section class="card stack"><h2>Suggest ads with AI</h2><p class="muted">'+(!aiInfo?'Loading…':aiInfo.available?'No AI is connected yet.':'AI help works only in the app on your own computer.')+'</p>'+(aiInfo?.available?'<div class="row"><button type="button" data-page="Settings">Connect one in Settings</button></div>':'')+'</section>';
+ if(!aiInfo?.ready)return '<section class="card stack"><h2>Suggest ads with AI</h2><p class="muted">'+(!aiInfo?'Loading…':aiInfo.available?'No AI is connected yet.':'AI help works only in the app on your own computer.')+'</p>'+(aiInfo?.available?'<div class="row"><button type="button" data-page="AI">Connect an AI</button></div>':'')+'</section>';
  return '<section class="card stack"><h2>Suggest ads with AI</h2><label>What are you advertising?<textarea data-ad-brief rows="3" maxlength="5000">'+esc(adsBrief)+'</textarea></label><div class="row"><button type="button" data-act="ad-ai"'+(adsBusy?' disabled':'')+'>'+(adsBusy?'Working…':'Suggest 3 ads')+'</button></div><small>'+aiNote()+' Your audience notes are included.</small><p role="alert">'+esc(adsError)+'</p>'+
   adsSuggestions.map((v,i)=>'<div class="card stack"><div class="post-text">'+esc(v.primary)+'</div><strong>'+esc(v.headline)+'</strong><small>'+esc(v.description)+'</small><div class="row"><button type="button" class="flat" data-act="ad-accept" data-index="'+i+'">Add as an ad</button></div></div>').join('')+'</section>';
 }

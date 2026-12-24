@@ -35,7 +35,7 @@ function aiCard(){
 const aiActions={brief:'Write from a brief',rewrite:'Rewrite for a platform',hooks:'Opening lines',hashtags:'Hashtags'};
 function aiPanelBody(d){
  if(!aiInfo)return '<p class="muted">Loading…</p>';
- if(!aiInfo.ready)return '<p class="muted">'+(aiInfo.available===false?'AI help works only in the app on your own computer.':'No AI is connected yet.')+'</p>'+(aiInfo.available?'<div class="row"><button type="button" data-page="Settings">Connect one in Settings</button></div>':'');
+ if(!aiInfo.ready)return '<p class="muted">'+(aiInfo.available===false?'AI help works only in the app on your own computer.':'No AI is connected yet.')+'</p>'+(aiInfo.available?'<div class="row"><button type="button" data-page="AI">Connect an AI</button></div>':'');
  const names=[...new Set(d.targets.map(id=>acct(id)?.platform).filter(Boolean))];
  if(!names.includes(aiForm.platform))aiForm.platform=names[0]||'';
  const select=(key,label,entries)=>'<label>'+label+'<select data-ai="'+key+'">'+cloudOptions(entries,aiForm[key])+'</select></label>';
@@ -72,9 +72,11 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(b?.dataset.act!=='mcp-copy')return;
  e.preventDefault();e.stopImmediatePropagation();copyText(mcpSnippets(window.cosMcp)[b.dataset.index]);
 },true);
-const settingsBeforeAi=settings;
 // Loaded once: a late reply must not wipe what is being typed into the form.
-settings=()=>{if(!aiInfo||aiInfo.error)loadAi();return settingsBeforeAi()+'<section class="card stack" id="ai-card" style="margin-top:16px">'+aiCard()+'</section><section class="card stack" style="margin-top:16px">'+mcpCard()+'</section>'};
+const aiPage=()=>{if(!aiInfo||aiInfo.error)loadAi();return '<div class="two"><section class="card stack" id="ai-card">'+aiCard()+'</section><section class="card stack">'+mcpCard()+'</section></div>'};
+pages.push(['AI','✦','Connect an AI to help you write.']);
+names.AI='AI';routeNames.AI='ai';
+glyphs.AI='<path d="M12 3l2 5.5L19.5 11 14 13l-2 6-2-6-5.500-2L10 8.500Z"/><path d="M19 16v4m-2-2h4"/>';
 document.addEventListener('toggle',e=>{if(e.target.classList?.contains('ai-help'))aiOpen=e.target.open},true);
 for(const type of ['input','change'])document.addEventListener(type,e=>{
  const t=e.target,key=t.dataset?.ai;

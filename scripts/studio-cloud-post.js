@@ -50,6 +50,9 @@ async function sendPost(b){
   await postingRequest().catch(()=>{});b.textContent=label;b.disabled=false;
  }
 }
+const connectForm=a=>'<form class="stack" data-post-form="'+esc(a.id)+'"><small>'+postHelp[a.platform]+'</small>'+
+ postFields[a.platform].map(([key,label,type,hint])=>'<label>'+label+'<input name="'+key+'" type="'+type+'" required autocomplete="off" spellcheck="false" maxlength="300" placeholder="'+esc(hint)+'"></label>').join('')+
+ '<p role="alert"></p><div class="row"><button type="submit" class="primary">Connect</button></div></form>';
 function postingCard(){
  const title='<h2>Direct posting</h2>';
  if(!window.cosLocal)return title+'<p class="muted">Available only in the app running on your own computer.</p>';
@@ -60,9 +63,7 @@ function postingCard(){
   const c=postInfo.connections[a.id],name=a.platform+' · '+a.label;
   if(c)return '<div class="stack post-account"><div class="row between"><span><strong>'+esc(name)+'</strong><br><small>Connected: '+esc(c.name)+'</small></span><button type="button" class="flat" data-act="post-disconnect" data-account="'+esc(a.id)+'" aria-label="Disconnect '+esc(name)+'">Disconnect</button></div>'+
    '<label class="choice"><input type="checkbox" data-auto="'+esc(a.id)+'" '+(c.auto?'checked':'')+'>Post approved plans automatically</label></div>';
-  return '<details class="post-account"><summary>Connect '+esc(name)+'</summary><form class="stack" data-post-form="'+esc(a.id)+'"><small>'+postHelp[a.platform]+'</small>'+
-   postFields[a.platform].map(([key,label,type,hint])=>'<label>'+label+'<input name="'+key+'" type="'+type+'" required autocomplete="off" spellcheck="false" maxlength="300" placeholder="'+esc(hint)+'"></label>').join('')+
-   '<p role="alert"></p><div class="row"><button type="submit" class="primary">Connect</button></div></form></details>';
+  return '<details class="post-account"><summary>Connect '+esc(name)+'</summary>'+connectForm(a)+'</details>';
  }).join('');
  const recent=Object.values(postInfo.log).sort((x,y)=>y.at-x.at).slice(0,8).map(e=>'<li><span>'+esc(accountName(e.account))+' <small>'+esc(fmt(e.at))+(e.detail?' · '+esc(e.detail):'')+'</small></span><span class="row">'+postTag(e)+safeLink(e.url,'View post')+'</span></li>').join('');
  return title+intro+rows+'<small>Automatic posting works only while the app is running. It skips anything due before you switched it on or more than an hour ago, and never retries by itself when the result is unclear.</small>'+(recent?'<h3>Recently sent</h3><ul class="targets">'+recent+'</ul>':'');
@@ -71,8 +72,9 @@ const drawPosting=()=>{const card=$('posting-card');if(card)card.innerHTML=posti
 const settingsBeforePosting=settings;
 settings=()=>settingsBeforePosting()+'<section class="card stack" id="posting-card" style="margin-top:16px">'+postingCard()+'</section>';
 document.addEventListener('click',async e=>{
- const b=e.target.closest('button');if(!b||b.disabled||!['post-now','post-send','post-disconnect'].includes(b.dataset.act))return;
+ const b=e.target.closest('button');if(!b||b.disabled||!['post-connect','post-now','post-send','post-disconnect'].includes(b.dataset.act))return;
  e.preventDefault();e.stopImmediatePropagation();
+ if(b.dataset.act==='post-connect'){const a=acct(b.dataset.account);return openDialog(closeHead('Connect '+esc(a.platform+' · '+a.label))+connectForm(a),'connect')}
  if(b.dataset.act==='post-now')return openPost(b.dataset.id,b.dataset.account);
  if(b.dataset.act==='post-send')return sendPost(b);
  if(!b.dataset.confirm){b.dataset.confirm='1';b.textContent='Confirm: forget sign-in';return}
@@ -88,7 +90,7 @@ document.addEventListener('submit',async e=>{
  const id=e.target.dataset?.postForm;if(!id)return;
  e.preventDefault();e.stopImmediatePropagation();
  const form=e.target;
- try{await postingRequest({action:'connect',account:id,fields:Object.fromEntries(new FormData(form))});form.reset();await studioRequest();notify('Connected. Nothing is posted until you choose to.')}
+ try{await postingRequest({action:'connect',account:id,fields:Object.fromEntries(new FormData(form))});form.reset();if(form.closest('#workspace-dialog'))$('workspace-dialog').close();await studioRequest();render();notify('Connected. Nothing is posted until you choose to.')}
  catch(err){form.querySelector('[role=alert]').textContent=err.message}
 },true);
 // The app may have posted something by itself: pick that up without disturbing anything being typed.
@@ -100,7 +102,7 @@ async function watchPosting(){
 }
 setInterval(watchPosting,30000);
 // Settings is long, so its sections are one press away.
-const sections=[['posting-card','Direct posting'],['reminder-card','Reminders'],['slot-card','Posting times'],['ai-card','AI'],['media-card','Media'],['look-card','Appearance']];
+const sections=[['posting-card','Direct posting'],['reminder-card','Reminders'],['slot-card','Posting times'],['media-card','Media'],['look-card','Appearance']];
 const settingsBeforeJumps=settings;
 settings=()=>(window.cosLocal?'<div class="row jump" role="group" aria-label="Settings sections">'+sections.filter(([id])=>!(window.cosDesktop&&id==='postiz-card')).map(([id,name])=>'<button type="button" data-jump="'+id+'">'+name+'</button>').join('')+'</div>':'')+settingsBeforeJumps();
 document.addEventListener('click',e=>{
@@ -108,7 +110,13 @@ document.addEventListener('click',e=>{
  e.preventDefault();e.stopImmediatePropagation();
  const card=$(id);if(card){card.tabIndex=-1;card.focus({preventScroll:true});card.scrollIntoView({block:'start'})}
 },true);
-connectionNote=a=>postInfo.connections[a.id]?'Connected for posting':'Not connected';
+// The same sign-in form, opened from the account itself.
+connectionNote=a=>{
+ if(!window.cosLocal)return 'Not connected';
+ if(postInfo.connections[a.id])return 'Connected for posting';
+ return postPlatforms.includes(a.platform)?'Not connected':'Posted by hand: the app cannot sign in to '+esc(a.platform)+' yet';
+};
+connectionButton=a=>window.cosLocal&&postPlatforms.includes(a.platform)&&!postInfo.connections[a.id]?button('post-connect','','Connect','primary','data-account="'+esc(a.id)+'" aria-label="Connect '+esc(a.label)+'"'):'';
 const studioBeforePosting=window.startCloudStudio;
 window.startCloudStudio=async()=>{
  const result=await studioBeforePosting();
