@@ -11,7 +11,7 @@ import {fits,platformSettings} from './studio-cloud-publisher.mjs';
 import {composeText} from './studio-local-posting.mjs';
 import {applyStudioCommand,isPlanStale,mediaTypes} from './studio-cloud-rules.mjs';
 import {dueSlot} from './studio-cloud-workflow.mjs';
-import {writeJson} from './studio-local-brands.mjs';
+import {seal,unseal,writeJson} from './studio-local-brands.mjs';
 
 const DAY=86400000;
 // The sign-ins Postiz can start for us. Its own approved apps do the authorising.
@@ -32,8 +32,9 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
  const open=id=>brands.workspace(id)??fail('This brand does not exist.',404);
  const fileOf=ws=>path.join(ws.dir,'postiz.json');
  // An unreadable file throws: starting over would forget what was already sent.
- const load=ws=>readJson(fileOf(ws),{key:'',channels:[],map:{},ledger:{},sent:{}});
- const store=(ws,data)=>writeJson(fileOf(ws),data,0o600);
+ const load=ws=>{const data=readJson(fileOf(ws),{key:'',channels:[],map:{},ledger:{},sent:{}});return {...data,key:unseal(data.key,'')}};
+ const store=(ws,data)=>writeJson(fileOf(ws),{...data,key:seal(data.key)},0o600);
+ function protect(){for(const {id} of brands.list()){const ws=open(id);if(typeof readJson(fileOf(ws),{}).key==='string')store(ws,load(ws))}}
 
  function publisher(ws,key){
   // Read and written without pausing, so one post cannot be claimed twice.
@@ -241,5 +242,5 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
    const latest=settingsOf();latest.reminded[key]=now();writeJson(waFile,latest,0o600);
   }
  }
- return {view,connect,signIn,disconnect,map,send,refresh,whatsapp,link,unlink,setReminders,groups,sendWhatsApp,remind,runSchedules,sendSteps};
+ return {protect,view,connect,signIn,disconnect,map,send,refresh,whatsapp,link,unlink,setReminders,groups,sendWhatsApp,remind,runSchedules,sendSteps};
 }

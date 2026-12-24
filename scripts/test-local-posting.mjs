@@ -40,6 +40,15 @@ test('nothing is sent until connected, confirmed or switched on, and secrets sta
  await assert.rejects(s.send({again:true}));
  assert.equal(s.calls.length,1);s.done();
 });
+test('a sealed file still posts, and plain sign-ins are sealed at start',async()=>{
+ const s=setup();s.approve();hook(s);const raw=()=>fs.readFileSync(path.join(s.dir,'posting.json'),'utf8');
+ assert.ok(raw().includes('webhooks'));
+ globalThis.cosVault={seal:t=>Buffer.from(t).toString('base64'),open:t=>Buffer.from(t,'base64').toString()};
+ try{s.posting.protect();assert.ok(!raw().includes('webhooks'));assert.equal((await s.send()).status,'sent');assert.ok(!raw().includes('webhooks'));
+  // A failed decryption at start must not wipe what is saved.
+  const kept=raw();globalThis.cosVault.open=()=>{throw Error('locked')};s.posting.protect();assert.equal(raw(),kept)}
+ finally{delete globalThis.cosVault;s.done()}
+});
 test('automatic posting sends an approved due post once, and only inside the window',async()=>{
  const s=setup();hook(s);s.posting.setAuto('main',s.account,true);
  await s.tick(s.at+1000);assert.equal(s.calls.length,0,'not approved yet');

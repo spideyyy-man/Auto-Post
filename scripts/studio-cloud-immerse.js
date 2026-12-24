@@ -47,7 +47,7 @@ const titles=()=>state.library.map(r=>r.label),skies={
  'Overview':['✦',titles],'Library':['▣',titles],'Create Post':['✎',()=>state.accounts.map(a=>a.platform)],
  'Calendar':['▦',()=>state.plans.map(p=>fmt(p.at))],'Workflows':['⇢',()=>(state.workflows||[]).map(w=>w.name)],
  'SEO':['⌕',()=>['#hashtags','Title','Keyword','Preview']],'Ads':['◎',()=>['Audience','Headline','Budget','Reach']],
- 'Analytics':['▮',()=>state.accounts.map(a=>a.label)],'Approvals':['✓',titles],'Settings':['⚙',()=>state.accounts.map(a=>a.platform)]};
+ 'Analytics':['▮',()=>state.accounts.map(a=>a.label)],'Approvals':['✓',titles],'Settings':['⚙',()=>state.accounts.map(a=>a.platform)],'AI':['✦',()=>['Brief','First line','Hashtags','Rewrite','Ideas']]};
 let skyPage=null;
 function drawSky(){
  let sky=$('sky');
@@ -68,16 +68,31 @@ function drawSky(){
 }
 
 const planCount=()=>state.plans.length,postedCount=()=>state.plans.reduce((n,p)=>n+p.targets.filter(t=>t.posted).length,0);
+const approvedCount=()=>state.plans.filter(p=>p.status==='approved').length;
+// Page effects follow the pointer; moving about by keyboard stays instant.
+for(const [event,way] of [['keydown','keys'],['pointerdown','pointer']])window.addEventListener(event,()=>{document.documentElement.dataset.input=way},true);
+// Big numbers count up once when their page opens.
+let counted=null;
+function countUp(){
+ if(counted===page)return;counted=page;
+ if(!canMove()||document.documentElement.dataset.input==='keys')return;
+ for(const el of $('view').querySelectorAll('.kpi')){
+  const end=Number(el.textContent);if(!Number.isInteger(end)||end<2)continue;
+  const start=performance.now(),step=t=>{if(!el.isConnected)return;const k=Math.min(1,(t-start)/450);el.textContent=Math.round(end*(1-(1-k)**3));if(k<1)requestAnimationFrame(step)};
+  requestAnimationFrame(step);
+ }
+}
 let seen=null;
 const renderBeforeImmerse=render;
 render=()=>{
  renderBeforeImmerse();
  if(!studioReady)return;
- const now={plans:planCount(),posted:postedCount()},was=seen;seen=now;
- drawSky();
+ const now={plans:planCount(),posted:postedCount(),approved:approvedCount()},was=seen;seen=now;
+ drawSky();countUp();
  const name=id=>state.library.find(r=>r.id===id)?.label||'Your post';
- if(was&&now.plans>was.plans)flyTo('Calendar',name(state.plans.at(-1).targets[0]?.reference));
+ if(was&&now.plans>was.plans){const p=state.plans.at(-1);flyTo(p.status==='review'?'Approvals':'Calendar',name(p.targets[0]?.reference))}
  else if(was&&now.posted>was.posted)flyTo('Analytics','✓ Posted');
+ else if(was&&now.approved>was.approved)flyTo('Calendar','✓ Approved');
 };
 // Nothing moves behind a window that is not being used.
 for(const [event,idle] of [['blur',true],['focus',false]])window.addEventListener(event,()=>$('sky')?.classList.toggle('idle',idle));

@@ -140,14 +140,31 @@ function resultsSection(){
  let report='';
  if(have.length){
   const best=bestTimes(have,id=>acct(id)?.platform,zone),hourText=h=>String(h).padStart(2,'0')+':00';
-  report='<p class="muted">Averages per post, from the numbers you entered.</p>'+table('By platform','Platform',averages(have,x=>acct(x.account)?.platform||'Removed account'))+table('By account','Account',averages(have,x=>accountName(x.account)))+table('By month','Month',averages(have,x=>wallTime(x.when,zone).slice(0,7)))+
+  const liked=averages(have.map(x=>({...x,results:{likes:engagement(x.results)}})),x=>acct(x.account)?.platform||'Removed account').filter(r=>r.likes!==null).map(r=>({name:r.name,value:r.likes})).sort((a,b)=>b.value-a.value);
+  report='<p class="muted">Averages per post, from the numbers you entered.</p>'+(liked.length?'<h3>Likes, comments, shares and clicks per post</h3>'+barList(liked):'')+table('By platform','Platform',averages(have,x=>acct(x.account)?.platform||'Removed account'))+table('By account','Account',averages(have,x=>accountName(x.account)))+table('By month','Month',averages(have,x=>wallTime(x.when,zone).slice(0,7)))+
    '<h3>Best times</h3>'+(best.length?best.map(b=>'<p><strong>'+esc(b.platform)+'</strong></p><ul>'+b.rows.map(r=>'<li>'+weekdays[r.day]+' '+hourText(r.hour)+'–'+hourText(r.hour+3)+': '+num(r.average)+' likes, comments, shares and clicks per post ('+r.n+' posts)</li>').join('')+'</ul>').join('')+'<small>From your own posts only, so treat small samples with care. Times are the planned ones, in '+esc(zone)+'.</small>':'<p class="muted">Not enough results yet. A platform needs at least two time slots with 3 posts each.</p>');
  }
  const rows=items.slice(0,30).map(x=>{const name=state.library.find(r=>r.id===x.reference)?.label||'Removed reference';return '<li><span><strong>'+esc(name)+'</strong> <small>'+esc(accountName(x.account)+' · '+fmt(x.when))+(x.results?' · '+esc(metricNames.filter(m=>m in x.results).map(m=>m+' '+x.results[m]).join(', ')):'')+'</small></span><button type="button" data-act="results-edit" data-id="'+esc(x.key)+'" aria-label="'+(x.results?'Edit':'Add')+' results for '+esc(name+', '+accountName(x.account))+'">'+(x.results?'Edit results':'Add results')+'</button></li>'}).join('');
  return sectionCard('results-card','<h2>Results</h2>'+(items.length?'<div class="row"><button type="button" data-act="results-sheet">Download results sheet (CSV)</button><label>Import a filled sheet<input type="file" id="results-file" accept=".csv,text/csv"></label></div><div id="results-problems" role="alert"></div>'+report+'<h3>Posted items</h3><ul class="targets">'+rows+'</ul>'+(items.length>30?'<small>The newest 30 are listed. Use the sheet for older ones.</small>':''):empty('Mark a post as posted, then add its numbers here.')));
 }
+// Posts per week, four back and three ahead. Solid is posted, outlined is still to go out.
+function weekCounts(list,today){
+ const first=addDays(weekStart(today),-28);
+ return Array.from({length:8},(_,i)=>{const from=addDays(first,7*i),to=addDays(from,7),mine=list.filter(e=>e.at!==null&&dayKey(e.at)>=from&&dayKey(e.at)<to);return {from,posted:mine.filter(e=>e.posted).length,open:mine.filter(e=>!e.posted).length}});
+}
+const barList=rows=>{const top=Math.max(1,...rows.map(r=>r.value));return '<ul class="bars">'+rows.map(r=>'<li><span class="who">'+icon(r.name,'mini')+'<span>'+esc(r.name)+'</span></span><span class="bar"><i style="width:'+r.value/top*100+'%"></i></span><strong>'+esc(r.value.toLocaleString('en-IN'))+'</strong></li>').join('')+'</ul>'};
+function planCharts(){
+ const ids=new Set(cloudPlanningScope().accounts.map(a=>a.id)),list=entries().filter(e=>ids.has(e.account)&&(e.posted||e.plan.status!=='draft'));
+ if(!list.length)return '';
+ const today=dayKey(Date.now()),weeks=weekCounts(list,today),top=Math.max(1,...weeks.map(w=>w.posted+w.open)),name=w=>keyText(w.from,{day:'numeric',month:'short'}),now=weekStart(today);
+ const names=[...new Set(list.map(e=>acct(e.account)?.platform).filter(Boolean))].map(p=>({name:p,value:list.filter(e=>acct(e.account)?.platform===p).length})).sort((a,b)=>b.value-a.value);
+ return '<div class="two charts"><section class="card stack"><div class="row between"><h2>Posts by week</h2><div class="legend"><span><i class="posted"></i>Posted</span><span><i class="open"></i>To go out</span></div></div><div class="columns" role="group" aria-label="Posts by week">'+weeks.map(w=>{
+  const text='Week of '+name(w)+': '+w.posted+' posted, '+w.open+' to go out';
+  return '<div class="column'+(w.from===now?' now':'')+'" tabindex="0" role="img" aria-label="'+esc(text)+'" data-tip="'+esc(text)+'"><span class="stackbar" style="height:'+(w.posted+w.open)/top*100+'%">'+(w.posted+w.open?'<b>'+(w.posted+w.open)+'</b>':'')+(w.open?'<i class="open" style="flex-grow:'+w.open+'"></i>':'')+(w.posted?'<i class="posted" style="flex-grow:'+w.posted+'"></i>':'')+'</span><small>'+esc(w.from===now?'This week':name(w))+'</small></div>';
+ }).join('')+'</div><details><summary>Show as a table</summary><div class="tablewrap" role="region" aria-label="Posts by week" tabindex="0"><table><thead><tr><th>Week of</th><th>Posted</th><th>To go out</th></tr></thead><tbody>'+weeks.map(w=>'<tr><td>'+esc(name(w))+'</td><td>'+w.posted+'</td><td>'+w.open+'</td></tr>').join('')+'</tbody></table></div></details></section><section class="card stack"><h2>Posts by platform</h2>'+barList(names)+'<small>Planned and posted, all dates.</small></section></div>';
+}
 const analyticsBeforeResults=analytics;
-analytics=()=>analyticsBeforeResults()+resultsSection();
+analytics=()=>analyticsBeforeResults().replace('<div class="card stack report">',m=>planCharts()+m)+resultsSection();
 names.Analytics='Reports';
 pages.find(p=>p[0]==='Analytics')[2]='What is planned, and how your posts did.';
 function openResults(key){

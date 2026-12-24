@@ -72,8 +72,8 @@ const clip=(text,n)=>[...text].length>n?[...text].slice(0,n-1).join('').trimEnd(
 function seoResults(){
  if(!seo.results)return '';
  const {title,description}=seo.read,address=seo.url||'https://example.com/page';
- const label={good:'Good',review:'Check',info:'Note'};
- return '<section class="card stack"><h2>Results</h2><ul class="checks">'+seo.results.map(c=>'<li><span class="tag '+(c.status==='good'?'good':c.status==='review'?'warn':'neutral')+'">'+label[c.status]+'</span> <strong>'+esc(c.label)+'</strong>'+(c.note?' <small>'+esc(c.note)+'</small>':'')+'</li>').join('')+'</ul></section>'+
+ const label={good:'Good',review:'Check',info:'Note'},rated=seo.results.filter(c=>c.status!=='info').length,good=seo.results.filter(c=>c.status==='good').length;
+ return '<section class="card stack"><h2>Results</h2><p><strong>'+good+' of '+rated+'</strong> checks look good.</p><div class="score" aria-hidden="true"><i style="width:'+(rated?Math.round(good/rated*100):0)+'%"></i></div><ul class="checks">'+seo.results.map(c=>'<li><span class="tag '+(c.status==='good'?'good':c.status==='review'?'warn':'neutral')+'">'+label[c.status]+'</span> <strong>'+esc(c.label)+'</strong>'+(c.note?' <small>'+esc(c.note)+'</small>':'')+'</li>').join('')+'</ul></section>'+
   '<section class="card stack"><h2>Previews</h2><small>Approximate. Search engines and social sites may rewrite or cut these.</small><h3>Search result</h3><div class="serp"><small>'+esc(address)+'</small><div class="serp-title">'+esc(clip(title||'No title',60))+'</div><p>'+esc(clip(description||'No description; the search engine picks text from the page.',160))+'</p></div><h3>Shared link card</h3><div class="social-card"><div class="social-image" aria-hidden="true">Image</div><strong>'+esc(clip(title||'No title',70))+'</strong><p>'+esc(clip(description,110))+'</p></div></section>';
 }
 function utmOutput(){

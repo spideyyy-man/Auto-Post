@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {createCloudPreview} from './studio-cloud-preview.mjs';
 import {validateBackup} from './studio-cloud-backup.mjs';
 import {createMediaHandler} from './studio-cloud-media.mjs';
-import {createBrands} from './studio-local-brands.mjs';
+import {copyDays,createBrands,dailyCopy,readCopy,seal,unseal} from './studio-local-brands.mjs';
 import {createPosting} from './studio-local-posting.mjs';
 import {createConnections} from './studio-local-connect.mjs';
 
@@ -16,10 +16,10 @@ const file=process.env.COS_LOCAL_DATA||fileURLToPath(new URL('../data/local-work
 // The AI key sits beside the data, outside it, so backups and exports never carry it.
 const aiFile=path.join(path.dirname(file),'ai-settings.json');
 const aiStore={
- read(){try{return JSON.parse(fs.readFileSync(aiFile,'utf8'))}catch{return null}},
+ read(){try{return unseal(JSON.parse(fs.readFileSync(aiFile,'utf8')),null)}catch{return null}},
  write(value){
   if(!value)return fs.rmSync(aiFile,{force:true});
-  fs.mkdirSync(path.dirname(aiFile),{recursive:true});fs.writeFileSync(aiFile,JSON.stringify(value),{mode:0o600});
+  fs.mkdirSync(path.dirname(aiFile),{recursive:true});fs.writeFileSync(aiFile,JSON.stringify(seal(value)),{mode:0o600});
  }
 };
 // Shown in Settings so the user can copy it into Claude.
@@ -47,6 +47,8 @@ function serve(id){
   media:createMediaHandler({dir:path.join(ws.dir,'media'),used:()=>new Set(ws.row.payload.library.flatMap(r=>(r.media||[]).map(m=>m.id)))})};
  served.set(id,entry);return entry;
 }
+// The return page of a sign-in, shown in the browser.
+const signInPage=(ok,message)=>'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Content OS</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1411;color:#e8efe9;font:1.05rem/1.6 system-ui,sans-serif}main{max-width:26rem;margin:1.5rem;padding:2rem;border:1px solid #2f3b33;border-radius:20px;background:#171e1a;text-align:center}b{display:block;font-size:2.5rem;color:'+(ok?'#8fd0bb':'#f0b27f')+'}</style><main><b>'+(ok?'✓':'!')+'</b><p>'+message.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))+'</p></main>';
 const hosts=['127.0.0.1:'+port,'localhost:'+port];
 
 http.createServer(async(req,res)=>{
@@ -57,11 +59,11 @@ http.createServer(async(req,res)=>{
   const json=(status,body,headers={})=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers});res.end(JSON.stringify(body))};
   const brand=String(req.headers['x-brand']||url.searchParams.get('brand')||'main'),current=serve(brand);
   if(!current)return json(404,{error:'This brand does not exist. Open the app again.'});
-  // LinkedIn sends the browser back here after sign-in. Only a state this server issued does anything.
-  if(route==='/oauth/linkedin'&&req.method==='GET'){
-   let message='Connected. You can close this tab and go back to Content OS.';
-   try{await posting.finishSignIn(Object.fromEntries(url.searchParams))}catch(e){message=e.code===400?e.message:'Sign-in failed. Press Connect again.'}
-   res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});return res.end(message);
+  // The platform sends the browser back here after sign-in. Only a state this server issued does anything.
+  if(/^\/oauth\/(linkedin|facebook|instagram|youtube)$/.test(route)&&req.method==='GET'){
+   let ok=true,message='Connected. You can close this tab and go back to Content OS.';
+   try{await posting.finishSignIn(Object.fromEntries(url.searchParams))}catch(e){ok=false;message=e.code===400?e.message:'Sign-in failed. Press Connect again.'}
+   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});return res.end(signInPage(ok,message));
   }
   if(route.startsWith('/api/media'))return await current.media(req,res);
   const restore=route==='/api/restore';
@@ -116,10 +118,11 @@ http.createServer(async(req,res)=>{
    }catch(e){const known=[400,404,409,502].includes(e.code);return json(known?e.code:400,{error:known?e.message:'Request failed.'})}
   }
   if(route==='/api/backup'&&req.method==='GET')return json(200,ws.row,{'Content-Disposition':'attachment; filename="content-os-backup'+(brand==='main'?'':'-'+brand)+'.json"'});
+  if(route==='/api/copies'&&req.method==='GET')return json(200,{days:copyDays(ws)});
   if(restore){
    if(!own())return json(403,{error:'Restore was refused.'});
    let payload;
-   try{payload=validateBackup(body())}catch{return json(400,{error:'This is not a valid backup file. Nothing was changed.'})}
+   try{const sent=body();payload=validateBackup(sent.copy?readCopy(ws,sent.copy):sent)}catch{return json(400,{error:'This is not a valid backup file. Nothing was changed.'})}
    // Kept apart from .bak, which the next save replaces.
    if(fs.existsSync(ws.file))fs.copyFileSync(ws.file,ws.file+'.before-restore');
    // Restored schedules start from now, not from the backup's past.
@@ -132,10 +135,13 @@ http.createServer(async(req,res)=>{
   let out=Buffer.from(await r.arrayBuffer());
   if(route==='/')out=out.toString().replace('</script>',()=>"\nwindow.cosLocal=true;window.cosDesktop="+!!process.env.COS_DESKTOP+";window.cosBrand="+JSON.stringify(brand)+";window.cosMcp="+JSON.stringify(mcp).replaceAll('<','')+";gate.close();STUDIO_TOKEN='local';window.startCloudStudio();\n</script>");
   res.writeHead(r.status,Object.fromEntries(r.headers));res.end(out);
- }catch{res.writeHead(500);res.end()}
+ }catch(e){console.error('Request failed ('+req.method+' '+String(req.url).split('?')[0]+'): '+e.message);if(!res.headersSent)res.writeHead(500);res.end()}
 // COS_LOCAL_BIND is for the container only, where the published port is bound to 127.0.0.1.
 }).listen(port,process.env.COS_LOCAL_BIND||'127.0.0.1',()=>{
  console.log('Content OS is running at http://127.0.0.1:'+port+'  (close this window to stop)');
+ const copyAll=()=>{for(const {id} of brands.list())try{dailyCopy(brands.workspace(id),new Date().toLocaleDateString('en-CA'))}catch(e){console.error('Daily copy failed: '+e.message)}};
+ copyAll();setInterval(copyAll,3600000);
+ if(globalThis.cosVault)for(const step of [posting.protect,connections.protect,()=>{const ai=aiStore.read();if(ai)aiStore.write(ai)}])try{step()}catch(e){console.error('Sign-ins could not be encrypted: '+e.message)}
  // Started only once the port is ours, so a second copy of the app never posts.
  setInterval(()=>posting.tick(),30000);
  // One after the other: both keep their send records in the same file.

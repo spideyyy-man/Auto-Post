@@ -29,7 +29,10 @@ the brand on screen. Brands cannot be deleted from the app.
 Workflows, New workflow. Steps can check the content, ask for approval, add a note, save a draft post or write a
 message. A WhatsApp message step can send to your own number (link WhatsApp first; it is tried for one hour).
 **Start by itself** runs a workflow daily or weekly on one piece of content, only while the app is running; a start
-missed by more than an hour is skipped. Nothing is published.
+missed by more than an hour is skipped. Nothing is published. Three templates are there to start from.
+
+## Home and Reports
+Home shows the next post and the coming seven days; press a day to open it. Reports counts posts by week and platform.
 
 ## Posting from the app
 Settings: add an account, then press **Connect** beside it. Nothing is sent until you connect it and
@@ -55,8 +58,14 @@ app is running. It skips anything that was due before you switched it on or more
 post twice, and never retries when it cannot tell whether a post went through: check the platform, then use **Post
 again** if it did not. Restoring a backup switches it off.
 
-Sign-in details are kept in `posting.json` beside the brand's data. They are not shown in the app again and are not
-in backups. Disconnect deletes them. Claude, connected through MCP, cannot post.
+Sign-in details are kept in `posting.json` beside the brand's data. The desktop app encrypts them, and the AI key, for
+your Windows user; started with `start-local.cmd` they are plain text, and that way cannot read what the desktop app
+encrypted. They are not shown in the app again and are not in backups. Disconnect deletes them. Claude, connected through MCP, cannot post.
+
+## Daily copies and the log
+The app keeps one copy a day of each brand's plans and library, for the last 14 days it was open. Settings, Backup,
+**Go back to this day** replaces the current data with that copy and switches automatic posting off. Pictures and
+videos are not in the copies. The desktop app writes problems to `content-os.log`; its tray menu opens the folder.
 
 ## Client review
 Approvals, select plans, **Make review page**. You get one HTML file with the posts, times and pictures (up to 5 MB

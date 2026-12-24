@@ -35,7 +35,7 @@ async function studioRequest(op){
   state=data.state;studioVersion=data.version;cloudPlanningInsights=data.planningInsights;cloudPlatformGuidance=data.platformGuidance;cloudAnalysisConfig=data.analysis||cloudAnalysisConfig;studioReady=true;if(!op)markStale(before);render();
   drawNotice();
   return data;
- }catch(e){notify(e.message);return null}finally{setStudioBusy(false,op)}
+ }catch(e){notify(e instanceof TypeError&&window.cosLocal?'Content OS is not answering. Open the app again; what you typed is still here.':e.message);return null}finally{setStudioBusy(false,op)}
 }
 const cloudFormats={text:'Text',image:'Image',video:'Video',carousel:'Carousel',link:'Link',other:'Other'};
 const cloudStages={draft:'Draft',ready:'Ready for planning','needs-changes':'Needs changes'};
@@ -178,9 +178,9 @@ $('workspace-dialog').addEventListener('close',()=>{
 });
 library=()=>{
  const refs=state.library;
- return '<div class="card"><div class="row between"><h2>Content library</h2><span class="row"><button data-act="cloud-analyze-draft" class="flat">Analyze draft</button><button data-act="add-reference" class="primary">+ Add content</button></span></div><p class="muted">Posts you can reuse. '+(window.cosLocal?'Attach images or video, or add a link.':'Image and video upload is available only in the app on your own computer.')+'</p><div class="row lib-counts"><span class="tag">'+refs.filter(r=>r.metadata?.stage==='ready').length+' ready for planning</span><span class="tag">'+refs.filter(r=>r.metadata&&r.metadata.stage!=='ready').length+' not ready</span><span class="tag">'+refs.filter(r=>!r.metadata).length+' legacy references</span></div>'+cloudLibraryFilters(refs)+(refs.length?'<div class="rows">'+refs.map(r=>{
+ return '<div class="card"><div class="row between"><h2>Content library</h2><span class="row"><button data-act="cloud-analyze-draft" class="flat">Analyze draft</button><button data-act="add-reference" class="primary">+ Add content</button></span></div><p class="muted">Posts you can reuse. '+(window.cosLocal?'Attach images or video, or add a link.':'Image and video upload is available only in the app on your own computer.')+'</p><div class="row lib-counts"><span class="tag">'+refs.filter(r=>r.metadata?.stage==='ready').length+' ready to plan</span><span class="tag">'+refs.filter(r=>r.metadata&&r.metadata.stage!=='ready').length+' not ready</span><span class="tag">'+refs.filter(r=>!r.metadata).length+' without details</span></div>'+cloudLibraryFilters(refs)+(refs.length?'<div class="rows">'+refs.map(r=>{
   const m=r.metadata;
-  return '<div class="item" data-ref data-search="'+esc((r.label+' '+(m?.category||'')+' '+(m?.platforms.join(' ')||'')+' '+(r.text||'')).toLowerCase())+'" data-platforms="'+esc((m?.platforms||[]).join('|'))+'" data-format="'+esc(m?.format||'')+'" data-stage="'+esc(m?.stage||'')+'" data-category="'+esc(m?.category||'')+'"><div class="item-main"><h3>'+esc(r.label)+'</h3><p class="item-meta"><span class="tag '+(m?.stage==='ready'?'good':m?'warn':'neutral')+'">'+esc(m?cloudStages[m.stage]:'Legacy placeholder')+'</span> <small>'+esc((m?cloudFormats[m.format]+' · '+(m.category?m.category+' · ':'')+(m.platforms.join(', ')||'Any platform'):'No details yet')+' · revision '+r.revision)+'</small></p>'+cloudPost(r)+cloudLibraryGuidance(r)+'</div><div class="item-actions"><button data-act="use-reference" data-id="'+esc(r.id)+'" '+(r.eligible===false?'disabled':'')+'>Use</button><button data-act="edit-cloud-reference" data-id="'+esc(r.id)+'">Edit</button><button data-act="duplicate-reference" data-id="'+esc(r.id)+'">Duplicate</button><button class="flat" data-act="delete-reference" data-id="'+esc(r.id)+'">Delete</button></div></div>';
+  return '<div class="item" data-ref data-search="'+esc((r.label+' '+(m?.category||'')+' '+(m?.platforms.join(' ')||'')+' '+(r.text||'')).toLowerCase())+'" data-platforms="'+esc((m?.platforms||[]).join('|'))+'" data-format="'+esc(m?.format||'')+'" data-stage="'+esc(m?.stage||'')+'" data-category="'+esc(m?.category||'')+'"><div class="item-main">'+(m?.platforms.length?'<div class="row lib-marks">'+m.platforms.slice(0,6).map(p=>icon(p,'mini')).join('')+'</div>':'')+'<h3>'+esc(r.label)+'</h3><p class="item-meta"><span class="tag '+(m?.stage==='ready'?'good':m?'warn':'neutral')+'">'+esc(m?cloudStages[m.stage]:'No details')+'</span> <small>'+esc((m?cloudFormats[m.format]+' · '+(m.category?m.category+' · ':'')+(m.platforms.join(', ')||'Any platform'):'Edit it to add a format and platforms'))+'</small></p>'+cloudPost(r)+cloudLibraryGuidance(r)+'</div><div class="item-actions"><button data-act="use-reference" data-id="'+esc(r.id)+'" '+(r.eligible===false?'disabled':'')+'>Use</button><button data-act="edit-cloud-reference" data-id="'+esc(r.id)+'">Edit</button><button data-act="duplicate-reference" data-id="'+esc(r.id)+'">Duplicate</button><button class="flat" data-act="delete-reference" data-id="'+esc(r.id)+'">Delete</button></div></div>';
  }).join('')+'</div><p class="muted" id="library-none" hidden>Nothing matches these filters.</p>':empty('Nothing here yet. Add your first post.'))+'</div>'+cloudReusables();
 };
 const libraryFilter={search:'',format:'',stage:'',category:'',platform:''};
@@ -317,10 +317,10 @@ analytics=()=>{
  const open=r=>r.targets.review+r.targets.planned+r.targets.approved+r.targets.changes;
  const group='<div class="card"><div class="row between"><h2>Planned work</h2>'+scope.controls+'</div><p class="muted">Counts come from your plans. A plan for three accounts counts three times.</p></div>';
  if(!cloudPlanningInsights)return group+'<div class="card stack">'+empty('Planning data unavailable until the workspace loads.')+'</div>';
- const stats='<div class="grid report-stats" style="margin-top:14px">'+kpi('Open posts',total(open),'Scheduled or in review')+kpi('Awaiting approval',total(r=>r.targets.review),'To review')+kpi('Needs attention',total(r=>r.attention),'Changed or past time')+kpi('Drafts',total(r=>r.targets.draft),'No time yet')+'</div>';
- const detail='<div class="card stack report"><h2>Content coverage by account</h2><p class="muted">Ready references match your intended platforms. Format guidance is advisory and does not verify permissions, media or live compatibility. Legacy placeholders are separate.</p>'+(rows.length?'<div class="tablewrap" role="region" aria-label="Planning coverage" tabindex="0"><table><thead><tr><th>Account</th><th>Ready references</th><th>Legacy</th><th>Ready formats</th><th>Format guidance</th><th>Open destinations</th><th>Needs attention</th></tr></thead><tbody>'+rows.map(r=>{
+ const stats='<div class="grid report-stats" style="margin-top:14px">'+kpi('Open posts',total(open),'Scheduled or in review')+kpi('Awaiting approval',total(r=>r.targets.review),'One per account')+kpi('Needs attention',total(r=>r.attention),'Changed or past time')+kpi('Drafts',total(r=>r.targets.draft),'No time yet')+'</div>';
+ const detail='<div class="card stack report"><h2>Content ready for each account</h2><p class="muted">How much of your library each account can use. “Check format” counts items whose format may not suit that platform.</p>'+(rows.length?'<div class="tablewrap" role="region" aria-label="Planning coverage" tabindex="0"><table><thead><tr><th>Account</th><th>Ready content</th><th>Formats</th><th>Check format</th><th>Open posts</th><th>Needs attention</th></tr></thead><tbody>'+rows.map(r=>{
   const a=scope.accounts.find(x=>x.id===r.id),formats=Object.entries(r.formats).filter(([,n])=>n>0).map(([f,n])=>cloudFormats[f]+': '+n).join(', ');
-  return '<tr><td data-label="Account">'+esc(a.label)+'<br><small>'+esc(a.platform+(a.enabled?'':' / disabled'))+'</small></td><td data-label="Ready content">'+esc(r.readyReferences)+'</td><td data-label="Legacy">'+esc(r.legacyReferences)+'</td><td data-label="Ready formats">'+esc(formats||'None')+'</td><td data-label="Format guidance">'+esc(r.formatGuidance?.documented??0)+' documented / '+esc(r.formatGuidance?.review??0)+' review / '+esc(r.formatGuidance?.unknown??0)+' unknown</td><td data-label="Open posts">'+esc(open(r))+'</td><td data-label="Needs attention">'+esc(r.attention)+'</td></tr>';
+  return '<tr><td data-label="Account"><span class="who">'+icon(a.platform,'mini')+'<span>'+esc(a.label)+'<br><small>'+esc(a.platform+(a.enabled?'':' · disabled'))+'</small></span></span></td><td data-label="Ready content">'+esc(r.readyReferences)+'</td><td data-label="Formats">'+esc(formats||'None')+'</td><td data-label="Check format">'+esc(r.formatGuidance?.review??0)+'</td><td data-label="Open posts">'+esc(open(r))+'</td><td data-label="Needs attention">'+esc(r.attention)+'</td></tr>';
  }).join('')+'</tbody></table></div>':empty('Add a planning account to see content coverage.'))+'</div>';
  return group+stats+detail+'<p class="muted report-note">No performance data is available from your accounts. Results here are the numbers you enter.</p>';
 };
@@ -373,6 +373,14 @@ const starterSteps=()=>[
  {type:'message',channel:'whatsapp',text:'{reference} is approved for {platform}.'},
  {type:'draft-plan'}
 ];
+// Starting points. Each opens in the editor, so nothing is saved until the user presses Save.
+const flowTemplates=[
+ ['Review before draft','Checks the content is ready, asks you, then saves a draft post.',starterSteps],
+ ['Instagram picture check','For Instagram only: look at the picture and first line on a phone first.',()=>[{type:'condition',field:'platform',op:'equals',value:'Instagram'},{type:'approval',label:'Picture and first line look right on a phone'},{type:'draft-plan'}]],
+ ['Video checklist','For videos: a reminder in the inbox, then your approval.',()=>[{type:'condition',field:'format',op:'equals',value:'video'},{type:'notify',text:'Check the length, captions and cover of this video.'},{type:'approval',label:'Length, captions and cover are checked'},{type:'draft-plan'}]]
+];
+const flowPath=types=>'<ol class="flow-path">'+types.map(([t,extra])=>'<li>'+esc(stepTypes[t])+(extra||'')+'</li>').join('')+'</ol>';
+const templateCards=()=>'<div class="templates">'+flowTemplates.map(([name,what,steps],i)=>'<button type="button" class="template" data-act="flow-template" data-index="'+i+'"><strong>'+name+'</strong><small>'+what+'</small>'+flowPath(steps().map(s=>[s.type]))+'</button>').join('')+'</div>';
 function flowDefinition(f){
  const id=i=>i<f.steps.length?'s'+(i+1):null;
  return {name:f.name,start:'s1',nodes:f.steps.map((s,i)=>{
@@ -405,8 +413,8 @@ function scheduleFields(s){
  return '<fieldset class="card stack"><legend>Start by itself</legend>'+select('day','How often',[['','No, I press Run'],['daily','Every day'],...['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map((n,i)=>[String(i),'Every '+n])])+
   (s.day?'<label>At<input type="time" data-schedule="time" required value="'+esc(s.time||'')+'"></label>'+select('reference','On this content',[['','Choose content'],...state.library.map(r=>[r.id,r.label])])+select('account','For this account',[['','No account'],...activeAccounts().map(a=>[a.id,a.platform+' · '+a.label])])+'<small>Runs while the app is running on your computer. A start missed by more than an hour is skipped.</small>':'')+'</fieldset>';
 }
-function openFlow(w){
- flowDraft=w?{id:w.id,name:w.name,steps:flowSteps(w),schedule:w.schedule&&{...w.schedule}}:{name:'Review before draft',steps:starterSteps()};
+function openFlow(w,template=flowTemplates[0]){
+ flowDraft=w?{id:w.id,name:w.name,steps:flowSteps(w),schedule:w.schedule&&{...w.schedule}}:{name:template[0],steps:template[2]()};
  dialogContext={kind:'flow'};renderFlowDialog();$('workspace-dialog').showModal();$('flow-name').focus();
 }
 function runCard(run){
@@ -420,7 +428,7 @@ function workflows(){
  const flows=state.workflows||[],runs=state.runs||[];
  const select=(key,label,entries,none)=>'<label>'+label+'<select data-run="'+key+'"><option value="">'+none+'</option>'+cloudOptions(entries,runChoice[key])+'</select></label>';
  return '<div class="two"><section class="card stack"><div class="row between"><h2>Workflows</h2><button class="primary" data-act="new-flow">+ New workflow</button></div>'+
-  (flows.map(w=>'<div class="card stack"><strong>'+esc(w.name)+'</strong><ol>'+w.nodes.map(n=>'<li>'+esc(stepTypes[n.type])+(n.send?' to my WhatsApp':'')+'</li>').join('')+'</ol>'+(w.schedule?'<small>Starts '+(w.schedule.day==='daily'?'every day':'weekly')+' at '+esc(w.schedule.time)+'</small>':'')+'<div class="row"><button data-act="edit-flow" data-id="'+esc(w.id)+'">Edit</button><button class="flat" data-act="delete-flow" data-id="'+esc(w.id)+'">Delete</button></div></div>').join('')||empty('Create a workflow to check, approve and draft content.'))+
+  (flows.map(w=>'<div class="card stack"><strong>'+esc(w.name)+'</strong>'+flowPath(w.nodes.map(n=>[n.type,n.send?' to my WhatsApp':'']))+(w.schedule?'<small>Starts '+(w.schedule.day==='daily'?'every day':'weekly')+' at '+esc(w.schedule.time)+'</small>':'')+'<div class="row"><button data-act="edit-flow" data-id="'+esc(w.id)+'">Edit</button><button class="flat" data-act="delete-flow" data-id="'+esc(w.id)+'">Delete</button></div></div>').join('')||'<p class="muted">A workflow runs the same checks on any content, in order, and stops where you say.</p>')+(flows.length?'<details><summary>Start from a template</summary>'+templateCards()+'</details>':'<h3>Start from a template</h3>'+templateCards())+
   '</section><section class="card stack" style="align-self:start"><h2>Run a workflow</h2>'+select('workflow','Workflow',flows.map(w=>[w.id,w.name]),'Choose a workflow')+select('reference','Content',state.library.map(r=>[r.id,r.label]),'Choose content')+select('account','Account',activeAccounts().map(a=>[a.id,a.platform+' · '+a.label]),'No account')+'<button class="primary" data-act="run-flow" '+(!flows.length||!state.library.length?'disabled':'')+'>Run</button><small>Nothing is published. The only thing that can leave is a step set to message your own WhatsApp number.</small></section></div><div class="card stack" style="margin-top:16px"><h2>Run history</h2>'+(runs.map(runCard).join('')||empty('No runs yet.'))+'</div>';
 }
 document.addEventListener('change',e=>{
@@ -445,9 +453,10 @@ document.addEventListener('submit',async e=>{
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b||b.disabled)return;
  const {act,id,index}=b.dataset;
- if(!['new-flow','edit-flow','delete-flow','add-step','remove-step','run-flow','run-approve','run-reject','retry-run','cancel-run'].includes(act))return;
+ if(!['flow-template','new-flow','edit-flow','delete-flow','add-step','remove-step','run-flow','run-approve','run-reject','retry-run','cancel-run'].includes(act))return;
  e.preventDefault();e.stopImmediatePropagation();
  if(act==='new-flow')return openFlow();
+ if(act==='flow-template')return openFlow(null,flowTemplates[index]);
  if(act==='edit-flow')return openFlow(state.workflows.find(w=>w.id===id));
  if(act==='add-step'){flowDraft.steps.push({type:'notify',text:''});renderFlowDialog();return}
  if(act==='remove-step'){flowDraft.steps.splice(Number(index),1);const gone=Number(index)+1;for(const s of flowDraft.steps){const to=Number(s.otherwise);if(to)s.otherwise=to===gone?'':String(to>gone?to-1:to)}renderFlowDialog();return}

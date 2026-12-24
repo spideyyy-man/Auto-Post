@@ -123,8 +123,13 @@ async function signIn(form,id){
 // The app may have posted something by itself: pick that up without disturbing anything being typed.
 async function watchPosting(){
  if(!window.cosLocal||!studioReady||!Object.values(postInfo.connections).some(c=>c.auto))return;
- const before=JSON.stringify(postInfo.log);
+ const before=JSON.stringify(postInfo.log),had=postInfo.log;
  await postingRequest().catch(()=>{});
+ for(const [key,e] of Object.entries(postInfo.log)){
+  if(e.status==='sending'||(had[key]?.status===e.status&&had[key].at===e.at))continue;
+  const title={sent:'Posted',failed:'Not posted',uncertain:'Check this post'}[e.status],p=state.plans.find(x=>x.id===key.split('|')[0]),name=postName({account:e.account,reference:p?.targets.find(t=>t.account===e.account)?.reference});
+  if(reminderState()==='on')announce(title,name+(e.detail?'. '+e.detail:''),'posted-'+key);else notify(title+': '+name);
+ }
  if(before!==JSON.stringify(postInfo.log)&&!studioBusy&&!$('workspace-dialog').open&&['Overview','Calendar','Approvals'].includes(page))await studioRequest();
 }
 setInterval(watchPosting,30000);
@@ -147,6 +152,6 @@ connectionButton=a=>window.cosLocal&&postPlatforms.includes(a.platform)&&(!postI
 const studioBeforePosting=window.startCloudStudio;
 window.startCloudStudio=async()=>{
  const result=await studioBeforePosting();
- if(window.cosLocal){await postingRequest().catch(()=>notify('Posting settings could not be loaded.'));if(result)render()}
+ if(window.cosLocal){loadCopies();await postingRequest().catch(()=>notify('Posting settings could not be loaded.'));if(result)render()}
  return result;
 };

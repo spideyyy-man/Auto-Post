@@ -7,7 +7,27 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {createMcpHandler} from './mcp-tools.mjs';
+import {providers} from './studio-local-posting.mjs';
+import {copyDays,createBrands,dailyCopy,readCopy,seal,unseal} from './studio-local-brands.mjs';
 
+test('sign-ins are sealed on the desktop, and one copy a day is kept for 14 days',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cos-seal-')),brands=createBrands(path.join(dir,'workspace.json')),ws=brands.workspace('main');
+ try{
+  assert.deepEqual(seal({token:'x'}),{token:'x'});
+  globalThis.cosVault={seal:t=>Buffer.from(t).toString('base64'),open:t=>{const s=Buffer.from(t,'base64').toString();JSON.parse(s);return s}};
+  const kept=seal({token:'synthetic-secret'});
+  assert.ok(!JSON.stringify(kept).includes('synthetic-secret'));assert.deepEqual(unseal(kept,{}),{token:'synthetic-secret'});
+  assert.deepEqual(unseal({token:'plain'},{}),{token:'plain'},'an earlier version saved plain text');
+  assert.deepEqual(unseal({sealed:'AAAA'},{}),{},'from another computer: sign in again');
+  delete globalThis.cosVault;assert.throws(()=>unseal(kept,{}),/desktop app/);
+  dailyCopy(ws,'2027-01-01');assert.deepEqual(copyDays(ws),[],'nothing saved yet');
+  ws.save({version:1,payload:ws.row.payload});
+  for(let d=1;d<=16;d++)dailyCopy(ws,'2027-01-'+String(d).padStart(2,'0'));
+  ws.save({version:2,payload:ws.row.payload});dailyCopy(ws,'2027-01-16');
+  assert.equal(copyDays(ws).length,14);assert.equal(copyDays(ws)[0],'2027-01-16');
+  assert.equal(readCopy(ws,'2027-01-16').version,1,'the first copy of a day stays');assert.equal(readCopy(ws,'../workspace'),null);
+ }finally{delete globalThis.cosVault;fs.rmSync(dir,{recursive:true,force:true})}
+});
 test('each brand keeps its own data, media and backup, and the old data becomes the first brand untouched',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cos-brands-')),file=path.join(dir,'workspace.json'),port=4613,base='http://127.0.0.1:'+port;
  const old=JSON.stringify({version:3,payload:{accounts:[],library:[],plans:[],notifications:[],prefs:{approval:true,notifications:true,timezone:'Asia/Kolkata'}}});
@@ -17,6 +37,10 @@ test('each brand keeps its own data, media and backup, and the old data becomes 
   await new Promise((done,fail)=>{child.stdout.once('data',done);child.once('exit',()=>fail(Error('Local server stopped')))});
   const json=async(url,brand,body,headers={})=>{const r=await fetch(base+url,{method:body?'POST':'GET',headers:{authorization:'Bearer local',...(brand&&{'x-brand':brand}),...(body&&{'content-type':'application/json'}),...headers},...(body&&{body:JSON.stringify(body)})});return [r.status,await r.json()]};
   assert.deepEqual((await json('/api/brands'))[1].brands,[{id:'main',name:'Main brand'}]);
+  // Every platform that signs in must have a page to come back to, or its sign-in can never finish.
+  for(const [name,p] of Object.entries(providers))if(p.signIn){const r=await fetch(base+'/oauth/'+name.toLowerCase()+'?state=forged&code=x');assert.equal(r.status,200,name);assert.match(await r.text(),/already used/,name)}
+  const [,{days}]=await json('/api/copies');assert.equal(days.length,1);
+  assert.equal((await json('/api/restore',null,{copy:'2020-01-01'}))[0],400);
   assert.equal((await json('/api/brands',null,{action:'create',name:'Acme'},{origin:'https://other.invalid'}))[0],403);
   const [,made]=await json('/api/brands',null,{action:'create',name:'Acme'});
   const id=made.brand.id;

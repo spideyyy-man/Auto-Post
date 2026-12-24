@@ -1,5 +1,5 @@
 // The desktop app: runs the local server and the WhatsApp service inside this one program. No Docker, no Node.
-import {app,BrowserWindow,Tray,Menu,shell,dialog,screen} from 'electron';
+import {app,BrowserWindow,Tray,Menu,shell,dialog,screen,safeStorage} from 'electron';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -14,10 +14,26 @@ const load=file=>import(new URL('./payload/'+file,import.meta.url));
 const show=()=>{window?.show();window?.focus()};
 const outside=url=>{if(/^https?:/.test(url))shell.openExternal(url)};
 
+// Problems are kept in one small file in the data folder, so they can be looked at later.
+function keepLog(){
+ const file=path.join(app.getPath('userData'),'content-os.log'),say=console.error;
+ console.error=(...parts)=>{
+  say(...parts);
+  try{
+   if(fs.existsSync(file)&&fs.statSync(file).size>1048576)fs.renameSync(file,file+'.old');
+   fs.appendFileSync(file,new Date().toISOString()+' '+parts.map(x=>x?.stack||String(x)).join(' ')+'\n');
+  }catch{}
+ };
+ // One failed background job must not close the app and stop the posts that are planned.
+ process.on('uncaughtException',e=>console.error('Unexpected error:',e));
+ process.on('unhandledRejection',e=>console.error('Unexpected error:',e));
+}
+
 async function services(){
  if(!await free(PORT))throw Error('Content OS is already running another way (port '+PORT+' is in use). Close it and open this again.');
  const data=app.getPath('userData');
  Object.assign(process.env,{COS_LOCAL_DATA:path.join(data,'local-workspace.json'),COS_LOCAL_PORT:String(PORT),COS_DESKTOP:'1'});
+ if(safeStorage.isEncryptionAvailable())globalThis.cosVault={seal:text=>safeStorage.encryptString(text).toString('base64'),open:text=>safeStorage.decryptString(Buffer.from(text,'base64'))};
  // WhatsApp is optional: if it cannot start, the rest of the app still does.
  if(await free(WA_PORT))try{
   const token=randomBytes(32).toString('hex');
@@ -55,6 +71,7 @@ async function open(hidden){
  if(!hidden){if(place.max)window.maximize();else window.show()}
  window.webContents.setWindowOpenHandler(({url})=>{outside(url);return {action:'deny'}});
  window.webContents.on('will-navigate',(e,url)=>{if(!url.startsWith(HOME+'/')){e.preventDefault();outside(url)}});
+ window.webContents.on('render-process-gone',(e,why)=>{console.error('The window stopped: '+why.reason);if(why.reason!=='clean-exit')window.reload()});
  // Closing only hides, so planned posts and timed workflows keep running.
  window.on('close',e=>{if(!smoke)savePlace();if(!quitting&&!smoke){e.preventDefault();window.hide()}});
  const brand=/^\w+$/.test(place.brand||'')&&await fetch(HOME+'/?brand='+place.brand).then(r=>r.ok,()=>false)?'?brand='+place.brand:'';
@@ -67,6 +84,7 @@ function trayMenu(){
  tray.setContextMenu(Menu.buildFromTemplate([
   {label:'Open Content OS',click:show},
   {label:'Start when I sign in',type:'checkbox',checked:app.getLoginItemSettings(login).openAtLogin,click:item=>app.setLoginItemSettings({...login,openAtLogin:item.checked})},
+  {label:'Open data folder',click:()=>shell.openPath(app.getPath('userData'))},
   {type:'separator'},
   {label:'Quit (stops posting and reminders)',click:()=>app.quit()}
  ]));
@@ -77,8 +95,10 @@ async function check(){
  await new Promise(r=>setTimeout(r,3000));
  const text=await window.webContents.executeJavaScript('document.body.innerText');
  const whatsapp=await (await fetch(HOME+'/api/whatsapp')).json();
- const ok=/Workflows/.test(text)&&whatsapp.available===true&&whatsapp.status==='unlinked';
- fs.writeFileSync(smoke,JSON.stringify({ok,whatsapp,text:text.slice(0,300)}));
+ // A sealed value must open again, or saved sign-ins would be lost.
+ const vault=!!globalThis.cosVault&&globalThis.cosVault.open(globalThis.cosVault.seal('synthetic'))==='synthetic';
+ const ok=vault&&/Workflows/.test(text)&&whatsapp.available===true&&whatsapp.status==='unlinked';
+ fs.writeFileSync(smoke,JSON.stringify({ok,vault,whatsapp,text:text.slice(0,300)}));
  app.exit(ok?0:1);
 }
 
@@ -88,6 +108,7 @@ else{
  app.on('second-instance',show);
  app.whenReady().then(async()=>{
   if(smoke)setTimeout(()=>app.exit(2),60000);
+  keepLog();
   try{
    await services();
    await open(process.argv.includes('--hidden'));

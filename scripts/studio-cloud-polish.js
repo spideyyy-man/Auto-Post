@@ -66,6 +66,9 @@ function tidy(){
  const view=$('view');if(!view?.querySelectorAll)return;
  for(const chip of view.querySelectorAll('.lib-counts>.tag'))chip.hidden=/^0 /.test(chip.textContent);
  for(const tile of view.querySelectorAll('.tile'))tile.classList.toggle('warn',/^Needs attention/.test(tile.textContent)&&Number(tile.querySelector('.kpi')?.textContent)>0);
+ // On a wide window the live preview stays in sight beside the editor.
+ const preview=$('post-preview'),side=view.querySelector('.composer-shell>.summary');
+ if(preview&&side&&innerWidth>1050){const head=document.createElement('h2');head.textContent='Preview';side.append(head,preview)}
  const today=dayKey(Date.now());
  for(const day of view.querySelectorAll('.cal-grid.month .day[data-day]')){
   day.classList.toggle('past',day.dataset.day<today);

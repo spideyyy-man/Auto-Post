@@ -4,7 +4,13 @@ const userZone=()=>state.prefs.timezone||'Asia/Kolkata';
 const zoneInput=ms=>ms?wallTime(ms,userZone()):'';
 const fromInput=v=>instantOf(v,userZone());
 const dayKey=ms=>new Intl.DateTimeFormat('en-CA',{timeZone:state.prefs.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).format(ms);
-const clock=ms=>new Date(ms).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:state.prefs.timezone});
+const clock=ms=>new Date(ms).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',timeZone:state.prefs.timezone});
+// "Tomorrow, 7:31 am" near today; the date further away. The full date stays in the tooltip.
+function whenText(ms){
+ const days=Math.round((Date.parse(dayKey(ms)+'T00:00Z')-Date.parse(dayKey(Date.now())+'T00:00Z'))/DAY),near={'-1':'Yesterday',0:'Today',1:'Tomorrow'}[days];
+ return (near||keyText(dayKey(ms),days>1&&days<7?{weekday:'long'}:{day:'numeric',month:'short',...(dayKey(ms).slice(0,4)!==dayKey(Date.now()).slice(0,4)&&{year:'numeric'})}))+', '+clock(ms);
+}
+const markOf=id=>icon(acct(id)?.platform||'?','mini');
 const addDays=(key,n)=>new Date(Date.parse(key+'T00:00Z')+n*DAY).toISOString().slice(0,10);
 const keyText=(key,opts)=>new Date(key+'T00:00Z').toLocaleDateString('en-IN',{...opts,timeZone:'UTC'});
 const weekStart=key=>addDays(key,-new Date(key+'T00:00Z').getUTCDay());
@@ -31,12 +37,12 @@ function statusTag(e){
  return '<span class="tag '+(e.attention||s==='review'?'warn':s==='approved'?'good':'neutral')+'">'+esc(text)+'</span>';
 }
 function entryButton(e,date=false){
- const time=e.at===null?'No time':(date?fmt(e.at):clock(e.at));
- return '<button type="button" class="cal-entry'+(e.attention?' attention':'')+'" data-act="cal-entry" data-id="'+esc(e.plan.id)+'"'+dragAttr(e)+platformAttr(e.account)+'><strong>'+esc(time)+'</strong><span>'+esc(accountName(e.account))+'</span><span>'+esc(e.name)+'</span>'+statusTag(e)+'</button>';
+ const time=e.at===null?'No time':(date?whenText(e.at):clock(e.at));
+ return '<button type="button" class="cal-entry'+(e.attention?' attention':'')+'" data-act="cal-entry" data-id="'+esc(e.plan.id)+'"'+dragAttr(e)+platformAttr(e.account)+(e.at===null?'':' title="'+esc(fmt(e.at))+'"')+'>'+markOf(e.account)+'<strong>'+esc(time)+'</strong><span class="cal-name">'+esc(e.name)+'</span><span class="cal-who">'+esc(accountName(e.account))+'</span>'+statusTag(e)+'</button>';
 }
 // Month cells hold one line per post, two posts, then a count that opens the day.
 function monthChips(key,list){
- return list.slice(0,2).map(e=>{const name=accountName(e.account),time=clock(e.at);return '<button type="button" class="cal-entry chip'+(e.attention?' attention':'')+'" data-act="cal-entry" data-id="'+esc(e.plan.id)+'"'+dragAttr(e)+platformAttr(e.account)+' title="'+esc(time+' · '+name+' · '+e.name)+'" aria-label="'+esc(time+', '+name+', '+e.name+(e.attention?', needs attention':''))+'">'+esc(time.replace(/ ?([ap])m/i,'$1')+' '+(acct(e.account)?.label||name))+'</button>'}).join('')+(list.length>2?button('cal-day',key,'+'+(list.length-2)+' more','link cal-more','aria-label="'+(list.length-2)+' more on '+esc(keyText(key,{dateStyle:'full'}))+'"'):'');
+ return list.slice(0,2).map(e=>{const name=accountName(e.account),time=clock(e.at);return '<button type="button" class="cal-entry chip'+(e.attention?' attention':'')+'" data-act="cal-entry" data-id="'+esc(e.plan.id)+'"'+dragAttr(e)+platformAttr(e.account)+' title="'+esc(time+' · '+name+' · '+e.name)+'" aria-label="'+esc(time+', '+name+', '+e.name+(e.attention?', needs attention':''))+'">'+markOf(e.account)+'<strong>'+esc(time)+'</strong><span class="cal-name">'+esc(e.name)+'</span></button>'}).join('')+(list.length>2?button('cal-day',key,'+'+(list.length-2)+' more','link cal-more','aria-label="'+(list.length-2)+' more on '+esc(keyText(key,{dateStyle:'full'}))+'"'):'');
 }
 const entryList=(list,none,date=true)=>list.length?'<div class="cal-list">'+list.map(e=>entryButton(e,date)).join('')+'</div>':empty(none);
 
@@ -78,6 +84,23 @@ function moveCalendar(step){
  else calDate=new Date(Date.UTC(Number(calDate.slice(0,4)),Number(calDate.slice(5,7))-1+step,1)).toISOString().slice(0,10);
 }
 
+// The day at a glance: what goes out next, then the coming seven days with one mark per post.
+function todayCard(all,next){
+ const today=dayKey(Date.now()),first=next[0],late=all.filter(e=>e.attention).length;
+ const line=first?'<strong>'+esc(first.name)+'</strong><br>'+esc(whenText(first.at)+' · '+accountName(first.account)):'Nothing is scheduled yet. Write a post and give it a time.';
+ const days=Array.from({length:7},(_,i)=>{
+  const key=addDays(today,i),list=all.filter(e=>e.at!==null&&e.plan.status!=='draft'&&dayKey(e.at)===key),n=list.length;
+  return '<button type="button" class="strip-day'+(i?'':' now')+'" data-act="cal-open" data-id="'+key+'" aria-label="'+esc(keyText(key,{dateStyle:'full'})+', '+n+(n===1?' post':' posts'))+'"><small>'+(i?esc(keyText(key,{weekday:'short'})):'Today')+'</small><strong>'+Number(key.slice(8))+'</strong><span class="strip-marks">'+list.slice(0,3).map(e=>markOf(e.account)).join('')+(n>3?'<small>+'+(n-3)+'</small>':'')+'</span></button>';
+ }).join('');
+ return '<section class="card today-card"><div class="row between"><div><small>'+esc(keyText(today,{weekday:'long',day:'numeric',month:'long'}))+'</small><h2>'+(first?'Next up':'A clear calendar')+'</h2><p>'+line+'</p></div>'+(late?button('go-calendar','attention',late+(late===1?' post needs':' posts need')+' attention',''):'')+'</div><div class="week-strip" role="group" aria-label="The next seven days">'+days+'</div></section>'+firstSteps();
+}
+// Shown until the first plan exists.
+function firstSteps(){
+ if(state.plans.length)return '';
+ const linked=typeof postInfo!=='undefined'&&Object.keys(postInfo.connections).length>0;
+ const steps=[['Add an account',true,'Settings'],...(window.cosLocal?[['Connect it, so posts can go out from here',linked,'Settings']]:[]),['Write your first post',state.library.length>0,'Create Post'],['Give it a time',false,'Create Post']];
+ return '<section class="card" style="margin-top:16px"><h2>Get started</h2><ul class="steps">'+steps.map(([name,done,to])=>'<li'+(done?' class="done"':'')+'><span aria-hidden="true">'+(done?'✓':'')+'</span>'+name+(done?'<small>Done</small>':'<button type="button" data-page="'+to+'">Open</button>')+'</li>').join('')+'</ul></section>';
+}
 const baseOverview=overview;
 overview=()=>{
  // Before the first account there is nothing to report, only a way in.
@@ -86,8 +109,8 @@ overview=()=>{
  const week=all.filter(e=>e.at!==null&&e.plan.status!=='draft'&&e.plan.status!=='changes'&&dayKey(e.at)>=start&&dayKey(e.at)<end);
  const next=upcoming(all),late=all.filter(e=>e.attention),waiting=state.plans.filter(p=>p.status==='review').length;
  const tile=(view,label,n,note)=>'<button type="button" class="card tile" data-act="'+(view==='approvals'?'go-approvals':'go-calendar')+'" data-id="'+view+'"><small>'+label+'</small><span class="kpi">'+n+'</span><small>'+note+'</small></button>';
- const rows=state.accounts.map(a=>{const mine=next.filter(e=>e.account===a.id);return '<tr'+platformAttr(a.id)+'><th scope="row">'+esc(a.label)+'<br><small>'+esc(a.platform+(a.group?' · '+a.group:'')+(a.enabled?'':' · disabled'))+'</small></th><td>'+esc(mine.length?fmt(mine[0].at):'Nothing scheduled')+'</td><td>'+mine.length+' upcoming</td></tr>'}).join('');
- return dueNow()+'<div class="grid tiles dash">'+tile('approvals','Awaiting approval',waiting,'Plans to review')+tile('week','This week',week.length,'Posts, Sunday to Saturday')+tile('attention','Needs attention',late.length,'Changed or past time')+'</div><div class="section-heading"><h2>Up next</h2>'+button('go-calendar','month','Open calendar →','link')+'</div><div class="card">'+entryList(next.slice(0,5),'No upcoming posts.')+'</div><div class="section-heading"><h2>Accounts</h2></div><div class="card"><div class="tablewrap" role="region" aria-label="Accounts" tabindex="0"><table><thead><tr><th>Account</th><th>Next post</th><th>Queue</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>';
+ const list=state.accounts.map(a=>{const mine=next.filter(e=>e.account===a.id);return '<li'+platformAttr(a.id)+'>'+icon(a.platform)+'<span class="acct-name"><strong>'+esc(a.label)+'</strong><small>'+esc(a.platform+(a.group?' · '+a.group:'')+(a.enabled?'':' · disabled'))+'</small></span><span class="acct-next"><small>Next post</small>'+esc(mine.length?whenText(mine[0].at):'Nothing scheduled')+'</span><span class="tag '+(mine.length?'good':'neutral')+'">'+mine.length+' upcoming</span></li>'}).join('');
+ return todayCard(all,next)+dueNow()+'<div class="grid tiles dash">'+tile('approvals','Awaiting approval',waiting,'Plans to review')+tile('week','This week',week.length,'Posts, Sunday to Saturday')+tile('attention','Needs attention',late.length,'Changed or past time')+'</div><div class="section-heading"><h2>Up next</h2>'+button('go-calendar','month','Open calendar →','link')+'</div><div class="card">'+entryList(next.slice(0,6),'No upcoming posts.')+'</div><div class="section-heading"><h2>Accounts</h2></div><div class="card"><ul class="acct-list">'+list+'</ul></div>';
 };
 
 // Posting is by hand: copy the text, post it, then say so here.
@@ -108,9 +131,10 @@ function dueNow(){
  const due=state.plans.filter(planOpen).flatMap(p=>p.targets.filter(t=>!t.posted&&(t.at??p.at)<=Date.now()).map(t=>[p,t])).sort(([p,t],[q,u])=>(t.at??p.at)-(u.at??q.at));
  const row=([p,t])=>{
   const r=state.library.find(x=>x.id===t.reference);
-  return '<div class="item due approval-target"'+platformAttr(t.account)+'><div class="item-main"><h3>'+esc(r?.label||'Removed reference')+'</h3><small>'+esc(accountName(t.account)+' · '+fmt(t.at??p.at))+'</small>'+mediaStrip(r?.media)+(p.stale?'<small>Content or account changed. Open the plan before posting.</small>':'')+'</div><div class="item-actions">'+(p.stale?'':copyButton(r,acct(t.account)?.platform)+commentButton(r))+safeLink(r?.link,'Media link')+postNowButton(p,t)+button('mark-posted',p.id,'Mark as posted','primary','data-account="'+esc(t.account)+'"')+button('open-plan',p.id,'Open','flat')+'</div></div>';
+  return '<div class="item due approval-target"'+platformAttr(t.account)+'>'+icon(acct(t.account)?.platform||'?')+'<div class="item-main"><h3>'+esc(r?.label||'Removed reference')+'</h3><small>'+esc(accountName(t.account)+' · '+whenText(t.at??p.at))+'</small>'+mediaStrip(r?.media)+(p.stale?'<small>Content or account changed. Open the plan before posting.</small>':'')+'</div><div class="item-actions">'+(p.stale?'':copyButton(r,acct(t.account)?.platform)+commentButton(r))+safeLink(r?.link,'Media link')+postNowButton(p,t)+button('mark-posted',p.id,'Mark as posted','primary','data-account="'+esc(t.account)+'"')+button('open-plan',p.id,'Open','flat')+'</div></div>';
  };
- return '<div class="section-heading"><h2>Due now</h2></div><div class="card" id="due-now">'+(due.slice(0,5).map(row).join('')||empty('Nothing is waiting to be posted.'))+(due.length>5?button('go-calendar','attention',(due.length-5)+' more due · see all','link'):'')+'</div>';
+ if(!due.length)return '';
+ return '<div class="section-heading"><h2>Due now</h2></div><div class="card" id="due-now">'+due.slice(0,5).map(row).join('')+(due.length>5?button('go-calendar','attention',(due.length-5)+' more due · see all','link'):'')+'</div>';
 }
 
 let apprTab='review';
@@ -125,7 +149,7 @@ function planRow(p){
   let end='';
   if(t.posted)end='<span class="tag good">Posted '+esc(fmt(t.posted.at))+'</span>'+safeLink(t.posted.url,'View post');
   else if(open)end=(p.stale?'':copyButton(r,acct(t.account)?.platform)+commentButton(r))+safeLink(r?.link,'Open media link')+postNowButton(p,t)+button('mark-posted',p.id,'Mark as posted','','data-account="'+esc(t.account)+'"');
-  return '<li class="approval-target"'+platformAttr(t.account)+'><span><strong>'+esc(accountName(t.account))+'</strong> <small>'+esc(at?fmt(at):'No time set')+'</small></span><span class="row">'+end+'</span></li>';
+  return '<li class="approval-target"'+platformAttr(t.account)+'><span class="who">'+markOf(t.account)+'<span><strong>'+esc(accountName(t.account))+'</strong> <small>'+esc(at?whenText(at):'No time set')+'</small></span></span><span class="row">'+end+'</span></li>';
  }).join('');
  const main=p.status==='review'?(pastDue(p)?button('cal-entry',p.id,'Reschedule','primary'):button('approve',p.id,'Approve plan','primary',p.stale?'disabled title="Content or account changed. Edit the plan."':''))+button('changes',p.id,'Request changes'):open&&pastDue(p)?button('cal-entry',p.id,'Reschedule'):'';
  const edit=p.status==='cancelled'?button('restore',p.id,'Restore'):p.status==='posted'?'':button('edit-plan',p.id,'Edit');
@@ -154,10 +178,22 @@ settings=()=>{
   return '<h3>'+esc(p)+'</h3>'+[...new Set(mine.map(a=>a.group||''))].sort().map(g=>(g?'<small>Group: '+esc(g)+'</small>':'')+mine.filter(a=>(a.group||'')===g).sort((a,b)=>a.label.localeCompare(b.label)).map(row).join('')).join('');
  }).join('')||empty('Add an account to start planning.');
  const session=window.cosLocal
-  ?'<section class="card stack" style="margin-top:16px"><h2>Backup</h2><p class="muted">Your work is stored only on this computer. Keep a copy somewhere else.</p><div class="row">'+button('download-backup','','Download backup')+'</div><form id="restore-form" class="stack"><label>Restore from a backup file<input type="file" id="restore-file" accept=".json,application/json" required></label><div class="row"><button type="submit">Restore from backup</button></div></form></section>'
+  ?'<section class="card stack" style="margin-top:16px"><h2>Backup</h2><p class="muted">Your work is stored only on this computer. Keep a copy somewhere else.</p><div class="row">'+button('download-backup','','Download backup')+'</div><div id="copy-card">'+copyCard()+'</div><form id="restore-form" class="stack"><label>Restore from a backup file<input type="file" id="restore-file" accept=".json,application/json" required></label><div class="row"><button type="submit">Restore from backup</button></div></form></section>'
   :'<div class="card row between" style="margin-top:16px"><span class="muted">Signed in to your private workspace.</span><button type="button" data-act="sign-out">Sign out</button></div>';
  return baseSettings().replace(/<small>Time zone<\/small>[\s\S]*?Applies to new plans\.<\/small>/,zonePicker).replace(/<div class="connection-list"[\s\S]*?(?=<details class="catalog")/,()=>'<div class="connection-list" style="margin-top:20px">'+list+'</div>')+session;
 };
+// The app keeps a copy of each day by itself; this puts one back.
+let copyDaysKept=[];
+const copyCard=()=>'<h3>Daily copies</h3><p class="muted">The app keeps one copy a day of plans and library, for the last 14 days it was open. Pictures and videos are not in them.</p>'+(copyDaysKept.length?'<div class="row"><label>Day<select id="copy-day">'+cloudOptions(copyDaysKept.map(d=>[d,keyText(d,{dateStyle:'long'})]),'')+'</select></label>'+button('copy-restore','','Go back to this day')+'</div>':'<small>The first copy is made after you add something.</small>');
+async function loadCopies(){try{copyDaysKept=(await (await fetch(brandUrl('/api/copies'))).json()).days||[]}catch{copyDaysKept=[]}const box=$('copy-card');if(box)box.innerHTML=copyCard()}
+async function restoreCopy(b){
+ if(!b.dataset.confirm){b.dataset.confirm='1';b.textContent='Confirm: replace all current data';return}
+ try{
+  const r=await fetch('/api/restore',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({copy:$('copy-day').value})});
+  if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'The copy could not be restored.');
+  draft=null;await studioRequest();notify('Restored. Automatic posting was switched off; turn it on again when you have checked your plans.');
+ }catch(err){notify(err.message)}
+}
 function openAccount(a,kind){
  if(!a)return;
  const rename=kind==='rename';
@@ -235,6 +271,8 @@ document.addEventListener('click',e=>{
   'cal-view':()=>{calView=id;render()},
   'cal-move':()=>{moveCalendar(Number(id));render()},
   'cal-day':()=>{calDate=id;calView='day';render();$('cal-view-day')?.focus()},
+  'cal-open':()=>{calDate=id;calView='day';goto('Calendar')},
+  'copy-restore':()=>restoreCopy(b),
   'cal-entry':()=>openEntryDialog(plan()),
   'go-calendar':()=>{calView=id;calDate=dayKey(Date.now());goto('Calendar')},
   'go-approvals':()=>{apprTab='review';goto('Approvals')},

@@ -279,7 +279,7 @@ test('cloud reference editor renders metadata, escapes labels and submits revisi
  assert.match(runInContext('analytics()',context),/Synthetic Video/);
  assert.doesNotMatch(runInContext('analytics()',context),/Synthetic Other/);
  assert.match(runInContext('analytics()',context),/Video: 1/);
- assert.match(runInContext('analytics()',context),/1 documented \/ 0 review \/ 0 unknown/);
+ assert.match(runInContext('analytics()',context),/data-label="Check format">0</);
  assert.match(runInContext('library()',context),/Documented format/);
  assert.match(runInContext('library()',context),/Official documentation/);
  assert.match(runInContext('library()',context),/Analyze draft/);

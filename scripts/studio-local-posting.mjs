@@ -8,7 +8,7 @@ import net from 'node:net';
 import https from 'node:https';
 import {createHash,randomBytes} from 'node:crypto';
 import {applyStudioCommand,isPlanStale,mediaTypes} from './studio-cloud-rules.mjs';
-import {writeJson} from './studio-local-brands.mjs';
+import {seal,unseal,writeJson} from './studio-local-brands.mjs';
 
 export const postingPlatforms=['LinkedIn','Facebook','Instagram','YouTube','Bluesky','Mastodon','Telegram','Discord'];
 const HOUR=3600000;
@@ -366,8 +366,13 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
  const sending=new Set(),signIns=new Map();let ticking=false;
  const fileOf=ws=>path.join(ws.dir,'posting.json');
  // An unreadable file throws: starting over would forget what was already sent.
- const load=ws=>fs.existsSync(fileOf(ws))?JSON.parse(fs.readFileSync(fileOf(ws),'utf8')):{connections:{},log:{}};
- const store=(ws,data)=>writeJson(fileOf(ws),data,0o600);
+ const load=ws=>{
+  if(!fs.existsSync(fileOf(ws)))return {connections:{},log:{}};
+  const data=JSON.parse(fs.readFileSync(fileOf(ws),'utf8'));return {...data,connections:unseal(data.connections,{})};
+ };
+ const store=(ws,data)=>writeJson(fileOf(ws),{...data,connections:seal(data.connections)},0o600);
+ // Encrypts what an earlier version saved as plain text.
+ function protect(){for(const {id} of brands.list()){const ws=open(id);if(fs.existsSync(fileOf(ws))&&!JSON.parse(fs.readFileSync(fileOf(ws),'utf8')).connections?.sealed)store(ws,load(ws))}}
  const open=id=>brands.workspace(id)??fail('This brand does not exist.',404);
  const account=(ws,id)=>ws.row.payload.accounts.find(a=>a.id===id)??fail('Account no longer exists.',409);
  const connectionFor=(data,a)=>Object.hasOwn(data.connections,a.id)&&data.connections[a.id].platform===a.platform?data.connections[a.id]:null;
@@ -497,5 +502,5 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
    }
   }finally{ticking=false}
  }
- return {view,connect,startSignIn,finishSignIn,disconnect,setAuto,autoOff,send,tick};
+ return {protect,view,connect,startSignIn,finishSignIn,disconnect,setAuto,autoOff,send,tick};
 }

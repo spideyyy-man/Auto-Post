@@ -10,6 +10,23 @@ export function writeJson(file,value,mode){
  fs.mkdirSync(path.dirname(file),{recursive:true});
  fs.writeFileSync(file+'.tmp',JSON.stringify(value),{mode});fs.renameSync(file+'.tmp',file);
 }
+// On the desktop, sign-ins are encrypted for this Windows user (desktop/main.mjs sets cosVault). Elsewhere they stay plain.
+export const seal=value=>globalThis.cosVault&&value?{sealed:globalThis.cosVault.seal(JSON.stringify(value))}:value;
+export function unseal(value,missing){
+ if(typeof value?.sealed!=='string')return value;
+ if(!globalThis.cosVault)fail('These sign-ins were saved by the desktop app and open only there.');
+ // Copied from another computer or Windows user: sign in again.
+ try{return JSON.parse(globalThis.cosVault.open(value.sealed))}catch{return missing}
+}
+// One copy a day of each brand's plans and library, the newest 14 kept. Media files are not copied.
+const copyDir=ws=>path.join(ws.dir,'backups');
+export const copyDays=ws=>fs.existsSync(copyDir(ws))?fs.readdirSync(copyDir(ws)).filter(n=>/^\d{4}-\d\d-\d\d\.json$/.test(n)).map(n=>n.slice(0,10)).sort().reverse():[];
+export function dailyCopy(ws,day){
+ if(!fs.existsSync(ws.file)||copyDays(ws).includes(day))return;
+ writeJson(path.join(copyDir(ws),day+'.json'),ws.row);
+ for(const old of copyDays(ws).slice(14))fs.rmSync(path.join(copyDir(ws),old+'.json'));
+}
+export const readCopy=(ws,day)=>copyDays(ws).includes(day)?JSON.parse(fs.readFileSync(path.join(copyDir(ws),day+'.json'),'utf8')):null;
 const empty=()=>({version:0,payload:{accounts:[],library:[],plans:[],notifications:[],prefs:{approval:true,notifications:true,timezone:'Asia/Kolkata'}}});
 
 // An unreadable file throws rather than being replaced with an empty workspace.
