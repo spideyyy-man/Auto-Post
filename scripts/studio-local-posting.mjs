@@ -23,6 +23,8 @@ global6.addSubnet('2000::',3,'ipv6');
 for(const [a,bits] of [['2001::',23],['2001:db8::',32],['2002::',16]])special6.addSubnet(a,bits,'ipv6');
 export const publicAddress=ip=>{const v=net.isIP(ip);return v===4?!blocked4.check(ip):v===6&&global6.check(ip,'ipv6')&&!special6.check(ip,'ipv6')};
 
+// A large video needs longer than a text post: three minutes, plus time to upload at 100 KB a second.
+export const sendTimeout=bytes=>180000+Math.ceil(bytes/100);
 // HTTPS only, no redirects, and the address is checked at the moment of connecting, so a name cannot change after a check.
 export function safeFetch(url,{method='GET',headers={},body}={},lookup=dns.lookup){
  return new Promise((done,reject)=>{
@@ -33,7 +35,7 @@ export function safeFetch(url,{method='GET',headers={},body}={},lookup=dns.looku
    if(!list.length||list.some(a=>!publicAddress(a.address)))return cb(refused());
    options.all?cb(null,list):cb(null,list[0].address,list[0].family);
   });
-  const req=https.request(u,{method,lookup:guarded,agent:false,signal:AbortSignal.timeout(180000),headers:{'user-agent':'content-os',...headers,...(body!==undefined&&{'content-length':Buffer.byteLength(body)})}},res=>{
+  const req=https.request(u,{method,lookup:guarded,agent:false,signal:AbortSignal.timeout(sendTimeout(body===undefined?0:Buffer.byteLength(body))),headers:{'user-agent':'content-os',...headers,...(body!==undefined&&{'content-length':Buffer.byteLength(body)})}},res=>{
    const chunks=[];let size=0;
    res.on('data',c=>{if((size+=c.length)>1048576)req.destroy(Error('The reply was too large.'));else chunks.push(c)});
    res.on('error',reject);

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createBrands} from './studio-local-brands.mjs';
-import {createPosting,providers,publicAddress,safeFetch,composeText,facets} from './studio-local-posting.mjs';
+import {createPosting,providers,sendTimeout,publicAddress,safeFetch,composeText,facets} from './studio-local-posting.mjs';
 import {applyStudioCommand} from './studio-cloud-rules.mjs';
 import {validateBackup} from './studio-cloud-backup.mjs';
 
@@ -189,4 +189,9 @@ test('YouTube signs in on this computer, refreshes before uploading, and takes o
  assert.match(body,/"title":"Title here"/);assert.match(body,/movie/);
  assert.match(providers.YouTube.problem({text:'x',files:[]}),/one video/);
  s.done();
+});
+
+test('a large upload is given longer than a small one',()=>{
+ assert.equal(sendTimeout(0),180000);
+ assert.equal(sendTimeout(200*1048576),180000+2097152);
 });

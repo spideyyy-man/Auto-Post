@@ -33,7 +33,7 @@ async function studioRequest(op){
   const data=await r.json();
   if(!r.ok){if(r.status===401){window.studioSignInAgain?.();throw Error('Session expired. Sign in again; your work is kept.')}if(r.status===409){const refresh=await fetch('/api/workspace',{headers:{'Authorization':'Bearer '+STUDIO_TOKEN}});if(refresh.ok){const current=await refresh.json();state=current.state;studioVersion=current.version;cloudPlanningInsights=current.planningInsights;cloudPlatformGuidance=current.platformGuidance;cloudAnalysisConfig=current.analysis||cloudAnalysisConfig;markStale(before);render()}}throw Error(data.error||'Could not save or load the workspace. Try again.')}
   state=data.state;studioVersion=data.version;cloudPlanningInsights=data.planningInsights;cloudPlatformGuidance=data.platformGuidance;cloudAnalysisConfig=data.analysis||cloudAnalysisConfig;studioReady=true;if(!op)markStale(before);render();
-  const notice=document.querySelector('.notice');if(notice)notice.textContent=typeof publisherInfo!=='undefined'&&publisherInfo?.publishing?.enabled?'Approved posts can be sent from Settings.':typeof postInfo!=='undefined'&&Object.keys(postInfo.connections).length?'Connected accounts have a Post now button. Post the others yourself, then mark them as posted.':'Publishing is off. Copy each post, publish it yourself, then mark it as posted here.';
+  drawNotice();
   return data;
  }catch(e){notify(e.message);return null}finally{setStudioBusy(false,op)}
 }
@@ -460,3 +460,9 @@ document.addEventListener('click',async e=>{
 },true);
 
 window.startCloudStudio=()=>studioRequest();
+// The line under the page title says what can be posted from here.
+function drawNotice(){
+ const notice=document.querySelector('.notice');if(!notice)return;
+ const connected=(typeof postInfo!=='undefined'&&Object.keys(postInfo.connections).length>0)||(typeof postizInfo!=='undefined'&&Object.keys(postizInfo.map).length>0);
+ notice.textContent=typeof publisherInfo!=='undefined'&&publisherInfo?.publishing?.enabled?'Approved posts can be sent from Settings.':connected?'Connected accounts can post from here. Post the others yourself, then mark them as posted.':window.cosLocal?'No account is connected yet. Connect one in Settings, or publish each post yourself and mark it as posted.':'Publishing is off. Copy each post, publish it yourself, then mark it as posted here.';
+}

@@ -417,3 +417,4 @@ dialog .catalog-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,15re
 a.signin{display:inline-flex;align-items:center;min-height:2.75rem;padding:0 1.1rem;border-radius:var(--radius-control);background:var(--action-primary);color:var(--panel);font-weight:600;text-decoration:none}
 .connection-list .connection-row:has(>.primary){flex-wrap:wrap}
 .connection-list .connection-row:has(>.primary)>div{flex:1 1 calc(100% - 14rem)}
+@media (max-width:560px){.connection-list>.connection-row{gap:var(--space-2)}.connection-list .connection-row:has(>.primary)>div{flex-basis:calc(100% - 11rem)}.connection-list .connection-row button,.connection-list .connection-row .choice{padding-inline:.5rem}}

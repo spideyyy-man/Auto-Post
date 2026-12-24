@@ -166,7 +166,7 @@ const studioBeforeConnect=window.startCloudStudio;
 window.startCloudStudio=async()=>{
  const result=await studioBeforeConnect();
  if(window.cosLocal){
-  await Promise.all([postizRequest().catch(()=>{}),waRequest().catch(()=>{})]);if(result)render();
+  await Promise.all([postizRequest().catch(()=>{}),waRequest().catch(()=>{})]);if(result)render();drawNotice();
   // Statuses are read once at start; Settings has a button for later.
   if(postizInfo.connected)postizRequest({action:'refresh'}).then(studioRequest).catch(()=>{});
  }
