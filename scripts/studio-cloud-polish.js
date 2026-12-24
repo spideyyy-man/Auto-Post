@@ -47,7 +47,8 @@ function glide(){
  const aside=document.querySelector('.shell>aside');if(!aside?.appendChild)return;
  let mark=$('nav-glide');
  if(!mark?.isConnected){mark=document.createElement('span');mark.id='nav-glide';mark.setAttribute('aria-hidden','true');aside.appendChild(mark)}
- const item=aside.querySelector('.nav.active'),on=!!item?.offsetHeight;
+ // The bottom bar on a narrow screen keeps its own styles.
+ const item=aside.querySelector('.nav.active'),on=!!item?.offsetHeight&&innerWidth>680;
  aside.classList.toggle('has-glide',on);mark.hidden=!on;
  if(on)Object.assign(mark.style,{transform:'translate('+item.offsetLeft+'px,'+item.offsetTop+'px)',width:item.offsetWidth+'px',height:item.offsetHeight+'px'});
 }
@@ -59,3 +60,31 @@ window.addEventListener('resize',glide);
 const countTagsBeforeMeter=countTags;
 countTags=(post,ids)=>countTagsBeforeMeter(post,ids).replace(/<span class="tag (\w+)">([^<]*? (\d+) \/ (\d+)[^<]*)<\/span>/g,
  (_,tone,text,used,max)=>'<span class="tag meter '+tone+'" style="--fill:'+Math.min(100,Math.round(used/max*100))+'%">'+text+'</span>');
+
+// Things the stylesheet cannot work out from the page by itself.
+function tidy(){
+ const view=$('view');if(!view?.querySelectorAll)return;
+ for(const chip of view.querySelectorAll('.lib-counts>.tag'))chip.hidden=/^0 /.test(chip.textContent);
+ for(const tile of view.querySelectorAll('.tile'))tile.classList.toggle('warn',/^Needs attention/.test(tile.textContent)&&Number(tile.querySelector('.kpi')?.textContent)>0);
+ const today=dayKey(Date.now());
+ for(const day of view.querySelectorAll('.cal-grid.month .day[data-day]')){
+  day.classList.toggle('past',day.dataset.day<today);
+  day.classList.toggle('weekend',[0,6].includes(new Date(day.dataset.day+'T00:00Z').getUTCDay()));
+ }
+}
+const renderBeforeTidy=render;
+let tidied=null;
+render=()=>{renderBeforeTidy();tidy();if(tidied&&tidied!==page)window.scrollTo?.(0,0);tidied=page};
+
+// Only the notifications open at the side; any other window after them opens in the middle.
+const sheet=$('workspace-dialog'),showSheet=sheet?.showModal?.bind(sheet);
+if(showSheet)sheet.showModal=()=>{if(dialogContext?.kind!=='inbox')sheet.classList.remove('panel');showSheet()};
+
+// Arrow keys move through "Find a page".
+document.addEventListener('keydown',e=>{
+ if(!['ArrowDown','ArrowUp'].includes(e.key)||!$('command-search')?.isConnected||!sheet?.open)return;
+ const items=[...sheet.querySelectorAll('[data-command-page]:not(.hidden)')];if(!items.length)return;
+ e.preventDefault();
+ const at=items.indexOf(document.activeElement),step=e.key==='ArrowDown'?1:-1;
+ items[at<0?(step>0?0:items.length-1):(at+step+items.length)%items.length].focus();
+});

@@ -56,12 +56,13 @@ function drawSky(){
  if(!sky?.isConnected){sky=document.createElement('div');sky.id='sky';sky.setAttribute('aria-hidden','true');document.body.appendChild(sky)}
  skyPage=page;
  const [mark,words]=skies[page]||skies.Overview,list=words().filter(Boolean);
- sky.replaceChildren(...Array.from({length:14},(_,i)=>{
+ const shown=list.length?list:[names[page]];
+ sky.replaceChildren(...Array.from({length:10},(_,i)=>{
   const card=document.createElement('span');
   // Drawn by the stylesheet, so it is never read out, searched or selected.
-  card.dataset.text=mark+(list.length&&i%3?' '+String(list[i%list.length]).slice(0,28):'');
+  card.dataset.text=mark+' '+String(shown[i%shown.length]).slice(0,28);
   // Spread evenly without randomness, so a page looks the same each visit.
-  card.style.cssText='left:'+(i*37%97)+'%;--time:'+(22+i*7%19)+'s;--delay:-'+(i*11%31)+'s;--tilt:'+(i*13%17-8)+'deg;--size:'+(.75+i*5%7/10)+'';
+  card.style.cssText='left:'+(i*37%89)+'%;--time:'+(22+i*7%19)+'s;--delay:-'+(i*11%31)+'s;--tilt:'+(i*13%17-8)+'deg;--size:'+(.75+i*5%7/10)+'';
   return card;
  }));
 }

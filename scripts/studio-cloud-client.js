@@ -360,7 +360,7 @@ document.addEventListener('change',async e=>{
 },true);
 $('workspace-dialog').addEventListener('cancel',e=>{if(studioBusy)e.preventDefault()});
 // Workflows: a linear step list. Conditions and approvals can jump ahead or stop. Nothing is published.
-pages.splice(4,0,['Workflows','⇄','Automate reviews and drafts. Nothing is published.']);
+pages.splice(4,0,['Workflows','⇄','Automate reviews and drafts.']);
 names.Workflows=routeNames.Workflows='Workflows';routeNames.Workflows='workflows';
 glyphs.Workflows='<circle cx="6" cy="6" r="2"/><circle cx="18" cy="18" r="2"/><path d="M8 6h6a4 4 0 0 1 4 4v6"/>';
 const stepTypes={condition:'Only continue if…',approval:'Ask for approval',notify:'Add a note to the inbox',message:'Write a message','draft-plan':'Save as a draft post'};

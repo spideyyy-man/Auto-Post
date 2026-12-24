@@ -61,6 +61,8 @@ try{
 
  await nav('Settings');await page.click('.swatch[data-id=ocean]');await page.waitForFunction(()=>document.documentElement.dataset.theme==='ocean');await page.click('.swatch[data-id=system]');await page.waitForFunction(()=>!document.documentElement.dataset.theme);
  await nav('Workflows');await page.keyboard.press('?');await page.waitForSelector('text=Go to a page, in menu order');await page.keyboard.press('Escape');await closed();
+ await page.keyboard.press('Control+k');await page.keyboard.press('ArrowDown');await page.waitForFunction(()=>document.activeElement?.dataset.commandPage==='Overview');await page.keyboard.press('Escape');await closed();
+ await page.click('#bell');await page.keyboard.press('Escape');await closed();await page.keyboard.press('Control+k');await page.waitForFunction(()=>!document.querySelector('#workspace-dialog').classList.contains('panel'));await page.keyboard.press('Escape');await closed();
  await page.click('[data-act=new-flow]');await shot('workflow-builder');await save();await closed();
  await page.selectOption('[data-run=workflow]',{index:1});await page.selectOption('[data-run=reference]',{index:1});
  await page.click('[data-act=run-flow]');await page.click('[data-act=run-approve]');

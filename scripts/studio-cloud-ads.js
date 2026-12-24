@@ -197,6 +197,6 @@ document.addEventListener('click',async e=>{
   adsBusy=false;drawAds();
  }
 },true);
-pages.splice(pages.findIndex(p=>p[0]==='Analytics'),0,['Ads','◎','Plan Meta ads. Nothing is sent to Meta and no money is spent.']);
+pages.splice(pages.findIndex(p=>p[0]==='Analytics'),0,['Ads','◎','Plan campaigns, ad copy and budgets.']);
 names.Ads=routeNames.Ads='Meta ads';routeNames.Ads='ads';
 glyphs.Ads='<path d="M4 10v4h3l8 4V6l-8 4H4Z"/><path d="M18 9a4 4 0 0 1 0 6"/>';
