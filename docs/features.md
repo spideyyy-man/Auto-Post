@@ -4,7 +4,8 @@ Start the app with `start-local.cmd` and open http://127.0.0.1:4600. Everything 
 The app has no password: anyone who can use this computer can use it.
 
 ## Keyboard and appearance
-Press **?** for keyboard shortcuts. Settings, Appearance, chooses light, dark or the computer's setting. The desktop app
+Press **?** for keyboard shortcuts. Settings, Appearance, offers nine themes, including
+automatic, and can switch off the moving backgrounds. The desktop app
 reopens at the same size, position and brand. Movement is left out when Windows animations are switched off.
 
 ## Brands

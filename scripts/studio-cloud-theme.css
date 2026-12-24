@@ -291,3 +291,42 @@ dialog.instant,dialog.instant::backdrop{animation:none!important;transition:none
  details::details-content{block-size:0;overflow:clip;transition:block-size 220ms var(--ease-out),content-visibility 220ms allow-discrete}
  details[open]::details-content{block-size:auto}
 }
+
+/* Coloured themes: four seeds each, and everything else is mixed from them. */
+html[data-theme=midnight]{--bg:#0b0d17;--panel:#141828;--text:#e9ebfa;--accent:#a5adff}
+html[data-theme=ocean]{--bg:#07161c;--panel:#0e232c;--text:#e3f4f8;--accent:#67d3e8}
+html[data-theme=ember]{--bg:#17100c;--panel:#231914;--text:#f7ebe4;--accent:#ffab7a}
+html[data-theme=paper]{--bg:#f7f2e8;--panel:#fffdf8;--text:#2b2620;--accent:#8a4b23}
+html[data-theme=sakura]{--bg:#fbf1f4;--panel:#fffafb;--text:#2e2126;--accent:#a3325f}
+html[data-theme=lavender]{--bg:#f4f2fb;--panel:#fdfcff;--text:#24202f;--accent:#5b45b0}
+html[data-theme]{--panel2:color-mix(in srgb,var(--panel),var(--text) 6%);--surface-raised:var(--panel);--surface-subtle:var(--panel2);
+ --line:color-mix(in srgb,var(--panel),var(--text) 15%);--component-border:var(--line);--control-border:color-mix(in srgb,var(--panel),var(--text) 45%);
+ --muted:color-mix(in srgb,var(--text),var(--bg) 26%);--rail:color-mix(in srgb,var(--panel),var(--accent) 45%);
+ --action-primary:var(--accent);--action-hover:color-mix(in srgb,var(--accent),var(--text) 18%);--action-active:color-mix(in srgb,var(--accent),var(--text) 30%);
+ --action-soft:color-mix(in srgb,var(--panel),var(--accent) 14%);--action-soft-hover:color-mix(in srgb,var(--panel),var(--accent) 24%);
+ --selected-border:color-mix(in srgb,var(--panel),var(--accent) 70%);--focus-ring:var(--accent)}
+html[data-theme] body{background:radial-gradient(90rem 32rem at 75% -10rem,color-mix(in srgb,var(--accent) 22%,transparent),transparent 70%),var(--bg);background-attachment:fixed}
+html[data-theme] .shell>aside{background:color-mix(in srgb,var(--panel) 65%,var(--bg))}
+html[data-theme] .hero{background:radial-gradient(28rem 20rem at 85% 20%,color-mix(in srgb,var(--accent) 30%,transparent),transparent 70%),var(--panel2)}
+html[data-theme] :is(.empty,.day,.summary){background:var(--panel2)}
+html[data-theme] .day.today{background:var(--action-soft)}
+html[data-theme] .brandmark{background:var(--action-primary);color:var(--panel)}
+html[data-theme] .hero-art .orbit{border-color:var(--rail)}
+html[data-theme] .hero-art .sheet{background:var(--panel);border-color:var(--line);box-shadow:10px 15px 0 var(--action-soft-hover)}
+html[data-theme] .hero-art .sheet i{background:var(--rail)}
+html[data-theme] .hero-art .sheet .mark{color:var(--accent)}
+html[data-theme] .hero-art .chip{background:var(--panel);border-color:var(--line)}
+
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr));gap:var(--space-2)}
+.swatch{display:flex;align-items:center;gap:.6rem;justify-content:flex-start}
+.swatch span{flex:none;width:1.6rem;height:1.6rem;border-radius:50%;background:var(--sw-bg);box-shadow:inset 0 0 0 .42rem transparent,0 0 0 1px var(--control-border);position:relative}
+.swatch span::after{content:'';position:absolute;inset:.45rem;border-radius:50%;background:var(--sw-ink)}
+.swatch[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+
+#sky{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none;mask-image:linear-gradient(transparent 170px,#000 320px)}
+#sky span::after{content:attr(data-text)}#sky.idle span{animation-play-state:paused}
+#sky span{position:absolute;top:100%;padding:calc(.55rem*var(--size)) calc(.9rem*var(--size));border-radius:12px;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent);font-size:calc(.9rem*var(--size));white-space:nowrap;opacity:.38;animation:drift var(--time) var(--delay) linear infinite}
+@keyframes drift{from{transform:translate(0,0) rotate(var(--tilt))}50%{transform:translate(2.5rem,-55vh) rotate(calc(var(--tilt)*-1))}to{transform:translate(0,-115vh) rotate(var(--tilt))}}
+.flyer{position:fixed;left:0;top:0;z-index:30;width:180px;min-height:60px;display:grid;place-items:center;padding:.5rem .8rem;border-radius:14px;background:var(--action-primary);color:var(--panel);font-weight:650;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;box-shadow:var(--lift-high);pointer-events:none}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+@media(prefers-reduced-motion:reduce){#sky{display:none}}
