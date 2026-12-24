@@ -15,6 +15,7 @@ run(`
 assert.equal(page,'Calendar');assert.equal(routeFromHash('#unknown'),'Overview');assert.equal(routeFromHash('#create'),'Create Post');
 addEntry('account','Test LinkedIn','LinkedIn');addEntry('account','Test YouTube','YouTube');addEntry('reference','One');addEntry('reference','Two');
 const [a,b]=state.accounts.map(x=>x.id),[r1,r2]=state.library.map(x=>x.id);
+goto('Create Post');goto('Settings');assert(!$('view').innerHTML.includes('Resume post'));
 goto('Create Post');draft.targets=[a,b];assert(advanceStep('next'));draft.shared=r1;assert(advanceStep('next'));draft.time='2099-03-10T10:00';
 goto('Settings');assert($('view').innerHTML.includes('Resume post'));
 goto('Create Post');assert.equal(step,2);assert.equal(draft.time,'2099-03-10T10:00');assert.equal(draft.targets.length,2);

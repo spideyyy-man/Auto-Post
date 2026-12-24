@@ -34,7 +34,7 @@ const reminderNotes={unsupported:'This browser cannot show desktop notifications
 function reminderCard(){
  const s=reminderState(),leads=[[0,'When the post is due'],[5,'5 minutes before'],[10,'10 minutes before'],[15,'15 minutes before'],[30,'30 minutes before'],[60,'1 hour before'],[1440,'1 day before']];
  return '<h2>Reminders</h2><p>'+reminderNotes[s]+'</p>'+(s==='on'?'<div class="row"><button type="button" data-act="reminders-off">Turn off</button></div>':s==='off'?'<div class="row"><button type="button" class="primary" data-act="reminders-on">Turn on desktop notifications</button></div>':'')+
-  '<label>Remind me<select id="pref-reminder">'+cloudOptions(leads.map(([v,n])=>[String(v),n]),String(reminderLead()))+'</select></label><small>Notifications work only while this page is open. The tab title shows how many posts are due.</small>'+
+  '<label>Remind me<select id="pref-reminder">'+cloudOptions(leads.map(([v,n])=>[String(v),n]),String(reminderLead()))+'</select></label><small>'+(window.cosDesktop?'Notifications work while Content OS is running, even with its window closed.':'Notifications work only while this page is open. The tab title shows how many posts are due.')+'</small>'+
   '<h3>Phone or desktop calendar</h3><p class="muted">For reminders with the app closed, download the calendar file and import it. It is a copy of what is scheduled now: download it again after changes, and delete cancelled posts from your calendar yourself.</p><div class="row"><button type="button" data-act="calendar-file">Download calendar file (.ics)</button></div>';
 }
 const drawReminders=()=>{const card=$('reminder-card');if(card)card.innerHTML=reminderCard()};

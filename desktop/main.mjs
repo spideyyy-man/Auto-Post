@@ -33,7 +33,9 @@ async function services(){
 }
 
 function open(hidden){
- window=new BrowserWindow({width:1280,height:850,show:!hidden,autoHideMenuBar:true,title:'Content OS',icon:path.join(payload,'icon.png')});
+ window=new BrowserWindow({width:1280,height:850,show:!hidden,autoHideMenuBar:true,title:'Content OS',icon:path.join(payload,'icon.png'),
+  // Reminders run in the page, so it must stay on time while hidden.
+  webPreferences:{backgroundThrottling:false}});
  window.webContents.setWindowOpenHandler(({url})=>{outside(url);return {action:'deny'}});
  window.webContents.on('will-navigate',(e,url)=>{if(!url.startsWith(HOME+'/')){e.preventDefault();outside(url)}});
  // Closing only hides, so planned posts and timed workflows keep running.

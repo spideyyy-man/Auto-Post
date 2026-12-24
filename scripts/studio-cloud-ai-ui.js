@@ -56,10 +56,11 @@ function aiPanel(d){
  return '<details class="ai-help"'+(aiOpen?' open':'')+'><summary>Write with AI</summary><div class="stack" id="ai-panel">'+aiPanelBody(d)+'</div></details>';
 }
 // Claude through MCP: the user's own app and subscription do the writing. Only the local server knows the path.
-function mcpSnippets({script,port}){
- const env=port?{env:{COS_LOCAL_PORT:String(port)}}:{};
- return {code:'claude mcp add --scope user '+(port?'--env COS_LOCAL_PORT='+port+' --transport stdio ':'')+'content-os -- node "'+script+'"',
-  desktop:JSON.stringify({mcpServers:{'content-os':{command:'node',args:[script],...env}}},null,2)};
+// command is the desktop app's own program, which runs the script as Node so none has to be installed.
+function mcpSnippets({script,port,command}){
+ const vars=Object.entries({...(port&&{COS_LOCAL_PORT:String(port)}),...(command&&{ELECTRON_RUN_AS_NODE:'1'})});
+ return {code:'claude mcp add --scope user '+vars.map(([k,v])=>'--env '+k+'='+v+' ').join('')+(vars.length?'--transport stdio ':'')+'content-os -- '+(command?'"'+command+'"':'node')+' "'+script+'"',
+  desktop:JSON.stringify({mcpServers:{'content-os':{command:command||'node',args:[script],...(vars.length&&{env:Object.fromEntries(vars)})}}},null,2)};
 }
 function mcpCard(){
  const title='<h2>Use your Claude subscription</h2><p class="muted">Claude Desktop or Claude Code can read your plans and save drafts here. It cannot approve, delete or publish.</p>';

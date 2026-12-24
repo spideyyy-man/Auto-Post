@@ -4,7 +4,8 @@ Your own Claude subscription does the writing; this app only gives Claude a few 
 library, plans and due posts, and create or edit content drafts. It cannot approve, schedule, delete, mark as
 posted or publish.
 
-The app must be running (`start-local.cmd`). Node 22 or newer must be installed.
+The app must be running. The desktop app needs nothing else; with `start-local.cmd`, Node 22 or newer must be installed
+and the snippets below apply.
 
 Settings in the app shows these two snippets with the path on your computer already filled in.
 

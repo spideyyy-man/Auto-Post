@@ -24,7 +24,7 @@ const aiStore={
 };
 // Shown in Settings so the user can copy it into Claude.
 // In a container the path on the user's computer is passed in.
-const mcp={script:process.env.COS_MCP_SCRIPT||fileURLToPath(new URL('./mcp-server.mjs',import.meta.url)),...(port!==4600&&{port})};
+const mcp={script:process.env.COS_MCP_SCRIPT||fileURLToPath(new URL('./mcp-server.mjs',import.meta.url)),...(port!==4600&&{port}),...(process.env.COS_DESKTOP&&{command:process.execPath})};
 const brands=createBrands(file),served=new Map(),posting=createPosting({brands});
 const connections=createConnections({brands,posting,waFile:path.join(path.dirname(file),'whatsapp-settings.json')});
 // Read once, so a damaged data file stops the start instead of showing an empty workspace.

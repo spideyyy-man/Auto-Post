@@ -152,7 +152,7 @@ settings=()=>{
  const list=[...new Set(state.accounts.map(a=>a.platform))].sort().map(p=>{
   const mine=state.accounts.filter(a=>a.platform===p);
   return '<h3>'+esc(p)+'</h3>'+[...new Set(mine.map(a=>a.group||''))].sort().map(g=>(g?'<small>Group: '+esc(g)+'</small>':'')+mine.filter(a=>(a.group||'')===g).sort((a,b)=>a.label.localeCompare(b.label)).map(row).join('')).join('');
- }).join('')||empty('Add an account to start planning. Live account connections are not available yet.');
+ }).join('')||empty('Add an account to start planning.');
  const session=window.cosLocal
   ?'<section class="card stack" style="margin-top:16px"><h2>Backup</h2><p class="muted">Your work is stored only on this computer. Keep a copy somewhere else.</p><div class="row">'+button('download-backup','','Download backup')+'</div><form id="restore-form" class="stack"><label>Restore from a backup file<input type="file" id="restore-file" accept=".json,application/json" required></label><div class="row"><button type="submit">Restore from backup</button></div></form></section>'
   :'<div class="card row between" style="margin-top:16px"><span class="muted">Signed in to your private workspace.</span><button type="button" data-act="sign-out">Sign out</button></div>';
@@ -199,7 +199,7 @@ composer=()=>{
  }
  return (d.editing?'<p class="tag warn" style="margin-bottom:12px">Editing a saved plan. Approved plans return to review.</p>':'')+html;
 };
-function planError(at){return !Number.isSafeInteger(at)||at<Date.now()+900000?'Choose times at least 15 minutes from now ('+userZone()+').':''}
+function planError(at){return !Number.isSafeInteger(at)?'Choose a date and time.':at<Date.now()+900000?'Choose times at least 15 minutes from now ('+userZone()+').':''}
 savePlan=async()=>{
  if(!draft?.targets.length)return notify('Choose at least one account.');
  const d=draft,current=d.editing&&state.plans.find(p=>p.id===d.editing);
