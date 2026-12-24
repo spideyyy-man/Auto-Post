@@ -1,5 +1,5 @@
 // The desktop app: runs the local server and the WhatsApp service inside this one program. No Docker, no Node.
-import {app,BrowserWindow,Tray,Menu,shell,dialog} from 'electron';
+import {app,BrowserWindow,Tray,Menu,shell,dialog,screen} from 'electron';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -32,15 +32,33 @@ async function services(){
  throw Error('The app did not start.');
 }
 
-function open(hidden){
- window=new BrowserWindow({width:1280,height:850,show:!hidden,autoHideMenuBar:true,title:'Content OS',icon:path.join(payload,'icon.png'),
+// Window size, position and the open brand are kept between starts.
+const placeFile=()=>path.join(app.getPath('userData'),'window.json');
+function savedPlace(){
+ try{
+  const p=JSON.parse(fs.readFileSync(placeFile(),'utf8')),b=p.bounds;
+  // A position on a screen that is no longer there is ignored.
+  const visible=b&&screen.getAllDisplays().some(({workArea:a})=>b.x<a.x+a.width-100&&b.x+b.width>a.x+100&&b.y>=a.y-20&&b.y<a.y+a.height-100);
+  return {...p,bounds:visible?b:{}};
+ }catch{return {bounds:{}}}
+}
+function savePlace(){
+ const brand=new URL(window.webContents.getURL()||HOME).searchParams.get('brand');
+ try{fs.writeFileSync(placeFile(),JSON.stringify({bounds:window.getNormalBounds(),max:window.isMaximized(),brand}))}catch(e){console.error('Window position not saved: '+e.message)}
+}
+
+async function open(hidden){
+ const place=savedPlace();
+ window=new BrowserWindow({width:1280,height:850,minWidth:380,minHeight:500,...place.bounds,show:false,autoHideMenuBar:true,title:'Content OS',icon:path.join(payload,'icon.png'),
   // Reminders run in the page, so it must stay on time while hidden.
   webPreferences:{backgroundThrottling:false}});
+ if(!hidden){if(place.max)window.maximize();else window.show()}
  window.webContents.setWindowOpenHandler(({url})=>{outside(url);return {action:'deny'}});
  window.webContents.on('will-navigate',(e,url)=>{if(!url.startsWith(HOME+'/')){e.preventDefault();outside(url)}});
  // Closing only hides, so planned posts and timed workflows keep running.
- window.on('close',e=>{if(!quitting&&!smoke){e.preventDefault();window.hide()}});
- return window.loadURL(HOME+'/');
+ window.on('close',e=>{if(!smoke)savePlace();if(!quitting&&!smoke){e.preventDefault();window.hide()}});
+ const brand=/^\w+$/.test(place.brand||'')&&await fetch(HOME+'/?brand='+place.brand).then(r=>r.ok,()=>false)?'?brand='+place.brand:'';
+ return window.loadURL(HOME+'/'+brand);
 }
 
 function trayMenu(){

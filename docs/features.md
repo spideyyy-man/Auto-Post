@@ -3,6 +3,10 @@
 Start the app with `start-local.cmd` and open http://127.0.0.1:4600. Everything is kept in the `data` folder.
 The app has no password: anyone who can use this computer can use it.
 
+## Keyboard and appearance
+Press **?** for keyboard shortcuts. Settings, Appearance, chooses light, dark or the computer's setting. The desktop app
+reopens at the same size, position and brand. Movement is left out when Windows animations are switched off.
+
 ## Brands
 The button at the top shows the open brand. Press it to switch, rename or add one (up to 20). Each brand has its own
 accounts, content, plans, media, posting connections and backup. What you had before is the first brand, and its

@@ -18,7 +18,8 @@ function openDialog(html,kind){
  $('workspace-dialog').classList.toggle('panel',kind==='inbox');
  if(!$('workspace-dialog').open)$('workspace-dialog').showModal();
 }
-$('workspace-dialog').addEventListener('close',()=>$('workspace-dialog').classList.remove('panel'));
+// Kept until the window has faded out, so the side panel does not jump to the middle while closing.
+$('workspace-dialog').addEventListener('close',()=>setTimeout(()=>{const d=$('workspace-dialog');if(!d.open)d.classList.remove('panel','instant')},160));
 const closeHead=title=>'<div class="row between"><h2 id="dialog-title">'+title+'</h2><button type="button" data-dialog-close>Close</button></div>';
 function openMore(){
  openDialog(closeHead('More')+'<div class="command-list">'+pages.filter(([p])=>!bottomTabs.includes(p)).map(([p])=>'<button data-command-page="'+esc(p)+'">'+glyph(p)+esc(names[p])+'</button>').join('')+'<button type="button" data-act="find-page">Find a page</button></div>','more');

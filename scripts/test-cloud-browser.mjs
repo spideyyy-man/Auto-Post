@@ -59,7 +59,8 @@ try{
  await page.waitForSelector('text=Editorial checklist score');await shot('analysis');
  await page.keyboard.press('Escape');await closed();
 
- await nav('Workflows');await page.click('[data-act=new-flow]');await shot('workflow-builder');await save();await closed();
+ await nav('Workflows');await page.keyboard.press('?');await page.waitForSelector('text=Go to a page, in menu order');await page.keyboard.press('Escape');await closed();
+ await page.click('[data-act=new-flow]');await shot('workflow-builder');await save();await closed();
  await page.selectOption('[data-run=workflow]',{index:1});await page.selectOption('[data-run=reference]',{index:1});
  await page.click('[data-act=run-flow]');await page.click('[data-act=run-approve]');
  await page.waitForSelector('text=No account is selected');await shot('workflow-run');
