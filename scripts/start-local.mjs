@@ -109,7 +109,7 @@ http.createServer(async(req,res)=>{
     // The version proves the confirmation showed the current post.
     if(sends&&b.version!==ws.row.version)return json(409,{error:'Workspace changed. Check the post and try again.'});
     const actions=whatsapp?{link:()=>connections.link(b.accept),unlink:connections.unlink,reminders:()=>connections.setReminders(b.on),groups:connections.groups,send:()=>connections.sendWhatsApp(brand,b)}
-     :{connect:()=>connections.connect(brand,b.key),disconnect:()=>connections.disconnect(brand),map:()=>connections.map(brand,b.account,b.channel),refresh:()=>connections.refresh(brand),
+     :{connect:()=>connections.connect(brand,b.key,b.server),signin:()=>connections.signIn(brand,b.integration),disconnect:()=>connections.disconnect(brand),map:()=>connections.map(brand,b.account,b.channel),refresh:()=>connections.refresh(brand),
        send:async()=>({result:await connections.send(brand,b.plan,b.account),...connections.view(brand)})};
     if(!Object.hasOwn(actions,b.action))return json(400,{error:'Unknown action.'});
     return json(200,await actions[b.action]());

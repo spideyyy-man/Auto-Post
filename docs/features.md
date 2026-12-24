@@ -3,6 +3,12 @@
 Start the app with `start-local.cmd` and open http://127.0.0.1:4600. Everything is kept in the `data` folder.
 The app has no password: anyone who can use this computer can use it.
 
+## Instagram, Facebook, YouTube and LinkedIn through Postiz
+Press **Connect** beside the account. The first time, choose where Postiz runs and paste its API key: **Postiz Cloud**
+(paid, with a 7-day trial), or your own server, entered as `https://your-domain/api`. Then press the sign-in button,
+approve on the platform, come back and press **Check again**. Posts sent this way go through that server. LinkedIn can
+also sign in directly with your own developer app (above).
+
 ## AI
 The AI page holds the AI connection (your own API key or Ollama) and the setup for Claude through MCP.
 

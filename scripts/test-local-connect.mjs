@@ -95,3 +95,38 @@ test('the sender caps all recipients together and accepts only numbers, groups a
  assert.deepEqual(sent,['911111111111@s.whatsapp.net','919876543210@s.whatsapp.net','123456789-123456@g.us']);
  assert.equal(jidOf('status@broadcast'),'');
 });
+
+test('a hosted Postiz gets the key only at its own address, and gives a sign-in link per platform',async()=>{
+ const s=setup(),seen=[];
+ const fetcher=async(url,options)=>{
+  seen.push({url,options});
+  if(url.endsWith('/integrations/connect'))return Response.json({url:'https://platform.postiz.com/integrations/connect/abc'});
+  return Response.json([]);
+ };
+ const connections=createConnections({brands:createBrands(path.join(s.dir,'workspace.json')),posting:createPosting({brands:createBrands(path.join(s.dir,'workspace.json'))}),waFile:path.join(s.dir,'wa.json'),env:{},fetcher});
+ await assert.rejects(connections.connect('main',KEY,'http://example.com'),/https/);assert.equal(seen.length,0);
+ await assert.rejects(connections.signIn('main','facebook'),/Connect Postiz/);
+ const view=await connections.connect('main',KEY,'https://api.postiz.com/');
+ assert.equal(view.web,'https://platform.postiz.com');assert.equal(seen[0].url,'https://api.postiz.com/public/v1/integrations');
+ assert.equal((await connections.signIn('main','instagram-standalone')).url,'https://platform.postiz.com/integrations/connect/abc');
+ assert.deepEqual(JSON.parse(seen.at(-1).options.body),{integration:'instagram-standalone'});assert.equal(seen.at(-1).options.headers.authorization,KEY);
+ await assert.rejects(connections.signIn('main','x'),/not offered/);
+ s.done();
+});
+
+test('a hosted Postiz takes Instagram pictures, which the one on this computer cannot',async()=>{
+ const s=setup();
+ s.run({type:'account',platform:'Instagram',label:'Insta'});
+ const account=s.ws.row.payload.accounts.at(-1).id,r=s.ws.row.payload.library[0];
+ s.run({type:'plan',mode:'shared',targets:[{account,reference:r.id,revision:r.revision}],at:s.at,when:'later',approval:false});
+ const plan=s.ws.row.payload.plans.at(-1).id;
+ const fetcher=async url=>Response.json(url.endsWith('/integrations')?[{id:'ig',name:'Insta',identifier:'instagram'}]:url.endsWith('/upload')?{id:'m',path:'https://uploads.postiz.com/x.png'}:[{integration:'ig',postId:'p'}]);
+ const brands=createBrands(path.join(s.dir,'workspace.json'));
+ const connections=createConnections({brands,posting:createPosting({brands}),waFile:path.join(s.dir,'wa.json'),env:{},fetcher,now:()=>start});
+ for(const [server,expected] of [['',null],['https://api.postiz.com','accepted']]){
+  await connections.connect('main',KEY,server);await connections.map('main',account,'ig');
+  if(expected)assert.equal((await connections.send('main',plan,account)).state,expected);
+  else await assert.rejects(connections.send('main',plan,account),/public web address/);
+ }
+ s.done();
+});

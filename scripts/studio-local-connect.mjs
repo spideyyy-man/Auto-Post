@@ -14,6 +14,14 @@ import {dueSlot} from './studio-cloud-workflow.mjs';
 import {writeJson} from './studio-local-brands.mjs';
 
 const DAY=86400000;
+// The sign-ins Postiz can start for us. Its own approved apps do the authorising.
+export const signInPlatforms=['linkedin','linkedin-page','facebook','instagram','instagram-standalone','youtube'];
+// HTTPS, or http on this computer only, so the key never crosses a network in the open.
+function address(value){
+ let u=null;try{u=new URL(value)}catch{}
+ if(!u||u.username||u.password||u.search||u.hash||!(u.protocol==='https:'||(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname))))fail('Enter the server address, starting with https://.');
+ return u.href.replace(/\/+$/,'');
+}
 const fail=(message,code=400)=>{throw Object.assign(Error(message),{code})};
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const readJson=(file,missing)=>fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):missing;
@@ -30,7 +38,8 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
  function publisher(ws,key){
   // Read and written without pausing, so one post cannot be claimed twice.
   const change=edit=>{const data=load(ws);const result=edit(data.ledger);store(ws,data);return result};
-  return createPostizPublisher({baseUrl,apiKey:key,fetcher,enabled:true,dryRun:false,trusted:['postiz'],media:true,ledger:{
+  const {server}=load(ws);
+  return createPostizPublisher({baseUrl:server||baseUrl,apiKey:key,fetcher,enabled:true,dryRun:false,trusted:['postiz'],media:true,ledger:{
    get:k=>load(ws).ledger[k],
    set:(k,v)=>change(l=>{if(v.state==='uncertain'&&l[k])return false;l[k]=v}),
    delete:k=>change(l=>{delete l[k]})
@@ -38,18 +47,39 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
  }
  function view(brand){
   const data=load(open(brand));
-  return {web,connected:!!data.key,channels:data.channels,map:data.map,sent:data.sent};
+  const site=!data.server?web:data.server==='https://api.postiz.com'?'https://platform.postiz.com':data.server.replace(/\/api$/,'');
+  return {web:site,server:data.server||'',connected:!!data.key,channels:data.channels,map:data.map,sent:data.sent};
  }
  async function channelsOf(ws,key){
   const r=await publisher(ws,key).listChannels();
   if(r.state!=='accepted')fail(r.detail+' Check that Postiz is running and the key is right.',502);
   return r.channels;
  }
- async function connect(brand,key){
+ // server is empty for the Postiz started beside the app. A key is only ever sent to the address it was entered with.
+ async function connect(brand,key,server=''){
   const ws=open(brand);
   if(typeof key!=='string'||!/^[\x21-\x7e]{8,500}$/.test(key))fail('Enter the API key from Postiz settings.');
-  const channels=await channelsOf(ws,key),data=load(ws);
-  store(ws,{...data,key,channels});return view(brand);
+  server=server?address(String(server).trim()):'';
+  const before=load(ws);
+  store(ws,{...before,server,key:'',channels:[],map:server===(before.server||'')?before.map:{}});
+  try{
+   const channels=await channelsOf(ws,key);
+   store(ws,{...load(ws),key,channels});
+  }catch(e){store(ws,before);throw e}
+  return view(brand);
+ }
+ // A link to Postiz's sign-in page for one platform, good for an hour.
+ async function signIn(brand,integration){
+  const ws=open(brand),data=load(ws);
+  if(!data.key)fail('Connect Postiz first.',409);
+  if(!signInPlatforms.includes(integration))fail('Sign-in is not offered for that platform.');
+  let link=null;
+  try{
+   const r=await fetcher((data.server||baseUrl).replace(/\/+$/,'')+'/public/v1/integrations/connect',{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),headers:{authorization:data.key,'content-type':'application/json'},body:JSON.stringify({integration})});
+   if(r.ok)link=new URL((await r.json()).url);
+  }catch{}
+  if(!link||!(link.protocol==='https:'||['localhost','127.0.0.1'].includes(link.hostname)&&link.protocol==='http:'))fail('Postiz did not give a sign-in link. Connect the channel inside Postiz, then press Check again.',502);
+  return {url:link.href};
  }
  // The send records are kept, so connecting again cannot send the same post twice.
  function disconnect(brand){const ws=open(brand);store(ws,{...load(ws),key:'',channels:[],map:{}});return view(brand)}
@@ -84,7 +114,7 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
    return {name:m.name,type:mediaTypes[m.id.split('.').pop()],bytes:()=>fs.readFileSync(file)};
   });
   // These fetch the file from a web address, which a file on this computer does not have.
-  if(assets.length&&/^(facebook|instagram|threads|tiktok|pinterest|slack)/.test(channel.platform)&&/^(localhost|127\.0\.0\.1|postiz)$/.test(new URL(baseUrl).hostname))
+  if(assets.length&&/^(facebook|instagram|threads|tiktok|pinterest|slack)/.test(channel.platform)&&/^(localhost|127\.0\.0\.1|postiz)$/.test(new URL(data.server||baseUrl).hostname))
    fail(account.platform+' needs pictures and video at a public web address, which this computer does not have. Post it by hand, or see docs/install.md.',409);
   const text=composeText(content,account.platform),at=Math.max(due,now()+60000);
   const settings={...platformSettings[channel.platform],...(channel.platform.startsWith('instagram')&&{post_type:'post'}),...(channel.platform==='youtube'&&{title:content.label.slice(0,100),type:'public'})};
@@ -211,5 +241,5 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
    const latest=settingsOf();latest.reminded[key]=now();writeJson(waFile,latest,0o600);
   }
  }
- return {view,connect,disconnect,map,send,refresh,whatsapp,link,unlink,setReminders,groups,sendWhatsApp,remind,runSchedules,sendSteps};
+ return {view,connect,signIn,disconnect,map,send,refresh,whatsapp,link,unlink,setReminders,groups,sendWhatsApp,remind,runSchedules,sendSteps};
 }

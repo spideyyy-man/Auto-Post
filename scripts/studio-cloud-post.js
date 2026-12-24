@@ -76,7 +76,7 @@ settings=()=>settingsBeforePosting()+'<section class="card stack" id="posting-ca
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b||b.disabled||!['post-connect','post-now','post-send','post-disconnect'].includes(b.dataset.act))return;
  e.preventDefault();e.stopImmediatePropagation();
- if(b.dataset.act==='post-connect'){const a=acct(b.dataset.account);return openDialog(closeHead('Connect '+esc(a.platform+' · '+a.label))+connectForm(a),'connect')}
+ if(b.dataset.act==='post-connect'){const a=acct(b.dataset.account);return openDialog(closeHead('Connect '+esc(a.platform+' · '+a.label))+connectForm(a)+(a.platform==='LinkedIn'?'<p class="muted">No developer app? Postiz can sign in for you instead.</p><div class="row"><button type="button" data-act="postiz-connect" data-account="'+esc(a.id)+'">Connect through Postiz</button></div>':''),'connect')}
  if(b.dataset.act==='post-now')return openPost(b.dataset.id,b.dataset.account);
  if(b.dataset.act==='post-send')return sendPost(b);
  if(!b.dataset.confirm){b.dataset.confirm='1';b.textContent='Confirm: forget sign-in';return}
@@ -123,7 +123,7 @@ setInterval(watchPosting,30000);
 // Settings is long, so its sections are one press away.
 const sections=[['posting-card','Direct posting'],['reminder-card','Reminders'],['slot-card','Posting times'],['media-card','Media'],['look-card','Appearance']];
 const settingsBeforeJumps=settings;
-settings=()=>(window.cosLocal?'<div class="row jump" role="group" aria-label="Settings sections">'+sections.filter(([id])=>!(window.cosDesktop&&id==='postiz-card')).map(([id,name])=>'<button type="button" data-jump="'+id+'">'+name+'</button>').join('')+'</div>':'')+settingsBeforeJumps();
+settings=()=>(window.cosLocal?'<div class="row jump" role="group" aria-label="Settings sections">'+sections.map(([id,name])=>'<button type="button" data-jump="'+id+'">'+name+'</button>').join('')+'</div>':'')+settingsBeforeJumps();
 document.addEventListener('click',e=>{
  const id=e.target.closest('button')?.dataset.jump;if(!id)return;
  e.preventDefault();e.stopImmediatePropagation();

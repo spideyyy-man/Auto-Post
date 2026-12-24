@@ -54,9 +54,14 @@ async function confirmSend(b){
   notify(whatsapp?result.detail:result.state==='accepted'?'Postiz accepted it. Publication is shown after it happens.':result.detail);
  }catch(err){$('dialog-error').textContent=err.message;b.textContent=label;b.disabled=false}
 }
+// The hosted service is paid; the same form takes a server of your own.
+const postizServers=()=>[...(window.cosDesktop?[]:[['','Postiz on this computer']]),['https://api.postiz.com','Postiz Cloud (paid, 7-day trial)'],['own','My own Postiz server']];
+const postizForm=()=>'<form class="stack" data-postiz-form><label>Where Postiz runs<select name="server" data-postiz-server>'+postizServers().map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('')+'</select></label>'+
+ '<label data-own hidden>Server address<input name="own" type="url" maxlength="300" placeholder="https://postiz.example.com/api"></label>'+
+ '<label>Postiz API key<input name="key" type="password" required autocomplete="off" maxlength="500"></label><small>In Postiz: Settings, Developers, Public API. Posts you send this way, with their pictures, go to that server.</small><p role="alert"></p><div class="row"><button type="submit" class="primary">Connect Postiz</button></div></form>';
 function postizCard(){
- const intro='<h2>Postiz</h2><p class="muted">Postiz posts to LinkedIn, X, Instagram, Facebook, YouTube and more. Connect the platforms inside Postiz, then paste its API key here (Postiz: Settings, Developers, Public API). <a href="'+esc(postizInfo.web||'http://localhost:4007')+'" target="_blank" rel="noopener">Open Postiz</a></p>';
- if(!postizInfo.connected)return intro+'<form class="stack" data-postiz-form><label>Postiz API key<input name="key" type="password" required autocomplete="off" maxlength="500"></label><p role="alert"></p><div class="row"><button type="submit" class="primary">Connect Postiz</button></div></form>';
+ const intro='<h2>Postiz</h2><p class="muted">Postiz signs in to Instagram, Facebook, YouTube, LinkedIn and more, and posts to them for you.'+(postizInfo.connected?' <a href="'+esc(postizInfo.web)+'" target="_blank" rel="noopener">Open Postiz</a>':'')+'</p>';
+ if(!postizInfo.connected)return intro+postizForm();
  const rows=state.accounts.map(a=>{
   const fit=postizInfo.channels.filter(c=>!c.disabled&&c.platform.replace(/[^a-z]/g,'').replace(/(?<=.)(standalone|page)$/,'')===a.platform.toLowerCase().replace(/[^a-z]/g,''));
   return '<label>'+esc(a.platform+' · '+a.label)+'<select data-postiz-map="'+esc(a.id)+'"><option value="">Not through Postiz</option>'+fit.map(c=>'<option value="'+esc(c.id)+'" '+(postizInfo.map[a.id]===c.id?'selected':'')+'>'+esc(c.name)+' ('+esc(c.platform)+')</option>').join('')+'</select></label>';
@@ -85,7 +90,7 @@ function watchWhatsApp(){
 }
 sections.splice(1,0,['postiz-card','Postiz'],['whatsapp-card','WhatsApp']);
 const settingsBeforeConnect=settings;
-settings=()=>settingsBeforeConnect()+(window.cosLocal?(window.cosDesktop?'':'<section class="card stack" id="postiz-card" style="margin-top:16px">'+postizCard()+'</section>')+'<section class="card stack" id="whatsapp-card" style="margin-top:16px">'+waCard()+'</section>':'');
+settings=()=>settingsBeforeConnect()+(window.cosLocal?'<section class="card stack" id="postiz-card" style="margin-top:16px">'+postizCard()+'</section>'+'<section class="card stack" id="whatsapp-card" style="margin-top:16px">'+waCard()+'</section>':'');
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button'),act=b?.dataset.act;
  if(!b||b.disabled||!/^(postiz|wa)-/.test(act||''))return;
@@ -93,6 +98,20 @@ document.addEventListener('click',async e=>{
  if(act==='postiz-open')return openPostizSend(b.dataset.id,b.dataset.account);
  if(act==='wa-open')return openWhatsAppSend(b.dataset.id,b.dataset.account);
  if(act==='postiz-send'||act==='wa-send')return confirmSend(b);
+ if(['postiz-connect','postiz-signin','postiz-use','postiz-check'].includes(act)){
+  const {account}=b.dataset;
+  if(act==='postiz-connect')return openPostizConnect(account);
+  b.disabled=true;
+  try{
+   if(act==='postiz-use')return await usePostizChannel(account,$('postiz-pick').value);
+   if(act==='postiz-signin')return openPostizConnect(account,(await connectRequest('/api/postiz',{action:'signin',integration:b.dataset.integration})).url);
+   await postizRequest({action:'refresh'});
+   const a=acct(account),free=postizInfo.channels.filter(c=>!c.disabled&&sameAs(c,a)&&!Object.values(postizInfo.map).includes(c.id));
+   if(free.length===1)return await usePostizChannel(account,free[0].id);
+   openPostizConnect(account);if(!free.length)$('dialog-error').textContent='Postiz has no new '+a.platform+' account yet. Finish the sign-in, then check again.';
+  }catch(err){b.disabled=false;const box=$('dialog-error');if(box)box.textContent=err.message;else notify(err.message)}
+  return;
+ }
  if((act==='postiz-disconnect'||act==='wa-unlink')&&!b.dataset.confirm){b.dataset.confirm='1';b.textContent='Confirm';return}
  try{
   if(act==='wa-link'){if(!$('wa-accept').checked)return notify('Tick the box to accept the risk first.');await waRequest({action:'link',accept:true});drawCard('whatsapp-card',waCard);return watchWhatsApp()}
@@ -111,9 +130,40 @@ document.addEventListener('submit',async e=>{
  if(!e.target.matches?.('[data-postiz-form]'))return;
  e.preventDefault();e.stopImmediatePropagation();
  const form=e.target;
- try{await postizRequest({action:'connect',key:form.elements.key.value.trim()});form.reset();drawCard('postiz-card',postizCard);notify('Connected. Now choose a channel for each account.')}
+ try{const server=form.elements.server.value;await postizRequest({action:'connect',key:form.elements.key.value.trim(),server:server==='own'?form.elements.own.value.trim():server});const account=form.dataset.account;form.reset();await studioRequest();render();notify('Postiz connected.');if(account)openPostizConnect(account)}
  catch(err){form.querySelector('[role=alert]').textContent=err.message}
 },true);
+// Accounts that Postiz can sign in to get a Connect button on their own row.
+const postizSignIns={LinkedIn:[['linkedin','Sign in to LinkedIn'],['linkedin-page','Sign in for a company page']],Facebook:[['facebook','Sign in to Facebook']],
+ Instagram:[['instagram-standalone','Sign in to Instagram'],['instagram','Through a Facebook page']],YouTube:[['youtube','Sign in to YouTube']]};
+const sameAs=(c,a)=>c.platform.replace(/[^a-z]/g,'').replace(/(?<=.)(standalone|page)$/,'')===a.platform.toLowerCase().replace(/[^a-z]/g,'');
+const throughPostiz=a=>postizInfo.map[a.id]&&postizInfo.channels.find(c=>c.id===postizInfo.map[a.id]);
+const noteBeforePostiz=connectionNote,buttonBeforePostiz=connectionButton;
+connectionNote=a=>{
+ const channel=throughPostiz(a);
+ if(channel)return 'Connected through Postiz: '+esc(channel.name);
+ return window.cosLocal&&postizSignIns[a.platform]&&!postInfo.connections[a.id]?'Not connected':noteBeforePostiz(a);
+};
+connectionButton=a=>{
+ if(throughPostiz(a))return '';
+ // LinkedIn keeps the app's own sign-in; its window offers Postiz as well.
+ if(a.platform!=='LinkedIn'&&window.cosLocal&&postizSignIns[a.platform])return button('postiz-connect','','Connect','primary','data-account="'+esc(a.id)+'" aria-label="Connect '+esc(a.label)+'"');
+ return buttonBeforePostiz(a);
+};
+function openPostizConnect(accountId,link){
+ const a=acct(accountId);if(!a)return;
+ const head=closeHead('Connect '+esc(a.platform+' · '+a.label));
+ if(!postizInfo.connected)return openDialog(head+'<p>'+esc(a.platform)+' is connected through Postiz. Connect Postiz once and it covers all your accounts.</p>'+postizForm().replace('data-postiz-form','data-postiz-form data-account="'+esc(a.id)+'"'),'connect');
+ const found=postizInfo.channels.filter(c=>!c.disabled&&sameAs(c,a));
+ openDialog(head+(found.length?'<label>Signed in already. Which one is this account?<select id="postiz-pick">'+found.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('')+'</select></label><div class="row"><button type="button" class="primary" data-act="postiz-use" data-account="'+esc(a.id)+'">Use this one</button></div>':'')+
+  '<p class="muted">Sign in on Postiz\'s page, then come back and press Check again.</p><div class="row">'+
+  (link?'<a class="signin" target="_blank" rel="noopener" href="'+esc(link)+'">Open sign-in page</a>':(postizSignIns[a.platform]||[]).map(([id,name])=>'<button type="button" data-act="postiz-signin" data-integration="'+id+'" data-account="'+esc(a.id)+'">'+name+'</button>').join(''))+
+  '<button type="button" data-act="postiz-check" data-account="'+esc(a.id)+'">Check again</button></div><p id="dialog-error" role="alert"></p>','connect');
+}
+async function usePostizChannel(account,channel){
+ await postizRequest({action:'map',account,channel});$('workspace-dialog').close();await studioRequest();render();notify('Connected. Nothing is posted until you send it.');
+}
+document.addEventListener('change',e=>{if(e.target.matches?.('[data-postiz-server]'))e.target.form.querySelector('[data-own]').hidden=e.target.value!=='own'});
 const studioBeforeConnect=window.startCloudStudio;
 window.startCloudStudio=async()=>{
  const result=await studioBeforeConnect();
