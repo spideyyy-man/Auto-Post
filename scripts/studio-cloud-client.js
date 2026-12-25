@@ -340,7 +340,9 @@ document.addEventListener('submit',async e=>{
  if(!dialogContext)return;
  const c=dialogContext,label=$('entry-name').value;
  const result=await studioRequest({type:c.kind,label,platform:c.platform});
- if(result){$('workspace-dialog').close();if(c.kind==='reference'&&draft&&page==='Create Post'&&draft.mode==='shared'){const last=state.library.filter(r=>!r.id.startsWith('gallery:')).at(-1);if(last)draft.shared=last.id;render()}notify('Saved to your workspace.')}
+ if(result){$('workspace-dialog').close();if(c.kind==='reference'&&draft&&page==='Create Post'&&draft.mode==='shared'){const last=state.library.filter(r=>!r.id.startsWith('gallery:')).at(-1);if(last)draft.shared=last.id;render()}notify('Saved to your workspace.');
+  // Straight on to signing in, when the app can post there.
+  const added=c.kind==='account'&&state.accounts.at(-1);if(added&&connectionButton(added))openConnect(added.id)}
 },true);
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b||b.disabled)return;

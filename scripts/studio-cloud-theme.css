@@ -244,7 +244,18 @@ dialog .catalog-grid{grid-template-columns:minmax(0,1fr)}
 .brand-link{display:inline-flex;align-items:center;min-height:2.5rem}
 .jump{margin-bottom:var(--space-4)}
 .post-account{border-top:1px solid var(--line);padding-top:var(--space-3)}
-.post-account summary{min-height:2.5rem;line-height:2.5rem;cursor:pointer}
+/* Sign-in steps */
+#dialog-content [data-post-form] [role=alert]:empty{display:none}#dialog-content [data-post-form] [role=alert]{color:var(--danger,inherit);font-weight:600}
+#dialog-content>[data-post-form]>.row:has(>button.primary):not(:last-child){padding-bottom:var(--space-3);bottom:0}
+.setup{list-style:none;counter-reset:step;margin:0;padding:0;display:grid;gap:var(--space-3)}
+.setup li{counter-increment:step;display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-3);line-height:1.5}
+.setup li::before{content:counter(step);display:grid;place-items:center;width:1.7rem;height:1.7rem;border-radius:50%;background:var(--action-soft);color:var(--text);font-size:.85rem;font-weight:700}
+.copy-line{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin-top:var(--space-2)}
+.copy-line code{flex:1 1 12rem;min-width:0;padding:.5rem .7rem;border-radius:var(--radius-control);background:var(--surface-subtle);font-size:.85rem;overflow-wrap:anywhere}
+.copy-line button{min-height:2.5rem}
+.waiting::before{content:'';display:inline-block;width:.6rem;height:.6rem;margin-right:.6rem;border-radius:50%;background:var(--accent)}
+@media (prefers-reduced-motion:no-preference){.waiting::before{animation:waiting 1.4s var(--ease-out) infinite alternate}}
+@keyframes waiting{from{opacity:.25;scale:.8}}
 [data-brand-form]+[data-brand-form]{margin-top:var(--space-4)}
 #posting-card,#reminder-card,#slot-card,#ai-card,#media-card{scroll-margin-top:var(--space-4)}
 /* The page title keeps its width; the buttons move under it when they do not fit. */

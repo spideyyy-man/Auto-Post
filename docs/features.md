@@ -5,7 +5,9 @@ The app has no password: anyone who can use this computer can use it.
 
 ## Facebook, Instagram and YouTube
 Built into the app: no Docker and no Postiz. Each needs your own developer app once; press **Connect** beside the
-account and the window lists the steps. Meta apps in development mode work for their own admins without review.
+account and the window lists the steps with links. The keys are kept on this computer (encrypted by the desktop app)
+and serve every account and brand, so the next sign-in is one press; Facebook and Instagram share one Meta app. For
+YouTube, choose the file Google lets you download. With several Pages, the browser asks which one. Meta apps in development mode work for their own admins without review.
 Instagram needs a Business or Creator account linked to a Facebook Page. YouTube takes one video per post.
 
 **Through Postiz instead** (optional): the same window has **Connect through Postiz**, for Postiz Cloud or your own
@@ -42,7 +44,7 @@ press **Post now** and confirm, or switch on automatic posting.
 | --- | --- | --- |
 | LinkedIn profile | Your own free LinkedIn developer app (see below) | 3000 characters; up to 9 pictures; no video; company pages are not supported |
 | Bluesky | Handle and an app password (never your account password) | 300 characters; 4 pictures of 2 MB, or 1 MP4 |
-| Mastodon | Server name and an access token with `write:statuses` and `write:media` | 4 files; your server sets sizes and length |
+| Mastodon | Your server's name; you sign in there, with nothing to set up | 4 files; your server sets sizes and length |
 | Telegram channel | Bot token from @BotFather; the bot must be a channel administrator | 4096 characters, 1024 with media; pictures 10 MB, video 50 MB |
 | Discord | A channel webhook address | 2000 characters; 10 MB of files; mentions do not ping |
 

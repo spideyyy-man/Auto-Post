@@ -48,7 +48,8 @@ function serve(id){
  served.set(id,entry);return entry;
 }
 // The return page of a sign-in, shown in the browser.
-const signInPage=(ok,message)=>'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Content OS</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1411;color:#e8efe9;font:1.05rem/1.6 system-ui,sans-serif}main{max-width:26rem;margin:1.5rem;padding:2rem;border:1px solid #2f3b33;border-radius:20px;background:#171e1a;text-align:center}b{display:block;font-size:2.5rem;color:'+(ok?'#8fd0bb':'#f0b27f')+'}</style><main><b>'+(ok?'✓':'!')+'</b><p>'+message.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))+'</p></main>';
+const escapeHtml=text=>text.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const signInPage=(ok,message,pick='')=>'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Content OS</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1411;color:#e8efe9;font:1.05rem/1.6 system-ui,sans-serif}main{max-width:26rem;margin:1.5rem;padding:2rem;border:1px solid #2f3b33;border-radius:20px;background:#171e1a;text-align:center}b{display:block;font-size:2.5rem;color:'+(ok?'#8fd0bb':'#f0b27f')+'}a{display:block;margin-top:.6rem;padding:.8rem 1rem;border:1px solid #4a5c50;border-radius:12px;color:inherit;text-decoration:none;overflow-wrap:anywhere}a:hover,a:focus-visible{border-color:#8fd0bb;background:#1f2923}</style><main><b>'+(pick?'?':ok?'✓':'!')+'</b><p>'+escapeHtml(message)+'</p>'+pick+'</main>';
 const hosts=['127.0.0.1:'+port,'localhost:'+port];
 
 http.createServer(async(req,res)=>{
@@ -60,10 +61,13 @@ http.createServer(async(req,res)=>{
   const brand=String(req.headers['x-brand']||url.searchParams.get('brand')||'main'),current=serve(brand);
   if(!current)return json(404,{error:'This brand does not exist. Open the app again.'});
   // The platform sends the browser back here after sign-in. Only a state this server issued does anything.
-  if(/^\/oauth\/(linkedin|facebook|instagram|youtube)$/.test(route)&&req.method==='GET'){
-   let ok=true,message='Connected. You can close this tab and go back to Content OS.';
-   try{await posting.finishSignIn(Object.fromEntries(url.searchParams))}catch(e){ok=false;message=e.code===400?e.message:'Sign-in failed. Press Connect again.'}
-   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});return res.end(signInPage(ok,message));
+  if(/^\/oauth\/(linkedin|facebook|instagram|youtube|mastodon)$/.test(route)&&req.method==='GET'){
+   let ok=true,message='Connected. You can close this tab and go back to Content OS.',pick='';
+   try{
+    const more=await posting.finishSignIn(Object.fromEntries(url.searchParams));
+    if(more){message='Which one should this account post to?';pick=more.choices.map((name,i)=>'<a href="?state='+more.state+'&amp;choice='+i+'">'+escapeHtml(name)+'</a>').join('')}
+   }catch(e){ok=false;message=e.code===400?e.message:'Sign-in failed. Press Connect again.'}
+   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});return res.end(signInPage(ok,message,pick));
   }
   if(route.startsWith('/api/media'))return await current.media(req,res);
   const restore=route==='/api/restore';
@@ -89,9 +93,10 @@ http.createServer(async(req,res)=>{
     const b=body();
     if(b.action==='connect'||b.action==='oauth-start'){
      if(connections.view(brand).map[b.account])return json(409,{error:'This account posts through Postiz. Remove its Postiz channel first.'});
-     if(b.action==='oauth-start')return json(200,{authorize:posting.startSignIn(brand,b.account,b.fields,'http://localhost:'+port+'/oauth'),...posting.view(brand)});
+     if(b.action==='oauth-start')return json(200,{authorize:await posting.startSignIn(brand,b.account,b.fields,'http://localhost:'+port+'/oauth'),...posting.view(brand)});
      return json(200,posting.connect(brand,b.account,b.fields));
     }
+    if(b.action==='forget-app')return json(200,posting.forgetApp(brand,b.account));
     if(b.action==='disconnect')return json(200,posting.disconnect(brand,b.account));
     if(b.action==='auto')return json(200,posting.setAuto(brand,b.account,b.on));
     if(b.action!=='send'||b.confirm!==true)return json(400,{error:'Unknown posting action.'});

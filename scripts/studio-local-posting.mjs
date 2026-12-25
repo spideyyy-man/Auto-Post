@@ -98,16 +98,25 @@ const metaSignIn=(scope,pick)=>({
   // Page tokens taken from a long-lived user token do not expire on a timer.
   const long=(await urlEncoded(ctx,GRAPH+'oauth/access_token',{...app,grant_type:'fb_exchange_token',fb_exchange_token:short})).data?.access_token;
   const pages=(await read(ctx,GRAPH+'me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&limit=100',long))?.data??[];
-  return pick(pages,s.pageName);
+  return pick(pages);
  }
 });
-function onePage(pages,wanted,what){
- const found=wanted?pages.filter(p=>String(p.name).toLowerCase()===wanted.toLowerCase()):pages;
- if(found.length===1)return found[0];
+// One connection for each Page. With several, the return page asks which.
+function perPage(pages,what,connection){
  if(!pages.length)fail('No '+what+' was found. Allow your Page on the Facebook screen, then connect again.');
- fail('Type the Page name exactly, then connect again. Found: '+pages.map(p=>String(p.name).slice(0,60)).slice(0,10).join(', ')+'.');
+ return pages.map(connection);
 }
 const GOOGLE_TOKEN='https://oauth2.googleapis.com/token';
+const mastodonScope='read:accounts write:statuses write:media';
+export function mastodonServer(instance){
+ instance=String(instance??'').trim().replace(/^@?[^@/\s]+@/,'');
+ let url=null;try{url=new URL(/^https?:/i.test(instance)?instance:'https://'+instance)}catch{}
+ const host=url?.hostname||'';
+ if(url?.protocol!=='https:'||url.username||url.password||url.port||net.isIP(host)||!/\.[a-z][a-z0-9-]+$/.test(host)||/\.(localhost|local|internal|lan|home|arpa)$/.test(host))fail('Enter your server, such as mastodon.social. It must be a public https address.');
+ return url.origin;
+}
+// Developer keys are typed once and serve every account and brand. Facebook and Instagram share one Meta app.
+const appOf={LinkedIn:'linkedin',Facebook:'meta',Instagram:'meta',YouTube:'google'};
 export const providers={
  LinkedIn:{
   connect(){fail('Use Sign in with LinkedIn to connect this account.')},
@@ -145,10 +154,7 @@ export const providers={
  Facebook:{
   connect(){fail('Use Sign in with Facebook to connect this account.')},
   label:c=>c.name,
-  signIn:metaSignIn('pages_show_list,pages_read_engagement,pages_manage_posts',(pages,wanted)=>{
-   const p=onePage(pages,wanted,'Facebook Page');
-   return {page:p.id,token:p.access_token,name:String(p.name).slice(0,100)};
-  }),
+  signIn:metaSignIn('pages_show_list,pages_read_engagement,pages_manage_posts',pages=>perPage(pages,'Facebook Page',p=>({page:p.id,token:p.access_token,name:String(p.name).slice(0,100)}))),
   problem({files}){
    if(files.some(isVideo)&&files.length>1)return 'Facebook takes one video, or up to 10 pictures, from here.';
    if(files.length>10)return 'Facebook takes up to 10 pictures from here.';
@@ -173,11 +179,10 @@ export const providers={
  Instagram:{
   connect(){fail('Use Sign in with Facebook to connect this account.')},
   label:c=>c.name,
-  signIn:metaSignIn('pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish',(pages,wanted)=>{
-   const p=onePage(pages.filter(p=>p.instagram_business_account),wanted,'Page with a linked Instagram Business or Creator account');
+  signIn:metaSignIn('pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish',pages=>perPage(pages.filter(p=>p.instagram_business_account),'Page with a linked Instagram Business or Creator account',p=>{
    const ig=p.instagram_business_account;
    return {ig:ig.id,page:p.id,token:p.access_token,name:'@'+String(ig.username||p.name).slice(0,100)};
-  }),
+  })),
   problem({text,files}){
    if(!files.length)return 'Instagram needs a picture or a video.';
    if([...text].length>2200)return 'Instagram allows 2200 characters.';
@@ -280,15 +285,25 @@ export const providers={
   }
  },
  Mastodon:{
-  connect({instance,token}){
-   instance=String(instance??'').trim();token=String(token??'').trim();
-   let url=null;try{url=new URL(/^https?:/i.test(instance)?instance:'https://'+instance)}catch{}
-   const host=url?.hostname||'';
-   if(url?.protocol!=='https:'||url.username||url.password||url.port||net.isIP(host)||!/\.[a-z][a-z0-9-]+$/.test(host)||/\.(localhost|local|internal|lan|home|arpa)$/.test(host))fail('Enter your server, such as mastodon.social. It must be a public https address.');
-   if(!/^[\w-]{20,200}$/.test(token))fail('Enter the access token of an application with write:statuses and write:media.');
-   return {instance:url.origin,token};
+  connect(){fail('Use Sign in with Mastodon to connect this account.')},
+  // A connection made with an access token by an earlier version has no name.
+  label:c=>c.name??new URL(c.instance).hostname,
+  signIn:{
+   // Every server hands out keys by itself, so there is nothing to set up first.
+   async register({instance},redirect,ctx){
+    const server=mastodonServer(instance);
+    const app=(await urlEncoded(ctx,server+'/api/v1/apps',{client_name:'Content OS',redirect_uris:redirect,scopes:mastodonScope})).data;
+    if(typeof app?.client_id!=='string'||typeof app.client_secret!=='string')fail('That server did not answer like a Mastodon server.');
+    return {instance:server,clientId:app.client_id,clientSecret:app.client_secret};
+   },
+   authorize:(s,state)=>s.instance+'/oauth/authorize?'+new URLSearchParams({response_type:'code',client_id:s.clientId,redirect_uri:s.redirect,state,scope:mastodonScope}),
+   async finish(code,s,ctx){
+    const token=(await urlEncoded(ctx,s.instance+'/oauth/token',{grant_type:'authorization_code',code,client_id:s.clientId,client_secret:s.clientSecret,redirect_uri:s.redirect})).data?.access_token;
+    const who=(await call(ctx,s.instance+'/api/v1/accounts/verify_credentials',{headers:{authorization:'Bearer '+token}})).data;
+    if(!token||!who?.username)fail('Mastodon did not complete the sign-in.');
+    return {instance:s.instance,token,name:'@'+String(who.username).slice(0,60)+'@'+new URL(s.instance).hostname};
+   }
   },
-  label:c=>new URL(c.instance).hostname,
   problem({files}){if(files.length>4)return 'Mastodon takes up to 4 files.'},
   async send(c,{text,files,key},ctx){
    const auth={authorization:'Bearer '+c.token},ids=[];
@@ -363,7 +378,7 @@ export function composeText(r,platform){
 }
 
 export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>new Promise(done=>setTimeout(done,ms))}){
- const sending=new Set(),signIns=new Map();let ticking=false;
+ const sending=new Set(),signIns=new Map(),problems=new Map();let ticking=false;
  const fileOf=ws=>path.join(ws.dir,'posting.json');
  // An unreadable file throws: starting over would forget what was already sent.
  const load=ws=>{
@@ -371,8 +386,12 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
   const data=JSON.parse(fs.readFileSync(fileOf(ws),'utf8'));return {...data,connections:unseal(data.connections,{})};
  };
  const store=(ws,data)=>writeJson(fileOf(ws),{...data,connections:seal(data.connections)},0o600);
+ // Sealed one by one, so keys that cannot be opened here do not take the others with them.
+ const appsFile=()=>path.join(open('main').dir,'developer-apps.json');
+ const readApps=()=>fs.existsSync(appsFile())?JSON.parse(fs.readFileSync(appsFile(),'utf8')):{};
+ const saveApp=(name,app)=>{const apps=readApps();if(app)apps[name]=seal(app);else delete apps[name];writeJson(appsFile(),apps,0o600)};
  // Encrypts what an earlier version saved as plain text.
- function protect(){for(const {id} of brands.list()){const ws=open(id);if(fs.existsSync(fileOf(ws))&&!JSON.parse(fs.readFileSync(fileOf(ws),'utf8')).connections?.sealed)store(ws,load(ws))}}
+ function protect(){for(const [name,app] of Object.entries(readApps()))if(!app.sealed)saveApp(name,app);for(const {id} of brands.list()){const ws=open(id);if(fs.existsSync(fileOf(ws))&&!JSON.parse(fs.readFileSync(fileOf(ws),'utf8')).connections?.sealed)store(ws,load(ws))}}
  const open=id=>brands.workspace(id)??fail('This brand does not exist.',404);
  const account=(ws,id)=>ws.row.payload.accounts.find(a=>a.id===id)??fail('Account no longer exists.',409);
  const connectionFor=(data,a)=>Object.hasOwn(data.connections,a.id)&&data.connections[a.id].platform===a.platform?data.connections[a.id]:null;
@@ -387,7 +406,8 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
   }
   // A claim still marked as sending after a restart has no known result.
   for(const [key,entry] of Object.entries(data.log))log[key]=entry.status==='sending'&&!sending.has(brand+'|'+key)?{...entry,status:'uncertain',detail:'The app stopped while posting. Check there before posting again.'}:entry;
-  return {connections,log};
+  const failed=Object.fromEntries([...problems].filter(([k])=>k.startsWith(brand+'|')).map(([k,v])=>[k.slice(brand.length+1),v]));
+  return {connections,log,apps:Object.keys(readApps()),problems:failed};
  }
  function connect(brand,id,fields){
   const ws=open(brand),a=account(ws,id);
@@ -399,33 +419,53 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
   store(ws,data);return view(brand);
  }
  // Returns the address to open. The reply comes back to redirectBase/<platform> with the same state, once, within ten minutes.
- function startSignIn(brand,id,fields,redirectBase){
+ async function startSignIn(brand,id,fields,redirectBase){
   const ws=open(brand),{platform}=account(ws,id),signIn=Object.hasOwn(providers,platform)&&providers[platform].signIn;
   if(!signIn)fail('Sign-in is not offered for '+platform+'.');
-  const clientId=String(fields?.clientId??'').trim(),clientSecret=String(fields?.clientSecret??'').trim(),pageName=String(fields?.pageName??'').trim().slice(0,100);
-  if(!signIn.id.test(clientId))fail('Enter the Client ID from your '+platform+' developer app.');
-  if(!/^[\w.=+\/-]{8,200}$/.test(clientSecret))fail('Enter the Client Secret from your developer app.');
-  for(const [key,s] of signIns)if(s.until<now())signIns.delete(key);
-  const state=randomBytes(24).toString('base64url');
-  // Google's desktop sign-in is documented with the loopback number; Meta and LinkedIn take the name.
-  const base=platform==='YouTube'?redirectBase.replace('//localhost:','//127.0.0.1:'):redirectBase;
-  const s={brand,id,platform,clientId,clientSecret,pageName,redirect:base+'/'+platform.toLowerCase(),until:now()+600000};
-  signIns.set(state,s);
-  return signIn.authorize(s,state);
+  // Google's desktop sign-in is documented with the loopback number; the others take the name.
+  const redirect=(platform==='YouTube'?redirectBase.replace('//localhost:','//127.0.0.1:'):redirectBase)+'/'+platform.toLowerCase();
+  let app;
+  if(signIn.register){
+   try{app=await signIn.register(fields??{},redirect,{fetcher,wait,now,name:platform})}
+   catch(e){if(e.code===400)throw e;fail('That server could not be reached or refused. Check its name.')}
+  }else{
+   const clientId=String(fields?.clientId??'').trim(),clientSecret=String(fields?.clientSecret??'').trim();
+   app=clientId||clientSecret?{clientId,clientSecret}:unseal(readApps()[appOf[platform]],null);
+   if(!app)fail('Enter the keys from your '+platform+' developer app.');
+   if(!signIn.id.test(app.clientId))fail('Enter the Client ID from your '+platform+' developer app.');
+   if(!/^[\w.=+\/-]{8,200}$/.test(app.clientSecret))fail('Enter the Client Secret from your developer app.');
+  }
+  problems.delete(brand+'|'+id);
+  return signIn.authorize({...app,redirect},remember({...app,brand,id,platform,redirect}));
  }
- async function finishSignIn({state,code,error}){
+ function remember(s){
+  for(const [key,old] of signIns)if(old.until<now())signIns.delete(key);
+  const state=randomBytes(24).toString('base64url');signIns.set(state,{...s,until:now()+600000});return state;
+ }
+ // Resolves with {state,choices} when the user still has to say which Page.
+ async function finishSignIn({state,code,error,choice}){
   const s=signIns.get(state);signIns.delete(state);
   if(!s||s.until<now())fail('This sign-in link is old or was already used. Press Connect again.');
-  if(error||!code)fail(s.platform+' sign-in was cancelled or refused.');
-  let found;
-  try{found=await providers[s.platform].signIn.finish(code,s,{fetcher,wait,now,name:s.platform})}
-  catch(e){if(e.code===400)throw e;fail(s.platform+' did not complete the sign-in. Check the Client ID, the Client Secret and the redirect URL.')}
-  const ws=open(s.brand);
-  if(account(ws,s.id).platform!==s.platform)fail('The account changed. Press Connect again.',409);
-  const data=load(ws);
-  data.connections[s.id]={...found,platform:s.platform,auto:false,autoSince:null};
-  store(ws,data);
+  try{
+   let found=s.found?.[Number(choice)];
+   if(!s.found){
+    if(error||!code)fail(s.platform+' sign-in was cancelled or refused.');
+    // Keys are kept once the platform has accepted them, also when no Page was found.
+    const keep=()=>{if(appOf[s.platform])saveApp(appOf[s.platform],{clientId:s.clientId,clientSecret:s.clientSecret})};
+    try{found=await providers[s.platform].signIn.finish(code,s,{fetcher,wait,now,name:s.platform});keep()}
+    catch(e){if(e.code===400){keep();throw e}fail(s.platform+' did not complete the sign-in. Check the keys and the return address.')}
+    if(Array.isArray(found)&&found.length>1)return {state:remember({...s,found}),choices:found.map(c=>c.name)};
+    found=[found].flat()[0];
+   }
+   if(!found)fail('Choose one of the Pages. Press Connect again.');
+   const ws=open(s.brand);
+   if(account(ws,s.id).platform!==s.platform)fail('The account changed. Press Connect again.',409);
+   const data=load(ws);
+   data.connections[s.id]={...found,platform:s.platform,auto:false,autoSince:null};
+   store(ws,data);
+  }catch(e){problems.set(s.brand+'|'+s.id,e.code?e.message:'Sign-in failed. Press Connect again.');throw e}
  }
+ function forgetApp(brand,id){const name=appOf[account(open(brand),id).platform];if(name)saveApp(name,null);return view(brand)}
  function disconnect(brand,id){const ws=open(brand),data=load(ws);delete data.connections[id];store(ws,data);return view(brand)}
  function setAuto(brand,id,on){
   const ws=open(brand),data=load(ws),c=connectionFor(data,account(ws,id));
@@ -502,5 +542,5 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
    }
   }finally{ticking=false}
  }
- return {protect,view,connect,startSignIn,finishSignIn,disconnect,setAuto,autoOff,send,tick};
+ return {protect,view,connect,startSignIn,finishSignIn,forgetApp,disconnect,setAuto,autoOff,send,tick};
 }

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createBrands} from './studio-local-brands.mjs';
-import {createPosting,providers,sendTimeout,publicAddress,safeFetch,composeText,facets} from './studio-local-posting.mjs';
+import {createPosting,providers,mastodonServer,sendTimeout,publicAddress,safeFetch,composeText,facets} from './studio-local-posting.mjs';
 import {applyStudioCommand} from './studio-cloud-rules.mjs';
 import {validateBackup} from './studio-cloud-backup.mjs';
 
@@ -121,8 +121,8 @@ test('Mastodon waits for a file to be processed, and Telegram keeps its token ou
 });
 test('only public https servers and real Discord webhooks are accepted',async()=>{
  for(const instance of ['http://mastodon.social','https://localhost','https://127.0.0.1','https://[::1]','https://10.0.0.5','https://router.local','https://user:pw@example.social','https://example.social:8443'])
-  assert.throws(()=>providers.Mastodon.connect({instance,token:'t'.repeat(40)}),instance);
- assert.equal(providers.Mastodon.connect({instance:'mastodon.social',token:'t'.repeat(40)}).instance,'https://mastodon.social');
+  assert.throws(()=>mastodonServer(instance),instance);
+ assert.equal(mastodonServer('mastodon.social'),'https://mastodon.social');assert.equal(mastodonServer('@me@mastodon.social'),'https://mastodon.social');
  for(const webhook of ['https://discord.com.evil.invalid/api/webhooks/123456789/'+'a'.repeat(30),'http://discord.com/api/webhooks/123456789/'+'a'.repeat(30),HOOK+'/../x'])
   assert.throws(()=>providers.Discord.connect({webhook}),webhook);
  for(const ip of ['127.0.0.1','10.1.1.1','192.168.1.1','169.254.169.254','172.20.0.1','100.64.0.1','::1','fe80::1','fc00::1','::ffff:127.0.0.1','2002:7f00:1::'])assert.equal(publicAddress(ip),false,ip);
@@ -136,7 +136,7 @@ test('only public https servers and real Discord webhooks are accepted',async()=
 test('LinkedIn signs in once per link and posts to the member, with pictures kept on LinkedIn hosts',async()=>{
  const s=setup('LinkedIn'),redirect='http://localhost:4600/oauth/linkedin',app={clientId:'abcd1234efgh',clientSecret:'secretsecret12'};
  assert.throws(()=>s.posting.connect('main',s.account,app),/Sign in with LinkedIn/);
- const authorize=new URL(s.posting.startSignIn('main',s.account,app,'http://localhost:4600/oauth')),state=authorize.searchParams.get('state');
+ const authorize=new URL(await s.posting.startSignIn('main',s.account,app,'http://localhost:4600/oauth')),state=authorize.searchParams.get('state');
  assert.equal(authorize.searchParams.get('redirect_uri'),redirect);assert.ok(!authorize.href.includes(app.clientSecret));
  await assert.rejects(s.posting.finishSignIn({state:'forged',code:'c'}),/old or was already used/);assert.equal(s.calls.length,0);
  s.respond(url=>url.includes('accessToken')?Response.json({access_token:'tok-123',expires_in:5184000}):url.includes('userinfo')?Response.json({sub:'abc_1',name:'Member'}):Response.json({id:'urn:li:share:42'}));
@@ -153,18 +153,20 @@ test('LinkedIn signs in once per link and posts to the member, with pictures kep
 // Signs in against fake Meta or Google, then posts what was approved.
 async function signedIn(platform,app,reply){
  const s=setup(platform);s.respond(reply);
- const authorize=new URL(s.posting.startSignIn('main',s.account,app,'http://localhost:4600/oauth'));
+ const authorize=new URL(await s.posting.startSignIn('main',s.account,app,'http://localhost:4600/oauth'));
  assert.ok(!authorize.href.includes(app.clientSecret));
- await s.posting.finishSignIn({state:authorize.searchParams.get('state'),code:'c'});
- return {s,authorize};
+ const more=await s.posting.finishSignIn({state:authorize.searchParams.get('state'),code:'c'});
+ return {s,authorize,more};
 }
 const meta={clientId:'123456789012',clientSecret:'secretsecret12'};
 const pages={data:[{id:'11',name:'Shop',access_token:'page-token',instagram_business_account:{id:'22',username:'shop'}},{id:'33',name:'Other',access_token:'other-token'}]};
 
-test('Facebook takes the named Page and posts to it',async()=>{
+test('Facebook asks which Page, and posts to that one',async()=>{
  const reply=url=>url.includes('access_token')&&url.includes('oauth')?Response.json({access_token:'user-token'}):url.includes('me/accounts')?Response.json(pages):Response.json({id:'11_99'});
- await assert.rejects(signedIn('Facebook',meta,reply),/Type the Page name exactly.*Shop, Other/);
- const {s}=await signedIn('Facebook',{...meta,pageName:'shop'},reply);
+ const {s,more}=await signedIn('Facebook',meta,reply);
+ assert.deepEqual(more.choices,['Shop','Other']);assert.deepEqual(s.posting.view('main').connections,{});
+ await s.posting.finishSignIn({state:more.state,choice:'0'});
+ await assert.rejects(s.posting.finishSignIn({state:more.state,choice:'0'}),/already used/);
  assert.equal(s.posting.view('main').connections[s.account].name,'Shop');assert.ok(!JSON.stringify(s.posting.view('main')).includes('page-token'));
  s.approve();assert.equal((await s.send()).url,'https://www.facebook.com/11_99');
  assert.match(s.calls.at(-1).url,/\/11\/(feed|photos)$/);assert.equal(s.calls.at(-1).options.headers.authorization,'OAuth page-token');
@@ -197,6 +199,42 @@ test('YouTube signs in on this computer, refreshes before uploading, and takes o
  assert.equal(await providers.YouTube.send({refresh:'r',clientId:app.clientId,clientSecret:app.clientSecret},{text:'Title <here>\nMore',files:[video]},ctx),'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
  assert.match(body,/"title":"Title here"/);assert.match(body,/movie/);
  assert.match(providers.YouTube.problem({text:'x',files:[]}),/one video/);
+ s.done();
+});
+
+test('keys are typed once, shared by Facebook and Instagram, kept from the page, and kept only when they work',async()=>{
+ const reply=url=>url.includes('oauth')?Response.json({access_token:'user-token'}):Response.json(pages);
+ const s=setup('Instagram'),start=fields=>s.posting.startSignIn('main',s.account,fields,'http://localhost:4600/oauth'),stateOf=url=>new URL(url).searchParams.get('state');
+ await assert.rejects(start({}),/Enter the keys/);
+ s.respond(()=>new Response('{}',{status:400}));
+ await assert.rejects(s.posting.finishSignIn({state:stateOf(await start(meta)),code:'c'}),/did not complete/);
+ assert.deepEqual(s.posting.view('main').apps,[]);assert.match(s.posting.view('main').problems[s.account],/did not complete/);
+ s.respond(reply);await s.posting.finishSignIn({state:stateOf(await start(meta)),code:'c'});
+ assert.deepEqual(s.posting.view('main').problems,{});assert.deepEqual(s.posting.view('main').apps,['meta']);
+ assert.ok(!JSON.stringify(s.posting.view('main')).includes(meta.clientSecret));
+ s.run({type:'account',platform:'Facebook',label:'Page'});
+ const page=s.ws.row.payload.accounts.at(-1).id,again=new URL(await s.posting.startSignIn('main',page,{},'http://localhost:4600/oauth'));
+ assert.equal(again.searchParams.get('client_id'),meta.clientId);
+ const more=await s.posting.finishSignIn({state:again.searchParams.get('state'),code:'c'});
+ await assert.rejects(s.posting.finishSignIn({state:more.state,choice:'length'}),/Choose one/);
+ await assert.rejects(s.posting.finishSignIn({state:stateOf(await start({})),error:'access_denied'}),/cancelled/);
+ const file=path.join(s.dir,'developer-apps.json');
+ globalThis.cosVault={seal:t=>Buffer.from(t).toString('base64'),open:t=>Buffer.from(t,'base64').toString()};
+ try{assert.ok(fs.readFileSync(file,'utf8').includes(meta.clientSecret));s.posting.protect();assert.ok(!fs.readFileSync(file,'utf8').includes(meta.clientSecret));await start({})}finally{delete globalThis.cosVault}
+ assert.deepEqual(s.posting.forgetApp('main',s.account).apps,[]);assert.ok(s.posting.view('main').connections[s.account]);
+ s.done();
+});
+
+test('Mastodon needs only the server name: it gets its own keys, then signs in',async()=>{
+ const s=setup('Mastodon');
+ s.respond(url=>Response.json(url.endsWith('/api/v1/apps')?{client_id:'id',client_secret:'hidden'}:url.endsWith('/oauth/token')?{access_token:'tok'}:{username:'me'}));
+ const authorize=new URL(await s.posting.startSignIn('main',s.account,{instance:'example.social'},'http://localhost:4600/oauth'));
+ assert.equal(authorize.origin,'https://example.social');assert.ok(!authorize.href.includes('hidden'));
+ assert.equal(authorize.searchParams.get('redirect_uri'),'http://localhost:4600/oauth/mastodon');
+ await s.posting.finishSignIn({state:authorize.searchParams.get('state'),code:'c'});
+ assert.equal(s.posting.view('main').connections[s.account].name,'@me@example.social');assert.deepEqual(s.posting.view('main').apps,[]);
+ s.respond(()=>{throw Error('down')});
+ await assert.rejects(s.posting.startSignIn('main',s.account,{instance:'example.social'},'http://localhost:4600/oauth'),/could not be reached/);
  s.done();
 });
 
