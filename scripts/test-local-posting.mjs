@@ -220,8 +220,8 @@ test('keys are typed once, shared by Facebook and Instagram, kept from the page,
  await assert.rejects(s.posting.finishSignIn({state:stateOf(await start({})),error:'access_denied'}),/cancelled/);
  const file=path.join(s.dir,'developer-apps.json');
  globalThis.cosVault={seal:t=>Buffer.from(t).toString('base64'),open:t=>Buffer.from(t,'base64').toString()};
- try{assert.ok(fs.readFileSync(file,'utf8').includes(meta.clientSecret));s.posting.protect();assert.ok(!fs.readFileSync(file,'utf8').includes(meta.clientSecret));await start({})}finally{delete globalThis.cosVault}
- assert.deepEqual(s.posting.forgetApp('main',s.account).apps,[]);assert.ok(s.posting.view('main').connections[s.account]);
+ try{assert.ok(fs.readFileSync(file,'utf8').includes(meta.clientSecret));s.posting.protect();assert.ok(!fs.readFileSync(file,'utf8').includes(meta.clientSecret));await start({});
+  assert.deepEqual(s.posting.forgetApp('main',s.account).apps,[]);assert.ok(s.posting.view('main').connections[s.account])}finally{delete globalThis.cosVault}
  s.done();
 });
 
