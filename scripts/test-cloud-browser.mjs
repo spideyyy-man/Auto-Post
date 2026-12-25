@@ -61,6 +61,10 @@ try{
 
  await nav('Settings');await page.click('.swatch[data-id=ocean]');await page.waitForFunction(()=>document.documentElement.dataset.theme==='ocean');await page.click('.swatch[data-id=system]');await page.waitForFunction(()=>!document.documentElement.dataset.theme);
  await nav('Workflows');await page.keyboard.press('?');await page.waitForSelector('text=Go to a page, in menu order');await page.keyboard.press('Escape');await closed();
+ // The menu can be made narrow, and search reaches a saved post when no page matches.
+ await page.keyboard.press('Control+b');await page.waitForFunction(()=>document.documentElement.dataset.side==='small');await page.keyboard.press('Control+b');await page.waitForFunction(()=>document.documentElement.dataset.side==='wide');
+ const label=row.payload.library[0].label;await page.keyboard.press('Control+k');await page.fill('#command-search',label);await page.waitForSelector('[data-found=post]');await page.keyboard.press('Enter');await closed();
+ assert.equal(await page.evaluate(()=>page),'Library');assert.equal(await page.inputValue('#library-search'),label);await page.fill('#library-search','');
  await page.keyboard.press('Control+k');await page.keyboard.press('ArrowDown');await page.waitForFunction(()=>document.activeElement?.dataset.commandPage==='Overview');await page.keyboard.press('Escape');await closed();
  await page.click('#bell');await page.keyboard.press('Escape');await closed();await page.keyboard.press('Control+k');await page.waitForFunction(()=>!document.querySelector('#workspace-dialog').classList.contains('panel'));await page.keyboard.press('Escape');await closed();
  await page.click('[data-act=new-flow]');await shot('workflow-builder');await save();await closed();

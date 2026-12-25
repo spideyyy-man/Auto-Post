@@ -17,8 +17,11 @@ server. Posts sent that way go through that server.
 The AI page holds the AI connection (your own API key or Ollama) and the setup for Claude through MCP.
 
 ## Keyboard and appearance
-Press **?** for keyboard shortcuts. Settings, Appearance, offers nine themes, including
-automatic, and can switch off the moving backgrounds. The desktop app
+Press **?** for keyboard shortcuts. **Search** (Ctrl K) finds pages, posts, plans, accounts, themes and common actions.
+The arrows at the top of the menu (Ctrl B) make it narrow or wide. The menu shows how many plans wait for review, how
+many posts need attention, and the next post. Settings, Appearance, offers nine themes, including
+automatic, and can switch off the moving backgrounds. Surfaces are see-through; they turn solid when Windows
+transparency effects are switched off. The desktop app
 reopens at the same size, position and brand. Movement is left out when Windows animations are switched off.
 
 ## Brands

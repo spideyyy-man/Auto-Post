@@ -28,7 +28,7 @@ settings=()=>settingsBeforeLook()+sectionCard('look-card','<h2>Appearance</h2><d
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(b?.dataset.act==='theme'&&!b.disabled)chooseTheme(b.dataset.id,b)});
 
 function openShortcuts(instant){
- const keys=[['N','Create or resume a post'],['1 to 9, 0','Go to a page, in menu order'],['/','Search the library'],['Ctrl K','Find a page'],['Esc','Close a window'],['?','This list']];
+ const keys=[['N','Create or resume a post'],['1 to 9, 0','Go to a page, in menu order'],['/','Search the library'],['Ctrl K','Search everything'],['Ctrl B','Make the menu narrow or wide'],['Esc','Close a window'],['?','This list']];
  $('workspace-dialog').classList.toggle('instant',!!instant);
  openDialog(closeHead('Keyboard shortcuts')+'<dl class="shortcuts">'+keys.map(([k,what])=>'<div><dt><kbd>'+k+'</kbd></dt><dd>'+what+'</dd></div>').join('')+'</dl>','shortcuts');
 }
@@ -42,7 +42,8 @@ document.addEventListener('keydown',e=>{
  if(/^[0-9]$/.test(e.key)){const item=document.querySelectorAll('#nav .nav')[(Number(e.key)+9)%10];if(item){e.preventDefault();item.click()}}
 });
 
-// One highlight that moves between menu items. The menu itself is redrawn on every change, so this lives beside it.
+// One highlight that moves between menu items, stretching on the way. The menu itself is redrawn on every change, so this lives beside it.
+let glided=null;
 function glide(){
  const aside=document.querySelector('.shell>aside');if(!aside?.appendChild)return;
  let mark=$('nav-glide');
@@ -50,7 +51,17 @@ function glide(){
  // The bottom bar on a narrow screen keeps its own styles.
  const item=aside.querySelector('.nav.active'),on=!!item?.offsetHeight&&innerWidth>680;
  aside.classList.toggle('has-glide',on);mark.hidden=!on;
- if(on)Object.assign(mark.style,{transform:'translate('+item.offsetLeft+'px,'+item.offsetTop+'px)',width:item.offsetWidth+'px',height:item.offsetHeight+'px'});
+ if(!on)return;
+ const travel=glided!==null&&glided!==page&&!reduceMotion()&&document.documentElement.dataset.input!=='keys';glided=page;
+ // Measured before the move, so a second press carries on from where the highlight is.
+ const now=mark.getBoundingClientRect(),y0=now.top-aside.getBoundingClientRect().top-aside.clientTop+aside.scrollTop;
+ const x=item.offsetLeft,y=item.offsetTop,h=item.offsetHeight,at=(top,height)=>({transform:'translate('+x+'px,'+top+'px)',height:height+'px'});
+ Object.assign(mark.style,at(y,h),{width:item.offsetWidth+'px'});
+ for(const a of mark.getAnimations())a.cancel();
+ if(!travel||!now.height)return;
+ const long=h+Math.min(80,Math.abs(y-y0)*.5),mid=y0+(y-y0)*.6-(long-h)/2;
+ mark.animate([{...at(y0,now.height),easing:'cubic-bezier(.5,0,.7,.6)'},{...at(mid,long),offset:.38,easing:'cubic-bezier(.2,.9,.3,1.25)'},at(y,h)],{duration:420});
+ aside.classList.add('arrive');setTimeout(()=>aside.classList.remove('arrive'),650);
 }
 const renderBeforeGlide=render;
 render=()=>{renderBeforeGlide();glide()};
@@ -83,10 +94,10 @@ render=()=>{renderBeforeTidy();tidy();if(tidied&&tidied!==page)window.scrollTo?.
 const sheet=$('workspace-dialog'),showSheet=sheet?.showModal?.bind(sheet);
 if(showSheet)sheet.showModal=()=>{if(dialogContext?.kind!=='inbox')sheet.classList.remove('panel');showSheet()};
 
-// Arrow keys move through "Find a page".
+// Arrow keys move through what the search found.
 document.addEventListener('keydown',e=>{
  if(!['ArrowDown','ArrowUp'].includes(e.key)||!$('command-search')?.isConnected||!sheet?.open)return;
- const items=[...sheet.querySelectorAll('[data-command-page]:not(.hidden)')];if(!items.length)return;
+ const items=[...sheet.querySelectorAll('.command-list button:not(.hidden)')];if(!items.length)return;
  e.preventDefault();
  const at=items.indexOf(document.activeElement),step=e.key==='ArrowDown'?1:-1;
  items[at<0?(step>0?0:items.length-1):(at+step+items.length)%items.length].focus();
