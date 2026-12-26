@@ -46,6 +46,8 @@ button.cal-entry:hover:not(:disabled){border-left-color:var(--platform);box-shad
 .cal-entry .tag{white-space:normal;padding:2px 7px;margin-top:2px;max-width:100%}
 .cal-list .cal-entry{margin:0}
 /* Week: a vertical rail with one node per day. */
+/* The page zooms and slides on entry: that must not make it scroll sideways. */
+main{overflow-x:clip}
 .cal-grid.week{grid-template-columns:minmax(0,1fr);gap:0}
 .cal-grid.week .day{position:relative;display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px;min-height:4.5rem;padding:10px 0 10px 8.25rem;border:0;border-radius:0;background:none;box-shadow:none}
 .cal-grid.week .day::before{content:'';position:absolute;left:6.75rem;top:0;bottom:0;width:2px;background:var(--rail)}
