@@ -6,7 +6,7 @@ import path from 'node:path';
 import {randomBytes} from 'node:crypto';
 
 const PORT=4600,WA_PORT=4621,HOME='http://127.0.0.1:'+PORT;
-const payload=path.join(import.meta.dirname,'payload'),smoke=process.env.COS_SMOKE;
+const payload=path.join(import.meta.dirname,'payload'),smoke=process.env.COS_SMOKE,store=!!process.windowsStore;
 let window=null,tray=null,quitting=false;
 
 const free=port=>new Promise(done=>{const s=net.createServer().once('error',()=>done(false)).listen(port,'127.0.0.1',()=>s.close(()=>done(true)))});
@@ -32,12 +32,14 @@ function keepLog(){
 async function services(){
  if(!await free(PORT))throw Error('Content OS is already running another way (port '+PORT+' is in use). Close it and open this again.');
  const data=app.getPath('userData');
- Object.assign(process.env,{COS_LOCAL_DATA:path.join(data,'local-workspace.json'),COS_LOCAL_PORT:String(PORT),COS_DESKTOP:'1'});
+ Object.assign(process.env,{COS_LOCAL_DATA:path.join(data,'local-workspace.json'),COS_LOCAL_PORT:String(PORT),COS_DESKTOP:'1',
+  // The Store copy's own folder changes name with every update; this short name does not.
+  ...(store&&{COS_STORE:'1',COS_MCP_COMMAND:path.join(process.env.LOCALAPPDATA,'Microsoft','WindowsApps','content-os.exe')})});
  // Present when the build carries a Google sign-in client.
  try{const {google}=JSON.parse(fs.readFileSync(path.join(payload,'sign-in.json'),'utf8'));Object.assign(process.env,{COS_GOOGLE_CLIENT_ID:google.clientId,COS_GOOGLE_CLIENT_SECRET:google.clientSecret})}catch{}
  if(safeStorage.isEncryptionAvailable())globalThis.cosVault={seal:text=>safeStorage.encryptString(text).toString('base64'),open:text=>safeStorage.decryptString(Buffer.from(text,'base64'))};
- // WhatsApp is optional: if it cannot start, the rest of the app still does.
- if(await free(WA_PORT))try{
+ // WhatsApp is optional: if it cannot start, the rest of the app still does. It is unofficial, so the Store copy leaves it out.
+ if(!store&&await free(WA_PORT))try{
   const token=randomBytes(32).toString('hex');
   Object.assign(process.env,{WA_TOKEN:token,WA_PORT:String(WA_PORT),WA_DATA_DIR:path.join(data,'whatsapp'),COS_WA_TOKEN:token,COS_WA_URL:'http://127.0.0.1:'+WA_PORT});
   await load('workers/whatsapp/server.mjs');
@@ -80,13 +82,19 @@ async function open(hidden){
  return window.loadURL(HOME+'/'+brand);
 }
 
+// Windows keeps a Store app's files in the package's own folder.
+function dataFolder(){
+ const [name,,,,id]=path.basename(path.join(process.resourcesPath,'..','..')).split('_'),own=store&&path.join(process.env.LOCALAPPDATA,'Packages',name+'_'+id,'LocalCache','Roaming',path.basename(app.getPath('userData')));
+ return own&&fs.existsSync(own)?own:app.getPath('userData');
+}
+
 function trayMenu(){
  const login={args:['--hidden']};
  tray=new Tray(path.join(payload,'icon.png'));tray.setToolTip('Content OS');tray.on('click',show);
  tray.setContextMenu(Menu.buildFromTemplate([
   {label:'Open Content OS',click:show},
-  {label:'Start when I sign in',type:'checkbox',checked:app.getLoginItemSettings(login).openAtLogin,click:item=>app.setLoginItemSettings({...login,openAtLogin:item.checked})},
-  {label:'Open data folder',click:()=>shell.openPath(app.getPath('userData'))},
+  store?{label:'Start when I sign in…',click:()=>shell.openExternal('ms-settings:startupapps')}:{label:'Start when I sign in',type:'checkbox',checked:app.getLoginItemSettings(login).openAtLogin,click:item=>app.setLoginItemSettings({...login,openAtLogin:item.checked})},
+  {label:'Open data folder',click:()=>shell.openPath(dataFolder())},
   {type:'separator'},
   {label:'Quit (stops posting and reminders)',click:()=>app.quit()}
  ]));
@@ -100,8 +108,8 @@ async function check(){
  const inbox=await (await fetch(HOME+'/api/inbox',{method:'POST',headers:{'content-type':'application/json',origin:HOME},body:'{"action":"view"}'})).json();
  // A sealed value must open again, or saved sign-ins would be lost.
  const vault=!!globalThis.cosVault&&globalThis.cosVault.open(globalThis.cosVault.seal('synthetic'))==='synthetic';
- const ok=vault&&/Workflows/.test(text)&&whatsapp.available===true&&whatsapp.status==='unlinked'&&Array.isArray(inbox.flows);
- fs.writeFileSync(smoke,JSON.stringify({ok,vault,whatsapp,inbox,text:text.slice(0,300)}));
+ const ok=vault&&/Workflows/.test(text)&&(store?whatsapp.available===false:whatsapp.available===true&&whatsapp.status==='unlinked'&&Array.isArray(inbox.flows));
+ fs.writeFileSync(smoke,JSON.stringify({ok,store,dataFolder:dataFolder(),vault,whatsapp,inbox,text:text.slice(0,300)}));
  app.exit(ok?0:1);
 }
 

@@ -1,0 +1,8 @@
+<desktop:Extension Category="windows.startupTask" Executable="app\Content OS.exe" EntryPoint="Windows.FullTrustApplication">
+ <desktop:StartupTask TaskId="ContentOS" Enabled="false" DisplayName="Content OS" />
+</desktop:Extension>
+<uap3:Extension xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3" Category="windows.appExecutionAlias" Executable="app\Content OS.exe" EntryPoint="Windows.FullTrustApplication">
+ <uap3:AppExecutionAlias>
+  <desktop:ExecutionAlias Alias="content-os.exe" />
+ </uap3:AppExecutionAlias>
+</uap3:Extension>

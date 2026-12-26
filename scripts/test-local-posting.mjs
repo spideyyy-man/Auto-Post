@@ -319,6 +319,45 @@ test('an unfinished or refused Uplika post is never shown as posted',async()=>{
   await s.send();assert.equal(s.log().status,status);assert.equal(u.of('publish').length,1);s.done();
  }
 });
+// A made-up Buffer, answering in the shapes its documentation describes.
+function buffer(s,{channels}){
+ const seen=[],id=n=>String(n).padStart(24,'0');let post={status:'sent',externalLink:'https://x.com/a/1'},refuse=null;
+ s.respond(async(url,o={})=>{
+  if(url==='https://auth.buffer.com/reg')return Response.json({client_id:'b-client'});
+  if(url==='https://auth.buffer.com/token')return Response.json({access_token:'b1',refresh_token:'br1',expires_in:3600});
+  if(url==='https://uploads.buffer.com/u/1'){seen.push({path:'put',body:o.body,auth:o.headers.authorization});return Response.json({id:id(7),status:'processing'})}
+  assert.equal(url,'https://mcp.buffer.com/mcp');assert.equal(o.headers.authorization,'Bearer b1');
+  const {method,params,id:n}=JSON.parse(o.body);
+  if(method!=='tools/call')return Response.json({id:n,result:{}});
+  seen.push({path:params.name,body:params.arguments});
+  if(params.name==='create_post'&&refuse)return Response.json({id:n,result:{isError:true,content:[{type:'text',text:refuse}]}});
+  const out={get_account:{account:{organizations:[{id:id(1),name:'Me'}]}},list_channels:{channels},upload_asset:{id:id(7),uploadUrl:'https://uploads.buffer.com/u/1'},list_assets:{assets:[{id:id(7),status:'ready'}]},
+   create_post:{post:{id:id(9),status:'sending'}},get_post:{id:id(9),...post}}[params.name];
+  return Response.json({id:n,result:{content:[{type:'text',text:JSON.stringify(out)}]}});
+ });
+ return {id,post:v=>post=v,refuse:v=>refuse=v,of:name=>seen.filter(c=>c.path===name)};
+}
+const x={id:'0'.repeat(23)+'5',service:'twitter',name:'asha',type:'profile'};
+const viaBuffer=async s=>s.posting.finishQuick({state:stateOf(await s.posting.startQuick('main',s.account,back,'buffer')),code:'c'});
+test('Buffer posts at once with a file, beside Uplika, and skips channels it cannot post to',async()=>{
+ const s=setup('X'),b=buffer(s,{channels:[x,{...x,id:'0'.repeat(23)+'6',isLocked:true},{...x,id:'0'.repeat(23)+'8',service:'linkedin'}]});s.approve();
+ const q=new URL(await s.posting.startQuick('main',s.account,back,'buffer')).searchParams;assert.equal(q.get('prompt'),'consent');assert.ok(q.get('scope').includes('offline_access'));
+ assert.equal(await s.posting.finishQuick({state:q.get('state'),code:'c'}),undefined);
+ assert.match(s.posting.view('main').connections[s.account].name,/asha \(through Buffer\)/);
+ const picture={id:'11111111-1111-4111-8111-111111111111.png',name:'a.png',type:'image/png',size:3};
+ fs.mkdirSync(path.join(s.dir,'media'),{recursive:true});fs.writeFileSync(path.join(s.dir,'media',picture.id),'abc');s.ws.row.payload.library[0].media=[picture];
+ const sent=await s.send();assert.equal(sent.status,'sent',JSON.stringify(sent));assert.equal(sent.url,'https://x.com/a/1');
+ assert.deepEqual(b.of('put'),[{path:'put',body:Buffer.from('abc'),auth:undefined}]);
+ assert.deepEqual(b.of('create_post')[0].body,{channelId:x.id,schedulingType:'automatic',mode:'shareNow',text:'Hello #launch',assets:[{image:{id:b.id(7)}}]});
+ await assert.rejects(s.posting.startQuick('main',s.account,back,'constructor'),/not offered/);
+ assert.deepEqual(s.posting.forgetQuick('main','uplika').connections[s.account].via,'buffer');assert.deepEqual(s.posting.forgetQuick('main','buffer').connections,{});s.done();
+});
+test('an unfinished or refused Buffer post is never shown as posted',async()=>{
+ for(const [set,status] of [[b=>b.post({status:'sending'}),'uncertain'],[b=>b.post({status:'error',error:{message:'Duplicate'}}),'failed'],[b=>b.refuse('Post is too long'),'failed'],[b=>b.refuse('Unexpected error'),'uncertain']]){
+  const s=setup('X'),b=buffer(s,{channels:[x]});s.approve();await viaBuffer(s);set(b);
+  await s.send();assert.equal(s.log().status,status);assert.equal(b.of('create_post').length,1);assert.ok(b.of('get_post').length<=12);s.done();
+ }
+});
 test('a build with its own Google client needs no keys, and proves the sign-in with PKCE',async()=>{
  const s=setup('YouTube');
  try{

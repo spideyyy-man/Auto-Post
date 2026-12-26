@@ -16,16 +16,22 @@ copy('workers/whatsapp',/^(server|core|inbox)\.mjs$/);
 const {COS_GOOGLE_CLIENT_ID:clientId,COS_GOOGLE_CLIENT_SECRET:clientSecret}=process.env;
 if(clientId&&clientSecret)fs.writeFileSync(path.join(out,'sign-in.json'),JSON.stringify({google:{clientId,clientSecret}}));
 
-// A white ring on blue, 256 pixels, written as a PNG.
-const size=256,rows=Buffer.alloc(size*(size*4+1));
-for(let y=0;y<size;y++)for(let x=0;x<size;x++){
- const r=Math.hypot(x-127.5,y-127.5);
- rows.set(r>52&&r<88?[255,255,255,255]:[47,84,235,255],y*(size*4+1)+1+x*4);
-}
 const chunk=(type,data)=>{
  const body=Buffer.concat([Buffer.from(type),data]),n=Buffer.alloc(4),crc=Buffer.alloc(4);
  n.writeUInt32BE(data.length);crc.writeUInt32BE(zlib.crc32(body));
  return Buffer.concat([n,body,crc]);
 };
-const head=Buffer.alloc(13);head.writeUInt32BE(size,0);head.writeUInt32BE(size,4);head.set([8,6],8);
-fs.writeFileSync(path.join(out,'icon.png'),Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',head),chunk('IDAT',zlib.deflateSync(rows)),chunk('IEND',Buffer.alloc(0))]));
+// A white ring on blue, with soft edges, as a PNG.
+function ring(file,w,h=w){
+ const rows=Buffer.alloc(h*(w*4+1)),unit=Math.min(w,h)/256,edge=v=>Math.max(0,Math.min(1,v+.5));
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const r=Math.hypot(x-(w-1)/2,y-(h-1)/2),white=edge(r-52*unit)*edge(88*unit-r);
+  rows.set([47,84,235].map(c=>Math.round(c+(255-c)*white)).concat(255),y*(w*4+1)+1+x*4);
+ }
+ const head=Buffer.alloc(13);head.writeUInt32BE(w,0);head.writeUInt32BE(h,4);head.set([8,6],8);
+ fs.writeFileSync(file,Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',head),chunk('IDAT',zlib.deflateSync(rows)),chunk('IEND',Buffer.alloc(0))]));
+}
+ring(path.join(out,'icon.png'),256);
+// The pictures a Microsoft Store package must have, also at double size for sharp screens.
+const tiles=path.join(here,'build','appx');fs.mkdirSync(tiles,{recursive:true});
+for(const [name,w,h] of [['StoreLogo',50],['Square150x150Logo',150],['Square44x44Logo',44],['Wide310x150Logo',310,150]]){ring(path.join(tiles,name+'.png'),w,h);ring(path.join(tiles,name+'.scale-200.png'),w*2,h&&h*2)}

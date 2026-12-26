@@ -42,7 +42,7 @@ function aiPanelBody(d){
  let out='';
  if(aiText){
   const list=aiAction==='hooks'?aiText.split('\n').map(x=>x.trim()).filter(Boolean):[aiText];
-  out='<div class="stack" role="group" aria-label="AI suggestion">'+list.map((t,i)=>'<div class="card stack"><div class="post-text">'+esc(t)+'</div><div class="row">'+smallButton('ai-use',{hooks:'Add as first line',hashtags:'Add to the end'}[aiAction]||'Use this text','data-index="'+i+'"')+smallButton('ai-copy','Copy','data-index="'+i+'"')+'</div></div>').join('')+'<small>A suggestion, not saved. Check facts before using it.</small></div>';
+  out='<div class="stack" role="group" aria-label="AI suggestion">'+list.map((t,i)=>'<div class="card stack"><div class="post-text">'+esc(t)+'</div><div class="row">'+smallButton('ai-use',{hooks:'Add as first line',hashtags:'Add to the end'}[aiAction]||'Use this text','data-index="'+i+'"')+smallButton('ai-copy','Copy','data-index="'+i+'"')+'</div></div>').join('')+'<small>A suggestion, not saved. Check facts before using it. <a target="_blank" rel="noopener" href="https://github.com/spideyyy-man/Auto-Post/issues/new">Report a bad answer</a></small></div>';
  }
  return select('action','What to do',Object.entries(aiActions))+
   (aiForm.action==='brief'?'<label>Brief<textarea data-ai="brief" rows="3" maxlength="5000" placeholder="What is the post about, and for whom?">'+esc(aiForm.brief)+'</textarea></label>':'<small>Works on the post text above.</small>')+

@@ -12,6 +12,9 @@ Posts and files sent this way pass through that service. In December 2026 postin
 announced a free plan of 20 posts a month for later. X needs prepaid credit there, and TikTok posts arrive as drafts to finish in TikTok.
 One workspace there holds one account of each platform.
 
+**Buffer** is the other quick way, in the same window. Its free plan holds 3 accounts with no card, and includes X, LinkedIn pages and LinkedIn video.
+Files can be up to 100 MB. YouTube there is meant for Shorts; Instagram and TikTok need a business account. One account in this app can go through Uplika and the next through Buffer.
+
 To depend on nobody, use an app of your own (below, in the same window): it is free and posts straight from this computer. Postiz is a
 third way.
 

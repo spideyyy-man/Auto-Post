@@ -71,6 +71,7 @@ function postizCard(){
 }
 function waCard(){
  const title='<h2>WhatsApp</h2><p class="muted"><strong>Risk:</strong> this uses an unofficial connection (Baileys), not made or approved by WhatsApp. WhatsApp can restrict or ban the linked number. Use a number you can afford to lose. No bulk messages: automatic replies go only to people who write first.</p>';
+ if(window.cosStore)return '<h2>WhatsApp</h2><p class="muted">Not part of the Microsoft Store version, because the connection is unofficial. The free download outside the Store has it.</p>';
  if(!waInfo.available)return title+'<p class="muted">Off. It needs the full start (start.cmd or start.sh), which runs the WhatsApp service on this computer.</p>';
  if(waInfo.status==='open')return title+'<p>Linked to <strong>'+esc(waInfo.me)+'</strong>.</p><label class="choice"><input type="checkbox" data-wa-reminders '+(waInfo.reminders?'checked':'')+'>Remind my own number about approvals and due posts</label><div class="row"><button type="button" data-act="wa-unlink">Unlink</button></div>';
  if(waInfo.qr)return title+'<p>In WhatsApp: Settings, Linked devices, Link a device. Scan this code.</p><img alt="WhatsApp linking code" width="256" height="256" src="'+esc(waInfo.qr)+'">';

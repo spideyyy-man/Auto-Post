@@ -22,10 +22,47 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npm run dist
+      - run: node payload.mjs
         env:
           COS_GOOGLE_CLIENT_ID: ${{ secrets.COS_GOOGLE_CLIENT_ID }}
           COS_GOOGLE_CLIENT_SECRET: ${{ secrets.COS_GOOGLE_CLIENT_SECRET }}
+      # The Store gives the app its identity: put those values in the repository variables. The Store signs the package itself.
+      - name: Build the installer and the Microsoft Store package
+        shell: bash
+        run: |
+          npx electron-builder --win nsis appx --publish never \
+            "-c.appx.identityName=${STORE_IDENTITY:-ContentOS.Desktop}" "-c.appx.publisher=${STORE_PUBLISHER:-CN=ContentOS}" \
+            "-c.appx.publisherDisplayName=${STORE_PUBLISHER_NAME:-Content OS}" "-c.appx.displayName=${STORE_NAME:-Content OS}"
+        env:
+          STORE_IDENTITY: ${{ vars.COS_STORE_IDENTITY }}
+          STORE_PUBLISHER: ${{ vars.COS_STORE_PUBLISHER }}
+          STORE_PUBLISHER_NAME: ${{ vars.COS_STORE_PUBLISHER_NAME }}
+          STORE_NAME: ${{ vars.COS_STORE_NAME }}
+      - name: Install a test-signed copy of the Store package and open it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = (Get-ChildItem dist\Content-OS-Store-*.appx).FullName
+          $copy = "$env:RUNNER_TEMP\store-test.appx"; Copy-Item $package $copy
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead($copy)
+          $reader = [IO.StreamReader]::new($zip.GetEntry('AppxManifest.xml').Open()); $manifest = [xml]$reader.ReadToEnd(); $reader.Close(); $zip.Dispose()
+          $manifest.OuterXml
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $manifest.Package.Identity.Publisher -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}')
+          Export-Certificate $cert -FilePath "$env:RUNNER_TEMP\test.cer" | Out-Null
+          Import-Certificate "$env:RUNNER_TEMP\test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          $signtool = (Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\signtool.exe' | Select-Object -Last 1).FullName
+          & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint $copy
+          if ($LASTEXITCODE) { throw 'The test copy could not be signed.' }
+          Add-AppxPackage $copy
+          $env:COS_SMOKE = "$env:RUNNER_TEMP\store-smoke.json"
+          & "$env:LOCALAPPDATA\Microsoft\WindowsApps\content-os.exe" | Out-Null
+          for ($i = 0; $i -lt 60 -and !(Test-Path $env:COS_SMOKE); $i++) { Start-Sleep 2 }
+          Get-Content $env:COS_SMOKE
+          $smoke = Get-Content $env:COS_SMOKE -Raw | ConvertFrom-Json
+          if (!$smoke.ok -or !$smoke.store) { throw 'The Store package did not run as a Store app.' }
+          Start-Sleep 5
+          Get-AppxPackage $manifest.Package.Identity.Name | Remove-AppxPackage
       - name: Install silently and open the installed app
         shell: pwsh
         run: |
@@ -42,4 +79,9 @@ jobs:
         with:
           name: content-os-windows-installer
           path: desktop/dist/Content-OS-Setup-*.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: content-os-store-package
+          path: desktop/dist/Content-OS-Store-*.appx
           if-no-files-found: error

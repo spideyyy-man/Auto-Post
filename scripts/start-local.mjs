@@ -24,7 +24,7 @@ const aiStore={
 };
 // Shown in Settings so the user can copy it into Claude.
 // In a container the path on the user's computer is passed in.
-const mcp={script:process.env.COS_MCP_SCRIPT||fileURLToPath(new URL('./mcp-server.mjs',import.meta.url)),...(port!==4600&&{port}),...(process.env.COS_DESKTOP&&{command:process.execPath})};
+const mcp={script:process.env.COS_MCP_SCRIPT||fileURLToPath(new URL('./mcp-server.mjs',import.meta.url)),...(port!==4600&&{port}),...(process.env.COS_DESKTOP&&{command:process.env.COS_MCP_COMMAND||process.execPath})};
 const brands=createBrands(file),served=new Map(),posting=createPosting({brands});
 const connections=createConnections({brands,posting,waFile:path.join(path.dirname(file),'whatsapp-settings.json')});
 // Read once, so a damaged data file stops the start instead of showing an empty workspace.
@@ -65,7 +65,7 @@ http.createServer(async(req,res)=>{
    let ok=true,message='Connected. You can close this tab and go back to Content OS.',pick='';
    try{
     const back=Object.fromEntries(url.searchParams),more=route==='/oauth/quick'?await posting.finishQuick(back):await posting.finishSignIn(back);
-    if(more?.links){message=more.message;pick=more.links.map(([name,to])=>'<a'+(to.startsWith('https://uplika.com/')?' target="_blank" rel="noopener"':'')+' href="'+escapeHtml(to)+'">'+escapeHtml(name)+'</a>').join('')}
+    if(more?.links){message=more.message;pick=more.links.map(([name,to])=>'<a'+(/^https:\/\/(uplika|publish\.buffer)\.com/.test(to)?' target="_blank" rel="noopener"':'')+' href="'+escapeHtml(to)+'">'+escapeHtml(name)+'</a>').join('')}
     else if(more){message='Which one should this account post to?';pick=more.choices.map((name,i)=>'<a href="?state='+more.state+'&amp;choice='+i+'">'+escapeHtml(name)+'</a>').join('')}
    }catch(e){ok=false;message=e.code===400?e.message:'Sign-in failed. Press Connect again.'}
    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});return res.end(signInPage(ok,message,pick));
@@ -95,10 +95,10 @@ http.createServer(async(req,res)=>{
     if(['connect','oauth-start','quick-start'].includes(b.action)){
      if(connections.view(brand).map[b.account])return json(409,{error:'This account posts through Postiz. Remove its Postiz channel first.'});
      if(b.action==='oauth-start')return json(200,{authorize:await posting.startSignIn(brand,b.account,b.fields,'http://localhost:'+port+'/oauth'),...posting.view(brand)});
-     if(b.action==='quick-start')return json(200,{authorize:await posting.startQuick(brand,b.account,'http://localhost:'+port+'/oauth'),...posting.view(brand)});
+     if(b.action==='quick-start')return json(200,{authorize:await posting.startQuick(brand,b.account,'http://localhost:'+port+'/oauth',b.via),...posting.view(brand)});
      return json(200,posting.connect(brand,b.account,b.fields));
     }
-    if(b.action==='quick-forget')return json(200,posting.forgetQuick(brand));
+    if(b.action==='quick-forget')return json(200,posting.forgetQuick(brand,b.via));
     if(b.action==='forget-app')return json(200,posting.forgetApp(brand,b.account));
     if(b.action==='disconnect')return json(200,posting.disconnect(brand,b.account));
     if(b.action==='auto')return json(200,posting.setAuto(brand,b.account,b.on));
@@ -147,7 +147,7 @@ http.createServer(async(req,res)=>{
   }
   const r=await current.app(new Request('http://'+req.headers.host+req.url,{method:req.method,headers:req.headers,body:chunks.length?Buffer.concat(chunks):undefined}));
   let out=Buffer.from(await r.arrayBuffer());
-  if(route==='/')out=out.toString().replace('</script>',()=>"\nwindow.cosLocal=true;window.cosDesktop="+!!process.env.COS_DESKTOP+";window.cosBrand="+JSON.stringify(brand)+";window.cosMcp="+JSON.stringify(mcp).replaceAll('<','')+";gate.close();STUDIO_TOKEN='local';window.startCloudStudio();\n</script>");
+  if(route==='/')out=out.toString().replace('</script>',()=>"\nwindow.cosLocal=true;window.cosDesktop="+!!process.env.COS_DESKTOP+";window.cosStore="+!!process.env.COS_STORE+";window.cosBrand="+JSON.stringify(brand)+";window.cosMcp="+JSON.stringify(mcp).replaceAll('<','')+";gate.close();STUDIO_TOKEN='local';window.startCloudStudio();\n</script>");
   res.writeHead(r.status,Object.fromEntries(r.headers));res.end(out);
  }catch(e){console.error('Request failed ('+req.method+' '+String(req.url).split('?')[0]+'): '+e.message);if(!res.headersSent)res.writeHead(500);res.end()}
 // COS_LOCAL_BIND is for the container only, where the published port is bound to 127.0.0.1.

@@ -1,7 +1,7 @@
 {
  "name": "content-os-desktop",
  "productName": "Content OS",
- "version": "0.1.0",
+ "version": "1.0.0",
  "private": true,
  "type": "module",
  "main": "main.mjs",
@@ -33,6 +33,17 @@
   "win": {
    "target": "nsis",
    "icon": "payload/icon.png"
+  },
+  "appx": {
+   "artifactName": "Content-OS-Store-${version}.appx",
+   "applicationId": "ContentOS",
+   "identityName": "ContentOS.Desktop",
+   "publisher": "CN=ContentOS",
+   "publisherDisplayName": "Content OS",
+   "backgroundColor": "#2F54EB",
+   "minVersion": "10.0.17763.0",
+   "maxVersionTested": "10.0.26100.0",
+   "customExtensionsPath": "store-extensions.xml"
   },
   "nsis": {
    "artifactName": "Content-OS-Setup-${version}.exe"
