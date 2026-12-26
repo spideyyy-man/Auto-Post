@@ -65,7 +65,8 @@ http.createServer(async(req,res)=>{
    let ok=true,message='Connected. You can close this tab and go back to Content OS.',pick='';
    try{
     const back=Object.fromEntries(url.searchParams),more=route==='/oauth/quick'?await posting.finishQuick(back):await posting.finishSignIn(back);
-    if(more){message='Which one should this account post to?';pick=more.choices.map((name,i)=>'<a href="?state='+more.state+'&amp;choice='+i+'">'+escapeHtml(name)+'</a>').join('')}
+    if(more?.links){message=more.message;pick=more.links.map(([name,to])=>'<a'+(to.startsWith('https://uplika.com/')?' target="_blank" rel="noopener"':'')+' href="'+escapeHtml(to)+'">'+escapeHtml(name)+'</a>').join('')}
+    else if(more){message='Which one should this account post to?';pick=more.choices.map((name,i)=>'<a href="?state='+more.state+'&amp;choice='+i+'">'+escapeHtml(name)+'</a>').join('')}
    }catch(e){ok=false;message=e.code===400?e.message:'Sign-in failed. Press Connect again.'}
    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});return res.end(signInPage(ok,message,pick));
   }
@@ -94,10 +95,9 @@ http.createServer(async(req,res)=>{
     if(['connect','oauth-start','quick-start'].includes(b.action)){
      if(connections.view(brand).map[b.account])return json(409,{error:'This account posts through Postiz. Remove its Postiz channel first.'});
      if(b.action==='oauth-start')return json(200,{authorize:await posting.startSignIn(brand,b.account,b.fields,'http://localhost:'+port+'/oauth'),...posting.view(brand)});
-     if(b.action==='quick-start')return json(200,{authorize:await posting.startQuick(brand,b.account,b.key,'http://localhost:'+port+'/oauth'),...posting.view(brand)});
+     if(b.action==='quick-start')return json(200,{authorize:await posting.startQuick(brand,b.account,'http://localhost:'+port+'/oauth'),...posting.view(brand)});
      return json(200,posting.connect(brand,b.account,b.fields));
     }
-    if(b.action==='quick-check')return json(200,await posting.checkQuick(brand,b.account));
     if(b.action==='quick-forget')return json(200,posting.forgetQuick(brand));
     if(b.action==='forget-app')return json(200,posting.forgetApp(brand,b.account));
     if(b.action==='disconnect')return json(200,posting.disconnect(brand,b.account));

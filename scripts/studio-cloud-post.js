@@ -11,8 +11,8 @@ const postFields={
  Discord:[['webhook','Webhook address','password','https://discord.com/api/webhooks/…']]
 };
 const signInNames={LinkedIn:'LinkedIn',Facebook:'Facebook',Instagram:'Facebook',YouTube:'Google',Mastodon:'Mastodon'};
-// Through Upload-Post nobody makes an app: its own approved ones are used. X, Threads and TikTok can only be reached this way.
-const quickNames={LinkedIn:'LinkedIn',Facebook:'Facebook',Instagram:'Instagram',YouTube:'Google',X:'X',Threads:'Threads',TikTok:'TikTok'};
+// Through Uplika nobody makes an app or pastes a key: its own approved apps are used. X, Threads and TikTok can only be reached this way.
+const quickNames={LinkedIn:'LinkedIn',Facebook:'Facebook',Instagram:'Instagram',YouTube:'YouTube',X:'X',Threads:'Threads',TikTok:'TikTok'};
 const canConnect=platform=>postPlatforms.includes(platform)||Object.hasOwn(quickNames,platform);
 // Keys are entered once for each of these, then every account and brand signs in with one press.
 const appNames={LinkedIn:'linkedin',Facebook:'meta',Instagram:'meta',YouTube:'google'};
@@ -84,18 +84,19 @@ async function sendPost(b){
  }
 }
 function quickForm(a){
- const name=quickNames[a.platform],saved=postInfo.apps.includes('quick');
- return '<form class="stack" data-quick-form="'+esc(a.id)+'">'+(saved?'<p>Sign in on '+name+'\'s own page and press Allow. Nothing to set up.</p>'
-  :'<p>Upload-Post does the sign-in, so you do not make an app. You do this once, for every account and brand:</p><ol class="setup"><li><div>'+go('https://www.upload-post.com','Create a free Upload-Post account')+'. It asks for no card.</div></li><li><div>'+go('https://app.upload-post.com/api-keys','Open API keys')+', make a key and paste it here.</div></li></ol><label>Upload-Post API key<input name="key" type="password" required autocomplete="off" spellcheck="false" maxlength="2000"></label>')+
-  '<p role="alert"></p><div class="row"><button type="submit" class="primary">Sign in with '+name+'</button>'+(saved?'<button type="button" class="flat" data-act="post-forget" data-quick="1" data-account="'+esc(a.id)+'">Forget the Upload-Post key</button>':'')+'</div>'+
-  '<small>Posts to this account, with their pictures and videos, pass through upload-post.com. Free: 10 posts a month and two accounts of each platform'+(a.platform==='YouTube'?', one YouTube video every 30 days':'')+(a.platform==='TikTok'?'. TikTok needs a paid plan':'')+'. More needs a paid plan there.'+(a.platform==='LinkedIn'?' Posts to your own profile, not a company page.':'')+'</small></form>';
+ const name=quickNames[a.platform],saved=postInfo.apps.includes('uplika');
+ const notes={LinkedIn:'Posts to your own profile, not a company page. LinkedIn asks you to sign in again after 60 days.',Facebook:'Posts to a Facebook Page.',YouTube:'Videos go up as public, not made for kids. All Uplika users share one daily limit for YouTube.',X:'X itself charges for every post, so this one needs prepaid credit on Uplika.',TikTok:'Posts arrive as drafts in your TikTok inbox. You choose who sees them and publish there.'};
+ return '<form class="stack" data-quick-form="'+esc(a.id)+'">'+(saved?'<p>You are signed in to Uplika. Press the button; if '+name+' is not connected there yet, a page shows you how.</p>'
+  :'<ol class="setup"><li><div>Press the button. Uplika opens in your browser: sign in there with Google. It is free and asks for no card.</div></li><li><div>Connect '+name+' there and press Allow.</div></li></ol>')+
+  '<p role="alert"></p><div class="row"><button type="submit" class="primary">Connect '+name+'</button>'+(saved?'<button type="button" class="flat" data-act="post-forget" data-quick="1" data-account="'+esc(a.id)+'">Sign out of Uplika</button>':'')+'</div>'+
+  '<small>'+(notes[a.platform]?notes[a.platform]+' ':'')+'Uplika is a separate service: posts to this account, with their pictures and videos, pass through it. Posting is free and not counted during its beta; it has announced 20 free posts a month after that.</small></form>';
 }
 // The shortest way comes first; the others stay one press away.
 function connectWays(a){
  const own=postFields[a.platform]?connectForm(a):'',quick=quickNames[a.platform]?quickForm(a):'';
  if(!own||!quick)return own||quick;
  const more=(title,html)=>'<details class="more"><summary>'+title+'</summary><div class="stack">'+html+'</div></details>';
- return postInfo.apps.includes(appNames[a.platform])?own+more('Another way: through Upload-Post',quick):quick+more('Another way: use an app of your own',own);
+ return postInfo.apps.includes(appNames[a.platform])?own+more('Another way: through Uplika',quick):quick+more('Another way: free, straight from this computer',own);
 }
 function connectForm(a){
  const {platform}=a,name=signInNames[platform],app=appNames[platform],saved=postInfo.apps.includes(app),steps=postSteps[platform];
@@ -136,8 +137,8 @@ document.addEventListener('click',async e=>{
  if(b.dataset.act==='post-connect')return openConnect(b.dataset.account);
  if(b.dataset.act==='post-now')return openPost(b.dataset.id,b.dataset.account);
  if(b.dataset.act==='post-send')return sendPost(b);
- if(!b.dataset.confirm){b.dataset.confirm='1';b.textContent=b.dataset.act==='post-forget'?'Confirm: forget keys':'Confirm: forget sign-in';return}
- if(b.dataset.act==='post-forget'){try{await postingRequest({action:b.dataset.quick?'quick-forget':'forget-app',account:b.dataset.account});openConnect(b.dataset.account);notify(b.dataset.quick?'Key deleted from this computer. Accounts connected through Upload-Post cannot post until you add it again.':'Keys deleted from this computer. Accounts already connected stay connected.')}catch(err){notify(err.message)}return}
+ if(!b.dataset.confirm){b.dataset.confirm='1';b.textContent=b.dataset.quick?'Confirm: sign out':b.dataset.act==='post-forget'?'Confirm: forget keys':'Confirm: forget sign-in';return}
+ if(b.dataset.act==='post-forget'){try{await postingRequest({action:b.dataset.quick?'quick-forget':'forget-app',account:b.dataset.account});openConnect(b.dataset.account);notify(b.dataset.quick?'Signed out of Uplika. Accounts connected through it cannot post until you connect them again.':'Keys deleted from this computer. Accounts already connected stay connected.')}catch(err){notify(err.message)}return}
  try{await postingRequest({action:'disconnect',account:b.dataset.account});await studioRequest();notify('Disconnected. The saved sign-in was deleted.')}catch(err){notify(err.message)}
 },true);
 document.addEventListener('change',async e=>{
@@ -171,22 +172,21 @@ document.addEventListener('submit',async e=>{
 // These sign in on their own page, in the browser. This waits for the app to hear back.
 async function signIn(form,id,quick=false){
  const box=form.querySelector('[role=alert]'),name=(quick?quickNames:signInNames)[acct(id).platform],b=form.querySelector('[type=submit]'),way=quick?'[data-quick-form]':'[data-post-form]';
+ const connected=async()=>{$('workspace-dialog').close();await studioRequest();render();notify('Connected as '+postInfo.connections[id].name+'. Nothing is posted until you choose to.')};
  let authorize;b.disabled=true;box.textContent='';
  const fields=Object.fromEntries(new FormData(form));
- try{({authorize}=await postingRequest(quick?{action:'quick-start',account:id,key:fields.key}:{action:'oauth-start',account:id,fields}))}catch(err){box.textContent=err.message;b.disabled=false;return}
+ try{({authorize}=await postingRequest(quick?{action:'quick-start',account:id}:{action:'oauth-start',account:id,fields}))}catch(err){box.textContent=err.message;b.disabled=false;return}
+ if(!authorize)return connected();
  window.open(authorize,'_blank','noopener');
  for(const other of $('dialog-content').querySelectorAll('form,details,.stack>.row'))if(!other.contains(form)&&!form.contains(other))other.remove();
- form.innerHTML='<p>'+name+' opened in your browser. Sign in there and press Allow. This window closes by itself.</p><p role="status" class="waiting">Waiting for '+name+'…</p><div class="row"><a class="signin" target="_blank" rel="noopener" href="'+esc(authorize)+'">Nothing opened? Open it here</a></div>';
+ form.innerHTML='<p>'+(quick?'Uplika':name)+' opened in your browser. '+(quick?'Follow the steps there':'Sign in there')+' and press Allow. This window closes by itself.</p><p role="status" class="waiting">Waiting for '+name+'…</p><div class="row"><a class="signin" target="_blank" rel="noopener" href="'+esc(authorize)+'">Nothing opened? Open it here</a></div>';
  for(let tries=0;tries<300&&form.isConnected&&$('workspace-dialog').open;tries++){
   await new Promise(done=>setTimeout(done,2000));
-  await postingRequest(quick&&tries%3===2?{action:'quick-check',account:id}:undefined).catch(()=>{});
+  await postingRequest().catch(()=>{});
   const c=postInfo.connections[id];
   if(!form.isConnected||!$('workspace-dialog').open)break;
   if(postInfo.problems[id])return openConnect(id,postInfo.problems[id],way);
-  if(c&&!c.expired){
-   $('workspace-dialog').close();
-   await studioRequest();render();return notify('Connected as '+c.name+'. Nothing is posted until you choose to.');
-  }
+  if(c&&!c.expired)return connected();
  }
  if(form.isConnected&&$('workspace-dialog').open)openConnect(id,'No answer from '+name+'. Try again.',way);
 }

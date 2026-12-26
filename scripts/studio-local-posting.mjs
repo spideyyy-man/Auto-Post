@@ -39,7 +39,7 @@ export function safeFetch(url,{method='GET',headers={},body}={},lookup=dns.looku
    const chunks=[];let size=0;
    res.on('data',c=>{if((size+=c.length)>1048576)req.destroy(Error('The reply was too large.'));else chunks.push(c)});
    res.on('error',reject);
-   res.on('end',()=>done({status:res.statusCode,ok:res.statusCode>=200&&res.statusCode<300,json:async()=>JSON.parse(Buffer.concat(chunks).toString('utf8'))}));
+   res.on('end',()=>done({status:res.statusCode,ok:res.statusCode>=200&&res.statusCode<300,headers:{get:name=>res.headers[name]??null},text:async()=>Buffer.concat(chunks).toString('utf8')}));
   });
   req.on('error',reject);req.end(body);
  });
@@ -54,12 +54,13 @@ async function call(ctx,url,options,publish){
   const unsent=!publish||e.notSent||['ENOTFOUND','ECONNREFUSED'].includes(e.code);
   throw problem(unsent?'failed':'uncertain',e.notSent?e.message:unsent?ctx.name+' could not be reached. Nothing was posted.':'The connection to '+ctx.name+' was lost while posting. Check there before posting again.');
  }
- let data=null;try{data=await res.json()}catch{}
+ // An event stream carries the same JSON after "data:"; the answer is the last one.
+ let data=null;try{const raw=await res.text();data=JSON.parse(/event-stream/.test(res.headers.get('content-type'))?raw.split(/\r?\n/).filter(l=>l.startsWith('data:')).at(-1).slice(5):raw)}catch{}
  if(!res.ok){
   if(publish&&(res.status>=500||res.status===408))throw problem('uncertain',ctx.name+' returned error '+res.status+'. Check there before posting again.');
   throw Object.assign(problem('failed',ctx.name+' '+(refusals[res.status]||'returned error '+res.status)+'.'),{http:res.status,data});
  }
- return {status:res.status,data};
+ return {status:res.status,data,headers:res.headers};
 }
 const sendJson=(ctx,url,body,publish,headers={})=>call(ctx,url,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(body)},publish);
 async function sendForm(ctx,url,fields,publish,headers={}){
@@ -373,17 +374,42 @@ export const providers={
  }
 };
 
-// Upload-Post (upload-post.com): its approved apps do the signing in, so the user only presses Allow. One key covers
-// everything. Posts and files sent this way pass through that service. One profile there holds one account per platform.
-const QUICK='https://api.upload-post.com/api/';
+// Uplika (uplika.com): its approved apps do the signing in, so the user only presses Allow and pastes no key. The app
+// signs in like an AI agent does (OAuth with PKCE, then MCP calls). Posts and files sent this way pass through that service.
+const UPLIKA='https://api.uplika.com/',uplikaAuth=UPLIKA+'api/auth/oauth2/',uplikaMcp=UPLIKA+'mcp',uplikaScope='accounts:read posts:read posts:write offline_access';
+const uplikaChannels='https://uplika.com/en/dashboard/connections';
 const quick={
- LinkedIn:{key:'linkedin',chars:3000,photos:20},Facebook:{key:'facebook',photos:10},Instagram:{key:'instagram',chars:2200,photos:10,media:true},YouTube:{key:'youtube',chars:5000,photos:0,media:true},
+ LinkedIn:{key:'linkedin',chars:3000,photos:20},Facebook:{key:'facebook',photos:10},Instagram:{key:'instagram',chars:2200,photos:20,media:true},YouTube:{key:'youtube',chars:5000,photos:0,media:true},
  X:{key:'x',chars:280,photos:4},Threads:{key:'threads',chars:500,photos:20},TikTok:{key:'tiktok',chars:2200,photos:35,media:true}
 };
 export const quickPlatforms=Object.keys(quick);
-const quickCtx=ctx=>({...ctx,name:'Upload-Post'}),quickAuth=key=>({authorization:'Apikey '+key});
+const uplikaId=/^[\w-]{4,100}$/;
+// Opens one conversation and returns a function that uses a tool there.
+async function uplikaTalk(ctx,token){
+ ctx={...ctx,name:'Uplika'};
+ let count=0,headers={authorization:'Bearer '+token,accept:'application/json, text/event-stream'},tools=null;
+ const ask=(method,params,publish)=>sendJson(ctx,uplikaMcp,{jsonrpc:'2.0',...(!method.startsWith('notifications/')&&{id:++count}),method,params},publish,headers);
+ const hello=await ask('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'Content OS',version:'1'}}),session=hello.headers.get('mcp-session-id');
+ headers={...headers,'mcp-protocol-version':hello.data?.result?.protocolVersion??'2025-06-18',...(session&&{'mcp-session-id':session})};
+ await ask('notifications/initialized',{});
+ const use=async(name,args,publish)=>{
+  const {data}=await ask('tools/call',{name,arguments:args},publish),result=data?.result;let out=result?.structuredContent;
+  for(const c of result?.content??[])if(!out)try{out=JSON.parse(c.text)}catch{}
+  if(out&&!result.isError&&!out.error)return out;
+  const e=out?.error??data?.error??{},said=String(e.message??result?.content?.[0]?.text??'no answer').replace(/\s+/g,' ').slice(0,200);
+  // Only a named refusal proves that nothing went out.
+  throw Object.assign(problem(publish&&(typeof e.code!=='string'||/unknown|unconfirmed/.test(e.code))?'uncertain':'failed','Uplika: '+said),{reason:e.code,workspaces:e.workspaces??out?.workspaces});
+ };
+ // The published tool list says what each tool calls its id.
+ use.byId=async(name,id)=>{
+  tools??=(await ask('tools/list',{})).data?.result?.tools??[];
+  const fields=Object.keys(tools.find(t=>t.name===name)?.inputSchema?.properties??{});
+  return {[['id','mediaId','postId'].find(f=>fields.includes(f))??'id']:id};
+ };
+ return use;
+}
 const quickProvider={
- label:c=>c.name+' (through Upload-Post)',
+ label:c=>c.name+' (through Uplika'+(c.platform==='TikTok'?', as a draft you finish in TikTok':'')+')',
  problem({text,files},platform){
   const q=quick[platform],video=files.some(isVideo);
   if(q.media&&!files.length)return platform+(q.photos?' needs a picture or a video.':' takes exactly one video.');
@@ -391,31 +417,29 @@ const quickProvider={
   if(!video&&files.length>q.photos)return q.photos?platform+' takes up to '+q.photos+' pictures from here.':platform+' takes exactly one video.';
   if(q.chars&&[...text].length>q.chars)return platform+' allows '+q.chars+' characters.';
  },
- async send(c,{text,files,key},ctx,appKey){
-  ctx=quickCtx(ctx);
-  const p=quick[c.platform].key,video=files.length===1&&isVideo(files[0]),first=text.split('\n')[0].trim().slice(0,100)||'Video';
-  const fields=[['user',c.profile],['platform[]',p],['async_upload','true'],['title',p==='youtube'?first:text],
-   ...(p==='youtube'?[['youtube_description',text],['privacyStatus','public'],['selfDeclaredMadeForKids','false']]:[]),
-   ...(p==='linkedin'?[['visibility','PUBLIC'],['target_linkedin_page_id','personal'],...(files.length?[['linkedin_description',text]]:[])]:[]),
-   ...files.map(f=>[video?'video':'photos[]',upload(f)])];
-  let sent;
-  try{sent=(await sendForm(ctx,QUICK+(video?'upload':files.length?'upload_photos':'upload_text'),fields,true,{...quickAuth(appKey),'idempotency-key':createHash('sha256').update(key+text).digest('hex')})).data}
-  catch(e){
-   if(e.http===429)throw problem('failed','Upload-Post refused: this month\'s uploads are used up, or too many were sent today. Check your plan there.');
-   if(e.http===403)throw problem('failed','Upload-Post refused: your plan there does not include this, or the account needs signing in again.');
-   throw e;
+ async send(c,{text,files},ctx,talk){
+  const use=await talk(),at=c.workspace?{workspaceId:c.workspace}:{},mediaIds=[],first=text.replace(/[<>]/g,'').split('\n')[0].trim();
+  for(const f of files){
+   const slot=await use('media_presign',{fileName:f.name,contentType:f.type,bytes:f.size,...at});
+   if(!uplikaId.test(slot.id??'')||!String(slot.uploadUrl).startsWith('https://'))throw problem('failed','Uplika did not accept a file.');
+   await call({...ctx,name:'Uplika'},slot.uploadUrl,{method:'PUT',headers:{'content-type':slot.contentType??f.type},body:f.bytes()});
+   await use('media_complete',{...await use.byId('media_complete',slot.id),...at});mediaIds.push(slot.id);
   }
-  if(!/^[\w-]{4,100}$/.test(sent?.request_id??''))throw problem('uncertain','Upload-Post gave no receipt. Check '+c.platform+' before posting again.');
+  // TikTok wants the person to choose who sees a post, so it goes to their inbox there to finish.
+  const options={YouTube:{youtube:{title:first.slice(0,100)||'Video',privacyStatus:'public',madeForKids:false}},TikTok:{tiktok:{postMode:'draft',...(!files.some(isVideo)&&{title:first.slice(0,90)||'Photos'})}}}[c.platform];
+  const sent=await use('publish',{content:c.platform==='YouTube'?text.replace(/[<>]/g,''):text,accountIds:[c.channel],...(mediaIds.length&&{mediaIds}),...(options&&{options}),...at},true),id=(sent.post??sent).id;
+  if(!uplikaId.test(id??''))throw problem('uncertain','Uplika gave no receipt. Check '+c.platform+' before posting again.');
   // It works in the background: ask until this one is done.
-  for(let tries=0;tries<90;tries++){
-   await ctx.wait(tries<3?4000:9000);
-   const state=(await call(ctx,QUICK+'uploadposts/status?request_id='+sent.request_id,{headers:quickAuth(appKey)}).catch(()=>null))?.data;
-   const result=state?.results?.find(r=>r.platform===p)??state?.results?.[0];
-   if(state?.status!=='completed'||!result)continue;
-   if(result.success)return typeof result.post_url==='string'?result.post_url:'';
-   throw problem('failed',c.platform+' did not take the post: '+String(result.message||result.error||'no reason given').replace(/\s+/g,' ').slice(0,200));
+  const which=await use.byId('get_post',id).catch(()=>({id}));
+  for(let tries=0;tries<120;tries++){
+   await ctx.wait(4000);
+   const post=await use('get_post',{...which,...at}).catch(()=>null),target=(post?.post??post)?.targets?.[0];
+   if(target?.status==='published')return typeof target.url==='string'?target.url:'';
+   if(target?.status!=='failed'&&target?.status!=='cancelled')continue;
+   const code=String(target.errorCode??target.error?.code??'');
+   throw problem(/unknown|unconfirmed/.test(code)?'uncertain':'failed',c.platform+' did not take the post: '+String(target.error?.message??target.error??(code||'no reason given')).replace(/\s+/g,' ').slice(0,200));
   }
-  throw problem('uncertain','Upload-Post is still working on it. Check '+c.platform+' before posting again.');
+  throw problem('uncertain','Uplika is still working on it. Check '+c.platform+' before posting again.');
  }
 };
 
@@ -440,18 +464,19 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
  const saveApp=(name,app)=>{const apps=readApps();if(app)apps[name]=seal(app);else delete apps[name];writeJson(appsFile(),apps,0o600)};
  // Encrypts what an earlier version saved as plain text.
  function protect(){for(const [name,app] of Object.entries(readApps()))if(!app.sealed)saveApp(name,app);for(const {id} of brands.list()){const ws=open(id);if(fs.existsSync(fileOf(ws))&&!JSON.parse(fs.readFileSync(fileOf(ws),'utf8')).connections?.sealed)store(ws,load(ws))}}
- const quickKey=()=>unseal(readApps().quick,null)?.key;
- const providerOf=c=>c.via==='quick'?quickProvider:providers[c.platform];
+ const uplikaApp=()=>{const app=unseal(readApps().uplika,null);return app?.refresh?app:null};
+ const providerOf=c=>c.via?quickProvider:providers[c.platform];
  const open=id=>brands.workspace(id)??fail('This brand does not exist.',404);
  const account=(ws,id)=>ws.row.payload.accounts.find(a=>a.id===id)??fail('Account no longer exists.',409);
- const connectionFor=(data,a)=>Object.hasOwn(data.connections,a.id)&&data.connections[a.id].platform===a.platform?data.connections[a.id]:null;
+ // One made through a service that is no longer used counts as not connected.
+ const connectionFor=(data,a)=>{const c=Object.hasOwn(data.connections,a.id)?data.connections[a.id]:null;return c?.platform===a.platform&&(!c.via||c.via==='uplika'&&uplikaApp())?c:null};
 
  function view(brand){
   const ws=open(brand),data=load(ws),connections={},log={};
   for(const a of ws.row.payload.accounts){
    const c=connectionFor(data,a);
-   if(!c||c.via==='quick'&&!quickKey())continue;
-   const expired=Boolean(c.expires&&c.expires<=now());
+   if(!c)continue;
+   const expired=Boolean(c.expires&&c.expires<=now()||c.via&&uplikaApp().ended);
    connections[a.id]={platform:c.platform,name:providerOf(c).label(c)+(expired?' (sign-in expired)':''),auto:c.auto,...(c.via&&{via:c.via}),...(expired&&{expired})};
   }
   // A claim still marked as sending after a restart has no known result.
@@ -516,72 +541,83 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
    store(ws,data);
   }catch(e){problems.set(s.brand+'|'+s.id,e.code?e.message:'Sign-in failed. Press Connect again.');throw e}
  }
- // One press through Upload-Post. The key is checked and kept the first time.
- const ask=(path,key,options={})=>call({fetcher,wait,now,name:'Upload-Post'},QUICK+path,{...options,headers:{...quickAuth(key),...options.headers}});
- const tell=(path,key,body)=>ask(path,key,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
- const slot=(profile,platform)=>{const s=profile?.social_accounts?.[quick[platform].key];return s&&(typeof s==='string'||!s.reauth_required)?s:null};
- async function startQuick(brand,id,entered,redirectBase){
-  const {platform}=account(open(brand),id);
-  if(!Object.hasOwn(quick,platform))fail('Quick sign-in is not offered for '+platform+'.');
-  const key=String(entered??'').trim()||quickKey();
-  if(!key)fail('Paste your Upload-Post API key first.');
-  if(!/^[\x21-\x7e]{16,2000}$/.test(key))fail('That does not look like an Upload-Post API key.');
-  const plain=e=>{if(e.code===400||e.code===409)throw e;fail([401,403].includes(e.http)?'Upload-Post did not accept the key. Copy it again.':e.message,409)};
-  let profiles;
-  try{profiles=(await ask('uploadposts/users',key)).data?.profiles??[]}catch(e){plain(e)}
-  if(entered)saveApp('quick',{key});
-  // Profiles already holding this platform for another account in this app are left alone.
-  const taken=new Set();
-  for(const {id:b} of brands.list()){const ws=open(b),data=load(ws);for(const [other,c] of Object.entries(data.connections))if(c.via==='quick'&&c.platform===platform&&!(b===brand&&other===id)&&ws.row.payload.accounts.some(a=>a.id===other))taken.add(c.profile)}
-  const mine=profiles.filter(p=>/^content-os-\d+$/.test(p.username)&&!taken.has(p.username));
-  let profile=mine.find(p=>!slot(p,platform))??mine[0];
-  try{
-   if(!profile){
-    let n=1;while(profiles.some(p=>p.username==='content-os-'+n)||taken.has('content-os-'+n))n++;
-    try{profile=(await tell('uploadposts/users',key,{username:'content-os-'+n})).data?.profile}
-    catch(e){if([400,402,403,409,429].includes(e.http))fail('Your Upload-Post plan has no profile left. One profile holds one '+platform+' account; the free plan has two profiles.',409);throw e}
-    if(!profile?.username)fail('Upload-Post did not make a profile. Try again.',409);
-   }
-   const state=remember({quick:true,brand,id,platform,profile:profile.username,before:JSON.stringify(slot(profile,platform))});
-   const begin=body=>tell('uploadposts/oauth/'+quick[platform].key+'/start',key,{profile:profile.username,...body});
-   // If it will not return to an address on this computer, the app finds out by asking (checkQuick).
-   const {data}=await begin({redirect_url:redirectBase+'/quick?state='+state}).catch(e=>{if(e.http!==400)throw e;return begin({})});
-   let page=null;try{page=new URL(data?.authorize_url)}catch{}
-   if(page?.protocol!=='https:')fail('Upload-Post did not give a sign-in page. Try again.',409);
-   problems.delete(brand+'|'+id);return page.href;
-  }catch(e){plain(e)}
+ // One press through Uplika. The sign-in there is kept and serves every account and brand.
+ const uplikaCtx={fetcher,wait,now,name:'Uplika'};let refreshing=null;
+ const keepUplika=(app,t)=>{if(!t?.access_token||!(t.refresh_token??app.refresh))throw problem('failed','Uplika did not complete the sign-in.');saveApp('uplika',{clientId:app.clientId,redirect:app.redirect,access:t.access_token,refresh:t.refresh_token??app.refresh,until:now()+(Number(t.expires_in)||3600)*1000})};
+ async function uplikaToken(){
+  const app=uplikaApp();
+  if(!app||app.ended)throw problem('failed','The Uplika sign-in ended. Connect this account again.');
+  if(app.until>now()+60000)return app.access;
+  // The refresh token works once, so two posts at the same moment share one renewal.
+  return refreshing??=(async()=>{
+   try{keepUplika(app,(await urlEncoded(uplikaCtx,uplikaAuth+'token',{grant_type:'refresh_token',refresh_token:app.refresh,client_id:app.clientId,resource:uplikaMcp})).data)}
+   catch(e){if(![400,401].includes(e.http))throw e;saveApp('uplika',{...app,ended:true});throw problem('failed','The Uplika sign-in ended. Connect this account again.')}
+   return uplikaApp().access;
+  })().finally(()=>{refreshing=null});
  }
- async function settleQuick(state,returned){
-  const s=signIns.get(state);if(!s?.quick||s.until<now())fail('This sign-in link is old or was already used. Press Connect again.');
-  const key=quickKey();if(!key)fail('The Upload-Post key was removed. Press Connect again.');
-  const found=slot((await ask('uploadposts/users/'+s.profile,key)).data?.profile,s.platform);
-  // Without word from the browser, only a changed account proves that the sign-in happened.
-  if(!found||(!returned&&JSON.stringify(found)===s.before)){if(returned)fail(s.platform+' is not connected yet. Press Connect again.');return false}
-  signIns.delete(state);
+ const talk=async()=>uplikaTalk(uplikaCtx,await uplikaToken());
+ // Channels there that no other account in this app uses.
+ async function uplikaFree({brand,id,platform}){
+  const use=await talk(),list=out=>[out?.data??out?.accounts??out].flat();let all;
+  try{all=list(await use('list_accounts',{}))}
+  catch(e){
+   if(e.reason!=='workspace_required')throw e;
+   all=[];for(const w of (e.workspaces??[]).slice(0,30))all.push(...list(await use('list_accounts',{workspaceId:w.id})).map(a=>({...a,workspace:w.id,where:w.name})));
+  }
+  const taken=new Set();
+  for(const {id:b} of brands.list()){const ws=open(b),data=load(ws);for(const a of ws.row.payload.accounts){const c=connectionFor(data,a);if(c?.via&&!(b===brand&&a.id===id))taken.add(c.channel)}}
+  return all.filter(a=>a?.platform===quick[platform].key&&(a.status??'active')==='active'&&uplikaId.test(a.id??'')&&!taken.has(a.id))
+   .map(a=>({channel:a.id,name:String(a.displayName||a.handle||platform).slice(0,100),...(a.workspace&&{workspace:a.workspace,where:String(a.where??'').slice(0,60)})}));
+ }
+ async function uplikaAllow(s,redirect){
+  const kept=unseal(readApps().uplika,null);
+  const clientId=kept?.redirect===redirect?kept.clientId:(await sendJson(uplikaCtx,uplikaAuth+'register',{client_name:'Content OS',redirect_uris:[redirect],token_endpoint_auth_method:'none',grant_types:['authorization_code','refresh_token'],response_types:['code'],scope:uplikaScope})).data?.client_id;
+  if(typeof clientId!=='string'||!clientId)fail('Uplika did not answer. Try again.',409);
+  const verifier=randomBytes(32).toString('base64url');
+  return uplikaAuth+'authorize?'+new URLSearchParams({response_type:'code',client_id:clientId,redirect_uri:redirect,scope:uplikaScope,resource:uplikaMcp,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',
+   state:remember({uplika:true,brand:s.brand,id:s.id,platform:s.platform,redirect,clientId,verifier})});
+ }
+ function keepChannel(s,found){
   const ws=open(s.brand);
   if(account(ws,s.id).platform!==s.platform)fail('The account changed. Press Connect again.',409);
-  const data=load(ws),name=typeof found==='string'?found:found.display_name||found.handle||found.username||s.platform;
-  data.connections[s.id]={via:'quick',profile:s.profile,name:String(name).slice(0,100),platform:s.platform,auto:false,autoSince:null};
-  store(ws,data);return true;
+  const data=load(ws),{where,...channel}=found;
+  data.connections[s.id]={via:'uplika',...channel,platform:s.platform,auto:false,autoSince:null};store(ws,data);
  }
- async function finishQuick({state,connect_status:status}){
-  const s=signIns.get(state);
+ // Resolves with the page to open, or null when the account could be connected at once.
+ async function startQuick(brand,id,redirectBase){
+  const {platform}=account(open(brand),id),s={uplika:true,brand,id,platform},redirect=redirectBase+'/quick';
+  if(!Object.hasOwn(quick,platform))fail('Quick sign-in is not offered for '+platform+'.');
+  problems.delete(brand+'|'+id);
   try{
-   if(s&&status!=='success'){signIns.delete(state);fail(s.platform+(status==='cancelled'?' sign-in was cancelled.':' sign-in did not work. Try again.'))}
-   await settleQuick(state,true);
-  }catch(e){if(s)problems.set(s.brand+'|'+s.id,e.code===400?e.message:'Sign-in failed. Press Connect again.');throw e}
+   if(uplikaApp()&&!uplikaApp().ended)try{
+    const free=await uplikaFree(s);
+    if(free.length!==1)return redirect+'?state='+remember({...s,redirect});
+    keepChannel(s,free[0]);return null;
+   }catch(e){if(e.http!==401&&!uplikaApp()?.ended)throw e}
+   return await uplikaAllow(s,redirect);
+  }catch(e){fail(e.message,e.code===400?400:409)}
  }
- async function checkQuick(brand,id){
-  const state=[...signIns].filter(([,s])=>s.quick&&s.brand===brand&&s.id===id).at(-1)?.[0];
-  if(state)await settleQuick(state,false).catch(()=>{});
-  return view(brand);
+ // Resolves with a question or the next steps for the browser page, or nothing when the account is connected.
+ async function finishQuick({state,code,error,choice}){
+  const s=signIns.get(state);
+  if(!s?.uplika||s.until<now())fail('This sign-in link is old or was already used. Press Connect again.');
+  signIns.delete(state);
+  try{
+   if(s.verifier){
+    if(error||!code)fail('The Uplika sign-in was cancelled or refused.');
+    keepUplika(s,(await urlEncoded(uplikaCtx,uplikaAuth+'token',{grant_type:'authorization_code',code,redirect_uri:s.redirect,client_id:s.clientId,code_verifier:s.verifier,resource:uplikaMcp})).data);
+   }
+   const free=s.found??await uplikaFree(s),found=s.found?free[Number(choice)]:free.length===1?free[0]:null;
+   if(found)return keepChannel(s,found);
+   if(s.found)fail('Choose one of the accounts. Press Connect again.');
+   if(free.length)return {state:remember({uplika:true,brand:s.brand,id:s.id,platform:s.platform,found:free}),choices:free.map(f=>f.name+(f.where?' ('+f.where+')':''))};
+   return {message:'You are signed in to Uplika. Two steps are left for '+s.platform+'. One Uplika workspace holds one '+s.platform+' account; for a second one, add a workspace there.',links:[['1. Connect '+s.platform+' on Uplika',uplikaChannels],['2. When that is done, press here and Allow',await uplikaAllow(s,s.redirect)]]};
+  }catch(e){const said=e.code===400||e.code===409||e.status?e.message:'Sign-in failed. Press Connect again.';problems.set(s.brand+'|'+s.id,said);fail(said)}
  }
- function forgetQuick(brand){saveApp('quick',null);return view(brand)}
+ function forgetQuick(brand){saveApp('uplika',null);return view(brand)}
  function forgetApp(brand,id){const name=appOf[account(open(brand),id).platform];if(name)saveApp(name,null);return view(brand)}
  function disconnect(brand,id){
-  const ws=open(brand),data=load(ws),c=data.connections[id],key=quickKey();
-  // Frees the place there too. If it cannot be reached, the next sign-in replaces it.
-  if(c?.via==='quick'&&key)ask('uploadposts/users/social',key,{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({profile_username:c.profile,social_platform:quick[c.platform].key})}).catch(()=>{});
+  const ws=open(brand),data=load(ws);
   delete data.connections[id];store(ws,data);return view(brand);
  }
  function setAuto(brand,id,on){
@@ -599,7 +635,7 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
  async function send(brand,{plan:planId,account:accountId,again=false,auto=false}){
   const ws=open(brand),state=ws.row.payload,a=account(ws,accountId),data=load(ws),c=connectionFor(data,a);
   if(!c)fail('Connect this account in Settings first.',409);
-  if(c.via==='quick'&&!quickKey())fail('The Upload-Post key was removed. Connect this account again.',409);
+  if(c.via&&uplikaApp().ended)fail('The Uplika sign-in ended. Connect this account again.',409);
   if(c.expires&&c.expires<=now())fail('The sign-in expired. Connect this account again in Settings.',409);
   const plan=state.plans.find(p=>p.id===planId),target=plan?.targets.find(t=>t.account===accountId);
   if(!target||target.posted||!(auto?['approved']:['approved','planned']).includes(plan.status))fail('This post is not waiting to be posted.',409);
@@ -635,7 +671,7 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
   try{
    finish('sending');
    let url;
-   try{url=await provider.send(c,{text,files,key},{fetcher,wait,now,name:c.platform},c.via&&quickKey())}
+   try{url=await provider.send(c,{text,files,key},{fetcher,wait,now,name:c.platform},talk)}
    catch(e){return finish(e.status??'uncertain',e.status?e.message:'Something went wrong while posting. Check there before posting again.')}
    const link=url.startsWith('https://')&&url.length<=500?url:'';
    const result=finish('sent','',link);
@@ -660,5 +696,5 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
    }
   }finally{ticking=false}
  }
- return {protect,view,connect,startSignIn,finishSignIn,startQuick,finishQuick,checkQuick,forgetQuick,forgetApp,disconnect,setAuto,autoOff,send,tick};
+ return {protect,view,connect,startSignIn,finishSignIn,startQuick,finishQuick,forgetQuick,forgetApp,disconnect,setAuto,autoOff,send,tick};
 }

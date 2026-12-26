@@ -6,15 +6,18 @@ The app has no password: anyone who can use this computer can use it.
 ## Connecting accounts the quick way
 
 Press **Connect** beside a LinkedIn, Facebook, Instagram, YouTube, X, Threads or TikTok account. The sign-in goes through
-[Upload-Post](https://www.upload-post.com), whose approved apps ask for the permission, so you do not make a developer app. Paste its API key
-once; after that every account is one press. Posts and files sent this way pass through that service. Its free plan has 10 uploads a
-month, two profiles (one account of each platform in each) and one YouTube video every 30 days; TikTok needs a paid plan.
+[Uplika](https://uplika.com), whose approved apps ask for the permission: no developer app and no key. Sign in there with Google, connect
+the account and press Allow; after that every account is one press. Everyone who installs the app uses their own free Uplika account.
+Posts and files sent this way pass through that service. In December 2026 posting there was free and not counted (beta), and it had
+announced a free plan of 20 posts a month for later. X needs prepaid credit there, and TikTok posts arrive as drafts to finish in TikTok.
+One workspace there holds one account of each platform.
 
-The other ways are in the same window: an app of your own (below), or Postiz.
+To depend on nobody, use an app of your own (below, in the same window): it is free and posts straight from this computer. Postiz is a
+third way.
 
 **One press for everyone who installs your build:** create one Google client of type *Desktop app*, then save its two values as the GitHub
-repository secrets `COS_GOOGLE_CLIENT_ID` and `COS_GOOGLE_CLIENT_SECRET`. The next build carries them, and YouTube shows only
-"Sign in with Google". Until Google verifies the app, people see a warning and at most 100 can sign in. The other platforms do not
+repository secrets `COS_GOOGLE_CLIENT_ID` and `COS_GOOGLE_CLIENT_SECRET`. The next build carries them, and YouTube shows
+"Sign in with Google" first; those videos go straight from the computer to YouTube, up to 100 a day for all users of the build together. Until Google verifies the app, people see a warning and at most 100 can sign in. The other platforms do not
 allow their secret inside a program, so they are not built in.
 
 ## WhatsApp
