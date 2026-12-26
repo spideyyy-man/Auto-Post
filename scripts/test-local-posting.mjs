@@ -243,118 +243,77 @@ test('a large upload is given longer than a small one',()=>{
  assert.equal(sendTimeout(200*1048576),180000+2097152);
 });
 
-// A made-up Uplika: registration, sign-in, tools over MCP and background sending.
-function uplika(s,{accounts=[],workspaces=null}={}){
- const seen=[];let target={status:'published',url:'https://www.linkedin.com/feed/x'},refuse=null,token='a1',refreshes=0,ends=false;
- s.respond(async(url,o={})=>{
-  const path=url.replace('https://api.uplika.com/',''),form=typeof o.body==='string'&&!o.body.startsWith('{')?Object.fromEntries(new URLSearchParams(o.body)):null,body=form??(typeof o.body==='string'?JSON.parse(o.body):o.body);
-  if(url==='https://files.example/put'){seen.push({path:'put',method:o.method,body,auth:o.headers.authorization});return new Response('')}
-  assert.ok(url.startsWith('https://api.uplika.com/'),url);
-  if(path.endsWith('/register')){seen.push({path:'register',body});return Response.json({client_id:'client-1'})}
-  if(path.endsWith('/token')){
-   seen.push({path:'token',body});if(ends&&body.refresh_token)return Response.json({error:'invalid_grant'},{status:400});
-   if(body.refresh_token){refreshes++;assert.equal(body.refresh_token,'r'+refreshes);token='a'+(refreshes+1)}
-   return Response.json({access_token:token,refresh_token:'r'+(refreshes+1),expires_in:3600});
-  }
-  assert.equal(path,'mcp');if(o.headers.authorization!=='Bearer '+token)return new Response('{}',{status:401});
-  if(body.method==='initialize')return Response.json({id:body.id,result:{protocolVersion:'2025-06-18'}},{headers:{'mcp-session-id':'s1'}});
-  assert.equal(o.headers['mcp-session-id'],'s1');if(body.method.startsWith('notifications/'))return new Response('',{status:202});
-  const answer=result=>new Response('event: message\ndata: '+JSON.stringify({jsonrpc:'2.0',id:body.id,result})+'\n\n',{headers:{'content-type':'text/event-stream'}});
-  if(body.method==='tools/list')return answer({tools:[{name:'media_complete',inputSchema:{properties:{mediaId:{}}}},{name:'get_post',inputSchema:{properties:{id:{}}}}]});
-  const {name,arguments:args}=body.params;seen.push({path:name,body:args});
-  const say=(out,isError=false)=>answer({content:[{type:'text',text:JSON.stringify(out)}],isError});
-  if(name==='list_accounts')return workspaces&&!args.workspaceId?say({error:{code:'workspace_required',message:'Which one?',workspaces}},true):say({data:accounts.filter(a=>!workspaces||a.in===args.workspaceId)});
-  if(name==='media_presign')return say({id:'med_1',uploadUrl:'https://files.example/put',contentType:args.contentType});
-  if(name==='media_complete')return say({id:'med_1'});
-  if(name==='publish')return refuse?say(refuse,true):say({id:'post_1',status:'publishing'});
-  return say({id:'post_1',targets:[target]});
- });
- return {seen,accounts,target:v=>target=v,refuse:v=>refuse=v,end:()=>ends=true,of:name=>seen.filter(c=>c.path===name)};
-}
-const back='http://localhost:4600/oauth',stateOf=url=>new URL(url).searchParams.get('state');
-const asha={id:'acc_asha',platform:'linkedin',displayName:'Asha',status:'active'};
-const allow=async s=>s.posting.finishQuick({state:stateOf(await s.posting.startQuick('main',s.account,back)),code:'c'});
-test('Uplika needs no key: allow once, connect, send with a file, and the next account is one press',async()=>{
- const s=setup('LinkedIn'),u=uplika(s,{accounts:[asha]});s.approve();
- const url=new URL(await s.posting.startQuick('main',s.account,back)),q=url.searchParams;
- assert.equal(url.origin+url.pathname,'https://api.uplika.com/api/auth/oauth2/authorize');assert.equal(q.get('code_challenge_method'),'S256');assert.ok(!q.get('scope').includes('ads'));
- assert.deepEqual(u.of('register')[0].body.redirect_uris,[back+'/quick']);
- assert.equal(await s.posting.finishQuick({state:q.get('state'),code:'c'}),undefined);
- const {createHash}=await import('node:crypto');assert.equal(createHash('sha256').update(u.of('token')[0].body.code_verifier).digest('base64url'),q.get('code_challenge'));
- await assert.rejects(s.posting.finishQuick({state:q.get('state'),code:'c'}),/old/);
- const view=s.posting.view('main');assert.match(view.connections[s.account].name,/Asha/);assert.ok(!/"a1"|"r1"/.test(JSON.stringify(view)));
- const picture={id:'11111111-1111-4111-8111-111111111111.png',name:'a.png',type:'image/png',size:3};
- fs.mkdirSync(path.join(s.dir,'media'),{recursive:true});fs.writeFileSync(path.join(s.dir,'media',picture.id),'abc');s.ws.row.payload.library[0].media=[picture];
- const sent=await s.send();assert.equal(sent.status,'sent',JSON.stringify(sent));assert.equal(sent.url,'https://www.linkedin.com/feed/x');
- assert.deepEqual(u.of('put')[0],{path:'put',method:'PUT',body:Buffer.from('abc'),auth:undefined});assert.deepEqual(u.of('media_complete')[0].body,{mediaId:'med_1'});
- assert.deepEqual(u.of('publish')[0].body,{content:'Hello #launch',accountIds:['acc_asha'],mediaIds:['med_1']});
- s.run({type:'account',platform:'Threads',label:'T'});u.accounts.push({id:'acc_t',platform:'threads',handle:'asha',status:'active'});
- const threads=s.ws.row.payload.accounts.at(-1).id;assert.equal(await s.posting.startQuick('main',threads,back),null);assert.match(s.posting.view('main').connections[threads].name,/asha/);
- assert.deepEqual(s.posting.forgetQuick('main').connections,{});await assert.rejects(s.posting.send('main',{plan:s.plan,account:threads}),/Connect/);s.done();
-});
-test('without that account on Uplika the page says what to do, an account is used once, and several are asked about',async()=>{
- const s=setup('LinkedIn'),u=uplika(s,{accounts:[{...asha,status:'expired'}]});
- const next=await allow(s);assert.equal(next.links.length,2);assert.equal(s.posting.view('main').connections[s.account],undefined);
- u.accounts[0].status='active';await s.posting.finishQuick({state:stateOf(next.links[1][1]),code:'c'});assert.equal(u.of('register').length,1);
- s.run({type:'account',platform:'LinkedIn',label:'Two'});const two=s.ws.row.payload.accounts.at(-1).id;
- const page=await s.posting.startQuick('main',two,back);assert.ok(page.startsWith(back+'/quick?state='));
- assert.ok((await s.posting.finishQuick({state:stateOf(page)})).links);
- await assert.rejects(s.posting.finishQuick({state:stateOf((await s.posting.finishQuick({state:stateOf(await s.posting.startQuick('main',two,back))})).links[1][1]),error:'access_denied'}),/cancelled/);
- assert.match(s.posting.view('main').problems[two],/cancelled/);s.done();
- const w=setup('LinkedIn'),v=uplika(w,{accounts:[{...asha,in:'ws_1'},{id:'acc_shop',platform:'linkedin',handle:'shop',in:'ws_2'}],workspaces:[{id:'ws_1',name:'Me'},{id:'ws_2',name:'Shop'}]});w.approve();
- const ask=await allow(w);assert.deepEqual(ask.choices,['Asha (Me)','shop (Shop)']);
- await w.posting.finishQuick({state:ask.state,choice:'1'});assert.equal((await w.send()).status,'sent');
- assert.deepEqual(v.of('publish')[0].body,{content:'Hello #launch',accountIds:['acc_shop'],workspaceId:'ws_2'});w.done();
-});
-test('the Uplika sign-in renews itself, and says so when it ended',async()=>{
- const s=setup('LinkedIn'),u=uplika(s,{accounts:[asha]});s.approve();await allow(s);await s.tick(start+2*3600000);
- assert.equal((await s.send()).status,'sent');assert.equal(u.of('token').length,2);s.done();
- const d=setup('LinkedIn'),v=uplika(d,{accounts:[asha]});d.approve();await allow(d);v.end();await d.tick(start+2*3600000);
- assert.equal((await d.send()).status,'failed');assert.equal(v.of('publish').length,0);assert.equal(d.posting.view('main').connections[d.account].expired,true);
- assert.match(await d.posting.startQuick('main',d.account,back),/authorize/);d.done();
-});
-test('an unfinished or refused Uplika post is never shown as posted',async()=>{
- for(const [set,status] of [[u=>u.target({status:'publishing'}),'uncertain'],[u=>u.target({status:'failed',errorCode:'publish_outcome_unknown'}),'uncertain'],[u=>u.target({status:'failed',error:{message:'Duplicate'}}),'failed'],[u=>u.refuse({error:{code:'content_too_long',message:'Too long'}}),'failed'],[u=>u.refuse({oops:1}),'uncertain']]){
-  const s=setup('LinkedIn'),u=uplika(s,{accounts:[asha]});s.approve();await allow(s);set(u);
-  await s.send();assert.equal(s.log().status,status);assert.equal(u.of('publish').length,1);s.done();
- }
-});
 // A made-up Buffer, answering in the shapes its documentation describes.
 function buffer(s,{channels}){
- const seen=[],id=n=>String(n).padStart(24,'0');let post={status:'sent',externalLink:'https://x.com/a/1'},refuse=null;
+ const seen=[],id=n=>String(n).padStart(24,'0');let post={status:'sent',externalLink:'https://x.com/a/1'},refuse=null,token='b1',refreshes=0,ends=false;
  s.respond(async(url,o={})=>{
-  if(url==='https://auth.buffer.com/reg')return Response.json({client_id:'b-client'});
-  if(url==='https://auth.buffer.com/token')return Response.json({access_token:'b1',refresh_token:'br1',expires_in:3600});
+  if(url==='https://auth.buffer.com/reg'){seen.push({path:'register',body:JSON.parse(o.body)});return Response.json({client_id:'b-client'})}
+  if(url==='https://auth.buffer.com/token'){
+   const body=Object.fromEntries(new URLSearchParams(o.body));seen.push({path:'token',body});if(ends&&body.refresh_token)return Response.json({error:'invalid_grant'},{status:400});
+   if(body.refresh_token){refreshes++;assert.equal(body.refresh_token,'br'+refreshes);token='b'+(refreshes+1)}
+   return Response.json({access_token:token,refresh_token:'br'+(refreshes+1),expires_in:3600});
+  }
   if(url==='https://uploads.buffer.com/u/1'){seen.push({path:'put',body:o.body,auth:o.headers.authorization});return Response.json({id:id(7),status:'processing'})}
-  assert.equal(url,'https://mcp.buffer.com/mcp');assert.equal(o.headers.authorization,'Bearer b1');
+  assert.equal(url,'https://mcp.buffer.com/mcp');if(o.headers.authorization!=='Bearer '+token)return new Response('{}',{status:401});
   const {method,params,id:n}=JSON.parse(o.body);
-  if(method!=='tools/call')return Response.json({id:n,result:{}});
+  if(method==='initialize')return Response.json({id:n,result:{protocolVersion:'2025-06-18'}},{headers:{'mcp-session-id':'s1'}});
+  assert.equal(o.headers['mcp-session-id'],'s1');if(method!=='tools/call')return new Response('',{status:202});
   seen.push({path:params.name,body:params.arguments});
   if(params.name==='create_post'&&refuse)return Response.json({id:n,result:{isError:true,content:[{type:'text',text:refuse}]}});
   const out={get_account:{account:{organizations:[{id:id(1),name:'Me'}]}},list_channels:{channels},upload_asset:{id:id(7),uploadUrl:'https://uploads.buffer.com/u/1'},list_assets:{assets:[{id:id(7),status:'ready'}]},
    create_post:{post:{id:id(9),status:'sending'}},get_post:{id:id(9),...post}}[params.name];
-  return Response.json({id:n,result:{content:[{type:'text',text:JSON.stringify(out)}]}});
+  return new Response('event: message\ndata: '+JSON.stringify({jsonrpc:'2.0',id:n,result:{content:[{type:'text',text:JSON.stringify(out)}]}})+'\n\n',{headers:{'content-type':'text/event-stream'}});
  });
- return {id,post:v=>post=v,refuse:v=>refuse=v,of:name=>seen.filter(c=>c.path===name)};
+ return {id,post:v=>post=v,refuse:v=>refuse=v,end:()=>ends=true,of:name=>seen.filter(c=>c.path===name)};
 }
-const x={id:'0'.repeat(23)+'5',service:'twitter',name:'asha',type:'profile'};
-const viaBuffer=async s=>s.posting.finishQuick({state:stateOf(await s.posting.startQuick('main',s.account,back,'buffer')),code:'c'});
-test('Buffer posts at once with a file, beside Uplika, and skips channels it cannot post to',async()=>{
- const s=setup('X'),b=buffer(s,{channels:[x,{...x,id:'0'.repeat(23)+'6',isLocked:true},{...x,id:'0'.repeat(23)+'8',service:'linkedin'}]});s.approve();
- const q=new URL(await s.posting.startQuick('main',s.account,back,'buffer')).searchParams;assert.equal(q.get('prompt'),'consent');assert.ok(q.get('scope').includes('offline_access'));
+const back='http://localhost:4600/oauth',stateOf=url=>new URL(url).searchParams.get('state');
+const ch=(n,service,name,more={})=>({id:String(n).padStart(24,'0'),service,name,type:'profile',...more}),x=ch(5,'twitter','asha');
+const allow=async(s,id=s.account,skip)=>s.posting.finishQuick({state:stateOf(await s.posting.startQuick('main',id,back,skip)),code:'c'});
+test('Buffer needs no key: allow once, then post at once with a file, and skip channels it cannot post to',async()=>{
+ const s=setup('X'),b=buffer(s,{channels:[x,{...x,id:'0'.repeat(23)+'6',isLocked:true},ch(8,'linkedin','me')]});s.approve();
+ const url=new URL(await s.posting.startQuick('main',s.account,back)),q=url.searchParams;
+ assert.equal(url.origin+url.pathname,'https://auth.buffer.com/auth');assert.equal(q.get('prompt'),'consent');assert.equal(q.get('code_challenge_method'),'S256');assert.ok(q.get('scope').includes('offline_access'));
+ assert.deepEqual(b.of('register')[0].body.redirect_uris,[back+'/quick']);
  assert.equal(await s.posting.finishQuick({state:q.get('state'),code:'c'}),undefined);
- assert.match(s.posting.view('main').connections[s.account].name,/asha \(through Buffer\)/);
+ const {createHash}=await import('node:crypto');assert.equal(createHash('sha256').update(b.of('token')[0].body.code_verifier).digest('base64url'),q.get('code_challenge'));
+ await assert.rejects(s.posting.finishQuick({state:q.get('state'),code:'c'}),/old/);
+ const view=s.posting.view('main');assert.match(view.connections[s.account].name,/asha \(through Buffer\)/);assert.ok(!/"b1"|"br1"/.test(JSON.stringify(view)));
  const picture={id:'11111111-1111-4111-8111-111111111111.png',name:'a.png',type:'image/png',size:3};
  fs.mkdirSync(path.join(s.dir,'media'),{recursive:true});fs.writeFileSync(path.join(s.dir,'media',picture.id),'abc');s.ws.row.payload.library[0].media=[picture];
  const sent=await s.send();assert.equal(sent.status,'sent',JSON.stringify(sent));assert.equal(sent.url,'https://x.com/a/1');
  assert.deepEqual(b.of('put'),[{path:'put',body:Buffer.from('abc'),auth:undefined}]);
  assert.deepEqual(b.of('create_post')[0].body,{channelId:x.id,schedulingType:'automatic',mode:'shareNow',text:'Hello #launch',assets:[{image:{id:b.id(7)}}]});
- await assert.rejects(s.posting.startQuick('main',s.account,back,'constructor'),/not offered/);
- assert.deepEqual(s.posting.forgetQuick('main','uplika').connections[s.account].via,'buffer');assert.deepEqual(s.posting.forgetQuick('main','buffer').connections,{});s.done();
+ assert.deepEqual(s.posting.forgetQuick('main').connections,{});s.done();
+});
+test('one Buffer sign-in adds every account there, without doubles',async()=>{
+ const s=setup('LinkedIn'),list=[ch(1,'linkedin','Asha'),x,{...x,id:'0'.repeat(23)+'9'},ch(3,'instagram','personal'),ch(4,'mastodon','m')],b=buffer(s,{channels:list});
+ assert.equal(await allow(s,'*'),undefined);
+ const made=()=>s.ws.row.payload.accounts.map(a=>a.platform+' '+a.label);assert.deepEqual(made(),['LinkedIn Me','X asha','X asha 2']);
+ assert.equal(Object.keys(s.posting.view('main').connections).length,3);
+ list.push(ch(11,'threads','asha'));assert.equal(await s.posting.startQuick('main','*',back),null);assert.equal(made().at(-1),'Threads asha');
+ const page=await s.posting.startQuick('main','*',back);assert.ok(page.startsWith(back+'/quick?state='));
+ const next=await s.posting.finishQuick({state:stateOf(page)});assert.equal(next.links.length,2);assert.equal(b.of('register').length,1);
+ await assert.rejects(s.posting.finishQuick({state:stateOf(next.links[1][1]),error:'access_denied'}),/cancelled/);assert.match(s.posting.view('main').problems['*'],/cancelled/);s.done();
+ // One that posts another way is left alone.
+ const w=setup('LinkedIn');buffer(w,{channels:[ch(1,'linkedin','Asha')]});await allow(w,'*',[w.account]);
+ assert.equal(w.posting.view('main').connections[w.account],undefined);assert.equal(w.ws.row.payload.accounts.length,2);w.done();
+});
+test('several accounts of one platform are asked about, and one that is used is not offered again',async()=>{
+ const s=setup('X'),b=buffer(s,{channels:[x,ch(6,'twitter','shop')]});s.approve();
+ const ask=await allow(s);assert.deepEqual(ask.choices,['asha (Me)','shop (Me)']);
+ await s.posting.finishQuick({state:ask.state,choice:'1'});assert.equal((await s.send()).status,'sent');assert.equal(b.of('create_post')[0].body.channelId,b.id(6));
+ s.run({type:'account',platform:'X',label:'Two'});const two=s.ws.row.payload.accounts.at(-1).id;assert.equal(await s.posting.startQuick('main',two,back),null);assert.match(s.posting.view('main').connections[two].name,/asha/);s.done();
+});
+test('the Buffer sign-in renews itself, and says so when it ended',async()=>{
+ const s=setup('X'),b=buffer(s,{channels:[x]});s.approve();await allow(s);await s.tick(start+2*3600000);
+ assert.equal((await s.send()).status,'sent');assert.equal(b.of('token').length,2);s.done();
+ const d=setup('X'),v=buffer(d,{channels:[x]});d.approve();await allow(d);v.end();await d.tick(start+2*3600000);
+ assert.equal((await d.send()).status,'failed');assert.equal(v.of('create_post').length,0);assert.equal(d.posting.view('main').connections[d.account].expired,true);
+ assert.match(await d.posting.startQuick('main',d.account,back),/auth\.buffer\.com/);d.done();
 });
 test('an unfinished or refused Buffer post is never shown as posted',async()=>{
  for(const [set,status] of [[b=>b.post({status:'sending'}),'uncertain'],[b=>b.post({status:'error',error:{message:'Duplicate'}}),'failed'],[b=>b.refuse('Post is too long'),'failed'],[b=>b.refuse('Unexpected error'),'uncertain']]){
-  const s=setup('X'),b=buffer(s,{channels:[x]});s.approve();await viaBuffer(s);set(b);
+  const s=setup('X'),b=buffer(s,{channels:[x]});s.approve();await allow(s);set(b);
   await s.send();assert.equal(s.log().status,status);assert.equal(b.of('create_post').length,1);assert.ok(b.of('get_post').length<=12);s.done();
  }
 });

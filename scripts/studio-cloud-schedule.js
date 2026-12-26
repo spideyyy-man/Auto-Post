@@ -98,7 +98,7 @@ function todayCard(all,next){
 function firstSteps(){
  if(state.plans.length)return '';
  const linked=typeof postInfo!=='undefined'&&Object.keys(postInfo.connections).length>0;
- const steps=[['Add an account',true,'Settings'],...(window.cosLocal?[['Connect it, so posts can go out from here',linked,'Settings']]:[]),['Write your first post',state.library.length>0,'Create Post'],['Give it a time',false,'Create Post']];
+ const steps=[...(window.cosLocal?[['Connect your accounts',linked,'Settings']]:[['Add an account',true,'Settings']]),['Write your first post',state.library.length>0,'Create Post'],['Give it a time',false,'Create Post']];
  return '<section class="card" style="margin-top:16px"><h2>Get started</h2><ul class="steps">'+steps.map(([name,done,to])=>'<li'+(done?' class="done"':'')+'><span aria-hidden="true">'+(done?'✓':'')+'</span>'+name+(done?'<small>Done</small>':'<button type="button" data-page="'+to+'">Open</button>')+'</li>').join('')+'</ul></section>';
 }
 const baseOverview=overview;

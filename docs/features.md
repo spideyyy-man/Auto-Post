@@ -3,20 +3,17 @@
 Start the app with `start-local.cmd` and open http://127.0.0.1:4600. Everything is kept in the `data` folder.
 The app has no password: anyone who can use this computer can use it.
 
-## Connecting accounts the quick way
+## Connecting accounts
 
-Press **Connect** beside a LinkedIn, Facebook, Instagram, YouTube, X, Threads or TikTok account. The sign-in goes through
-[Uplika](https://uplika.com), whose approved apps ask for the permission: no developer app and no key. Sign in there with Google, connect
-the account and press Allow; after that every account is one press. Everyone who installs the app uses their own free Uplika account.
-Posts and files sent this way pass through that service. In December 2026 posting there was free and not counted (beta), and it had
-announced a free plan of 20 posts a month for later. X needs prepaid credit there, and TikTok posts arrive as drafts to finish in TikTok.
-One workspace there holds one account of each platform.
+**Settings, Connect your accounts** offers two ways. They can be mixed.
 
-**Buffer** is the other quick way, in the same window. Its free plan holds 3 accounts with no card, and includes X, LinkedIn pages and LinkedIn video.
-Files can be up to 100 MB. YouTube there is meant for Shorts; Instagram and TikTok need a business account. One account in this app can go through Uplika and the next through Buffer.
+**With [Buffer](https://buffer.com):** press **Sign in with Buffer** and Allow. Every LinkedIn, Facebook, Instagram, YouTube, X, Threads and TikTok
+account you have there is added and connected by itself; press **Add new accounts** after adding more on Buffer. No developer app and no key.
+Everyone who installs the app uses their own Buffer account. Its free plan holds 3 accounts with no card. Posts and files sent this way pass
+through Buffer; a file can be up to 100 MB. YouTube there is meant for Shorts; Instagram and TikTok need a business account.
 
-To depend on nobody, use an app of your own (below, in the same window): it is free and posts straight from this computer. Postiz is a
-third way.
+**Straight from this computer:** nobody in between. LinkedIn, YouTube, Facebook and Instagram need a free developer app of your own, once; a guide
+shows one step at a time. Bluesky, Mastodon, Telegram and Discord need no app. Postiz is a third way.
 
 **One press for everyone who installs your build:** create one Google client of type *Desktop app*, then save its two values as the GitHub
 repository secrets `COS_GOOGLE_CLIENT_ID` and `COS_GOOGLE_CLIENT_SECRET`. The next build carries them, and YouTube shows

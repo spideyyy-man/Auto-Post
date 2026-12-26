@@ -45,7 +45,7 @@ export function safeFetch(url,{method='GET',headers={},body}={},lookup=dns.looku
  });
 }
 
-const refusals={400:'refused the post',401:'rejected the sign-in details',403:'refused: check the permissions',404:'was not found: check the details',413:'says a file is too large',422:'refused the post',429:'says to slow down; try again later'};
+const refusals={400:'refused the request',401:'rejected the sign-in details',403:'refused: check the permissions',404:'was not found: check the details',413:'says a file is too large',422:'refused the request',429:'says to slow down; try again later'};
 // publish marks the one request that makes the post visible. Only that one can end without a known result.
 async function call(ctx,url,options,publish){
  let res;
@@ -374,8 +374,7 @@ export const providers={
  }
 };
 
-// Uplika (uplika.com) and Buffer (buffer.com): their approved apps do the signing in, so the user only presses Allow and
-// pastes no key. The app signs in like an AI agent does (OAuth with PKCE, then MCP calls). Posts and files sent this way pass through that service.
+// Buffer (buffer.com): its approved apps do the signing in, so the user only presses Allow and pastes no key. The app signs in like an AI agent does (OAuth with PKCE, then MCP calls). Posts and files sent this way pass through that service.
 const quick={
  LinkedIn:{key:'linkedin',chars:3000,photos:20},Facebook:{key:'facebook',photos:10},Instagram:{key:'instagram',chars:2200,photos:20,media:true},YouTube:{key:'youtube',chars:5000,photos:0,media:true},
  X:{key:'x',chars:280,photos:4},Threads:{key:'threads',chars:500,photos:20},TikTok:{key:'tiktok',chars:2200,photos:35,media:true}
@@ -392,7 +391,7 @@ const oneLine=v=>String(v).replace(/\s+/g,' ').slice(0,200);
 // Opens one conversation and returns a function that uses a tool there.
 async function hubTalk(hub,ctx,token){
  ctx={...ctx,name:hub.name};
- let count=0,headers={authorization:'Bearer '+token,accept:'application/json, text/event-stream'},tools=null;
+ let count=0,headers={authorization:'Bearer '+token,accept:'application/json, text/event-stream'};
  const ask=(method,params,publish)=>sendJson(ctx,hub.mcp,{jsonrpc:'2.0',...(!method.startsWith('notifications/')&&{id:++count}),method,params},publish,headers);
  const hello=await ask('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'Content OS',version:'1'}}),session=hello.headers.get('mcp-session-id');
  headers={...headers,'mcp-protocol-version':hello.data?.result?.protocolVersion??'2025-06-18',...(session&&{'mcp-session-id':session})};
@@ -400,17 +399,10 @@ async function hubTalk(hub,ctx,token){
  const use=async(name,args,publish)=>{
   const {data}=await ask('tools/call',{name,arguments:args},publish),result=data?.result;let out=result?.structuredContent;
   for(const c of result?.content??[])if(!out)try{out=JSON.parse(c.text)}catch{}
-  if(out&&!result.isError&&(hub.ownErrors||!out.error))return out;
-  const e=out?.error??data?.error??{},said=oneLine(e.message??result?.content?.[0]?.text??'no answer');
-  // Only a named refusal proves that nothing went out. Buffer's have no code, only a sentence.
-  const refused=hub.ownErrors?result?.isError&&!/unexpected|internal|time.?out|timed out/i.test(said):typeof e.code==='string'&&!/unknown|unconfirmed/.test(e.code);
-  throw Object.assign(problem(publish&&!refused?'uncertain':'failed',hub.name+': '+said),{reason:e.code,workspaces:e.workspaces??out?.workspaces});
- };
- // The published tool list says what each tool calls its id.
- use.byId=async(name,id)=>{
-  tools??=(await ask('tools/list',{})).data?.result?.tools??[];
-  const fields=Object.keys(tools.find(t=>t.name===name)?.inputSchema?.properties??{});
-  return {[['id','mediaId','postId'].find(f=>fields.includes(f))??'id']:id};
+  if(out&&!result.isError)return out;
+  const said=oneLine(data?.error?.message??result?.content?.[0]?.text??'no answer');
+  // Only a plain refusal proves that nothing went out.
+  throw problem(publish&&!(result?.isError&&!/unexpected|internal|time.?out|timed out/i.test(said))?'uncertain':'failed',hub.name+': '+said);
  };
  return use;
 }
@@ -421,65 +413,24 @@ function quickProblem({text,files},platform){
  if(!video&&files.length>q.photos)return q.photos?platform+' takes up to '+q.photos+' pictures from here.':platform+' takes exactly one video.';
  if(q.chars&&[...text].length>q.chars)return platform+' allows '+q.chars+' characters.';
 }
-const uplika={
- name:'Uplika',register:'https://api.uplika.com/api/auth/oauth2/register',authorize:'https://api.uplika.com/api/auth/oauth2/authorize',token:'https://api.uplika.com/api/auth/oauth2/token',
- mcp:'https://api.uplika.com/mcp',scope:'accounts:read posts:read posts:write offline_access',channels:'https://uplika.com/en/dashboard/connections',
- room:platform=>'One Uplika workspace holds one '+platform+' account; for a second one, add a workspace there.',
- label:c=>c.name+' (through Uplika'+(c.platform==='TikTok'?', as a draft you finish in TikTok':'')+')',
- problem:quickProblem,
- async list(use,platform){
-  const list=out=>[out?.data??out?.accounts??out].flat();let all;
-  try{all=list(await use('list_accounts',{}))}
-  catch(e){
-   if(e.reason!=='workspace_required')throw e;
-   all=[];for(const w of (e.workspaces??[]).slice(0,30))all.push(...list(await use('list_accounts',{workspaceId:w.id})).map(a=>({...a,workspace:w.id,where:w.name})));
-  }
-  return all.filter(a=>a?.platform===quick[platform].key&&(a.status??'active')==='active').map(a=>({id:a.id,name:a.displayName||a.handle,workspace:a.workspace,where:a.where}));
- },
- async send(c,{text,files},ctx,talk){
-  const use=await talk(),at=c.workspace?{workspaceId:c.workspace}:{},mediaIds=[],first=text.replace(/[<>]/g,'').split('\n')[0].trim();
-  for(const f of files){
-   const slot=await use('media_presign',{fileName:f.name,contentType:f.type,bytes:f.size,...at});
-   if(!hubId.test(slot.id??'')||!String(slot.uploadUrl).startsWith('https://'))throw problem('failed','Uplika did not accept a file.');
-   await call({...ctx,name:'Uplika'},slot.uploadUrl,{method:'PUT',headers:{'content-type':slot.contentType??f.type},body:f.bytes()});
-   await use('media_complete',{...await use.byId('media_complete',slot.id),...at});mediaIds.push(slot.id);
-  }
-  // TikTok wants the person to choose who sees a post, so it goes to their inbox there to finish.
-  const options={YouTube:{youtube:{title:first.slice(0,100)||'Video',privacyStatus:'public',madeForKids:false}},TikTok:{tiktok:{postMode:'draft',...(!files.some(isVideo)&&{title:first.slice(0,90)||'Photos'})}}}[c.platform];
-  const sent=await use('publish',{content:c.platform==='YouTube'?text.replace(/[<>]/g,''):text,accountIds:[c.channel],...(mediaIds.length&&{mediaIds}),...(options&&{options}),...at},true),id=(sent.post??sent).id;
-  if(!hubId.test(id??''))throw problem('uncertain','Uplika gave no receipt. Check '+c.platform+' before posting again.');
-  // It works in the background: ask until this one is done.
-  const which=await use.byId('get_post',id).catch(()=>({id}));
-  for(let tries=0;tries<120;tries++){
-   await ctx.wait(4000);
-   const post=await use('get_post',{...which,...at}).catch(()=>null),target=(post?.post??post)?.targets?.[0];
-   if(target?.status==='published')return typeof target.url==='string'?target.url:'';
-   if(target?.status!=='failed'&&target?.status!=='cancelled')continue;
-   const code=String(target.errorCode??target.error?.code??'');
-   throw problem(/unknown|unconfirmed/.test(code)?'uncertain':'failed',c.platform+' did not take the post: '+String(target.error?.message??target.error??(code||'no reason given')).replace(/\s+/g,' ').slice(0,200));
-  }
-  throw problem('uncertain','Uplika is still working on it. Check '+c.platform+' before posting again.');
- }
-};
 const hex=/^[a-f0-9]{24}$/,BUFFER_FILE=100*1048576;
 // Its free plan allows 150 requests in 15 minutes, so each question waits twice as long as the one before.
 const patience=async function*(ctx){for(let tries=0;tries<12;tries++){await ctx.wait(Math.min(60000,5000*2**tries));yield}};
 const buffer={
  name:'Buffer',register:'https://auth.buffer.com/reg',authorize:'https://auth.buffer.com/auth',token:'https://auth.buffer.com/token',mcp:'https://mcp.buffer.com/mcp',
- scope:'account:read posts:read posts:write assets:read assets:write offline_access',extra:{prompt:'consent'},ownErrors:true,channels:'https://publish.buffer.com',
- room:()=>'The free plan there holds three accounts.',
+ scope:'account:read posts:read posts:write assets:read assets:write offline_access',extra:{prompt:'consent'},channels:'https://publish.buffer.com',
  label:c=>c.name+' (through Buffer)',
  problem(post,platform){
   // shortcut: one request per file, up to 100 MB; larger ones need its upload in parts.
   return quickProblem(post,platform)??(post.files.some(f=>f.size>BUFFER_FILE)?'Through Buffer a file can be up to 100 MB from here.':undefined);
  },
- async list(use,platform){
-  const all=[];
+ async list(use){
+  const all=[],names=Object.fromEntries(Object.entries(quick).map(([platform,q])=>[platform==='X'?'twitter':q.key,platform]));
   for(const o of (dig(await use('get_account',{}),v=>Array.isArray(v.organizations))?.organizations??[]).slice(0,10)){
    const list=dig(await use('list_channels',{organizationId:o.id}),v=>Array.isArray(v)&&v.some(c=>c?.service&&c.id))??[];
    // Buffer can only remind about Facebook groups and personal Instagram accounts, not post to them.
-   all.push(...list.filter(c=>c?.service===(platform==='X'?'twitter':quick[platform].key)&&!c.isDisconnected&&!c.isLocked&&!(c.type==='group'||platform==='Instagram'&&c.type==='profile'))
-    .map(c=>({id:c.id,name:(c.displayName||c.name||platform)+(c.type==='page'?' (page)':''),workspace:o.id,where:o.name})));
+   all.push(...list.filter(c=>Object.hasOwn(names,c?.service??'')&&!c.isDisconnected&&!c.isLocked&&!(c.type==='group'||c.service==='instagram'&&c.type==='profile'))
+    .map(c=>({platform:names[c.service],id:c.id,name:(c.displayName||c.name||names[c.service])+(c.type==='page'?' (page)':''),workspace:o.id,where:o.name})));
   }
   return all;
  },
@@ -512,7 +463,7 @@ const buffer={
   throw problem('uncertain','Buffer is still working on it. Check '+c.platform+' before posting again.');
  }
 };
-const hubs={uplika,buffer};
+const hubs={buffer};
 
 // The text for the platform, with the link added when the text does not already hold it.
 export function composeText(r,platform){
@@ -534,7 +485,10 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
  const readApps=()=>fs.existsSync(appsFile())?JSON.parse(fs.readFileSync(appsFile(),'utf8')):{};
  const saveApp=(name,app)=>{const apps=readApps();if(app)apps[name]=seal(app);else delete apps[name];writeJson(appsFile(),apps,0o600)};
  // Encrypts what an earlier version saved as plain text.
- function protect(){for(const [name,app] of Object.entries(readApps()))if(!app.sealed)saveApp(name,app);for(const {id} of brands.list()){const ws=open(id);if(fs.existsSync(fileOf(ws))&&!JSON.parse(fs.readFileSync(fileOf(ws),'utf8')).connections?.sealed)store(ws,load(ws))}}
+ function protect(){
+  // The sign-in of a service that is no longer used.
+  if(readApps().uplika)saveApp('uplika',null);
+  for(const [name,app] of Object.entries(readApps()))if(!app.sealed)saveApp(name,app);for(const {id} of brands.list()){const ws=open(id);if(fs.existsSync(fileOf(ws))&&!JSON.parse(fs.readFileSync(fileOf(ws),'utf8')).connections?.sealed)store(ws,load(ws))}}
  const hubApp=via=>{const app=Object.hasOwn(hubs,via)?unseal(readApps()[via],null):null;return app?.refresh?app:null};
  const providerOf=c=>c.via?hubs[c.via]:providers[c.platform];
  const open=id=>brands.workspace(id)??fail('This brand does not exist.',404);
@@ -612,7 +566,7 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
    store(ws,data);
   }catch(e){problems.set(s.brand+'|'+s.id,e.code?e.message:'Sign-in failed. Press Connect again.');throw e}
  }
- // One press through Uplika or Buffer. The sign-in there is kept and serves every account and brand.
+ // One press through Buffer. The sign-in there is kept and serves every account and brand.
  const ended=via=>hubs[via].name+' ended the sign-in. Connect this account again.',ctxOf=via=>({fetcher,wait,now,name:hubs[via].name}),refreshing={};
  const keepHub=(via,app,t)=>{if(!t?.access_token||!(t.refresh_token??app.refresh))throw problem('failed',hubs[via].name+' did not complete the sign-in.');saveApp(via,{clientId:app.clientId,redirect:app.redirect,access:t.access_token,refresh:t.refresh_token??app.refresh,until:now()+(Number(t.expires_in)||3600)*1000})};
  async function hubToken(via){
@@ -629,10 +583,10 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
  const talkTo=via=>async()=>hubTalk(hubs[via],ctxOf(via),await hubToken(via));
  // Channels there that no other account in this app uses.
  async function hubFree({brand,id,platform,via}){
-  const all=await hubs[via].list(await talkTo(via)(),platform),taken=new Set();
+  const all=await hubs[via].list(await talkTo(via)()),taken=new Set();
   for(const {id:b} of brands.list()){const ws=open(b),data=load(ws);for(const a of ws.row.payload.accounts){const c=connectionFor(data,a);if(c?.via&&!(b===brand&&a.id===id))taken.add(c.channel)}}
-  return all.filter(a=>hubId.test(a.id??'')&&!taken.has(a.id))
-   .map(a=>({channel:a.id,name:String(a.name||platform).slice(0,100),...(a.workspace&&{workspace:a.workspace,where:String(a.where??'').slice(0,60)})}));
+  return all.filter(a=>(!platform||a.platform===platform)&&hubId.test(a.id??'')&&!taken.has(a.id))
+   .map(a=>({platform:a.platform,channel:a.id,name:String(a.name||platform).slice(0,100),...(a.workspace&&{workspace:a.workspace,where:String(a.where??'').slice(0,60)})}));
  }
  async function hubAllow(s,redirect){
   const hub=hubs[s.via],kept=unseal(readApps()[s.via],null);
@@ -640,7 +594,7 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
   if(typeof clientId!=='string'||!clientId)fail(hub.name+' did not answer. Try again.',409);
   const verifier=randomBytes(32).toString('base64url');
   return hub.authorize+'?'+new URLSearchParams({response_type:'code',client_id:clientId,redirect_uri:redirect,scope:hub.scope,resource:hub.mcp,...hub.extra,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',
-   state:remember({via:s.via,brand:s.brand,id:s.id,platform:s.platform,redirect,clientId,verifier})});
+   state:remember({via:s.via,brand:s.brand,id:s.id,platform:s.platform,skip:s.skip,redirect,clientId,verifier})});
  }
  function keepChannel(s,found){
   const ws=open(s.brand);
@@ -648,17 +602,33 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
   const data=load(ws),{where,...channel}=found;
   data.connections[s.id]={via:s.via,...channel,platform:s.platform,auto:false,autoSince:null};store(ws,data);
  }
- // Resolves with the page to open, or null when the account could be connected at once.
- async function startQuick(brand,id,redirectBase,via='uplika'){
-  const {platform}=account(open(brand),id),s={via,brand,id,platform},redirect=redirectBase+'/quick';
-  if(!Object.hasOwn(hubs,via)||!Object.hasOwn(quick,platform))fail('Quick sign-in is not offered for '+platform+'.');
+ // Every account there gets one here: a waiting one of that platform when it can only be that one, else a new one.
+ function keepAll(s,found){
+  const ws=open(s.brand),data=load(ws);
+  for(const f of found){
+   const waiting=ws.row.payload.accounts.filter(a=>a.platform===f.platform&&!connectionFor(data,a)&&!s.skip.includes(a.id));
+   let a=waiting.length===1&&found.filter(x=>x.platform===f.platform).length===1?waiting[0]:null;
+   for(let n=1;!a;n++){
+    const label=n>1?f.name.slice(0,90)+' '+n:f.name;
+    if(ws.row.payload.accounts.some(x=>x.platform===f.platform&&x.label.toLowerCase()===label.toLowerCase()))continue;
+    ws.save({version:ws.row.version+1,payload:applyStudioCommand(ws.row.payload,{type:'account',platform:f.platform,label},{now})});a=ws.row.payload.accounts.at(-1);
+   }
+   const {where,...channel}=f;data.connections[a.id]={via:s.via,...channel,auto:false,autoSince:null};store(ws,data);
+  }
+ }
+ // With '*' instead of an account, all of them at once. skip: accounts that already post another way.
+ // Resolves with the page to open, or null when it could be connected at once.
+ async function startQuick(brand,id,redirectBase,skip=[]){
+  const all=id==='*',platform=all?'':account(open(brand),id).platform,s={via:'buffer',brand,id,platform,skip},redirect=redirectBase+'/quick',app=hubApp(s.via);
+  if(!all&&!Object.hasOwn(quick,platform))fail('Quick sign-in is not offered for '+platform+'.');
   problems.delete(brand+'|'+id);
   try{
-   if(hubApp(via)&&!hubApp(via).ended)try{
+   if(app&&!app.ended)try{
     const free=await hubFree(s);
+    if(all&&free.length){keepAll(s,free);return null}
     if(free.length!==1)return redirect+'?state='+remember({...s,redirect});
     keepChannel(s,free[0]);return null;
-   }catch(e){if(e.http!==401&&!hubApp(via)?.ended)throw e}
+   }catch(e){if(e.http!==401&&!hubApp(s.via)?.ended)throw e}
    return await hubAllow(s,redirect);
   }catch(e){fail(e.message,e.code===400?400:409)}
  }
@@ -673,13 +643,14 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
     keepHub(s.via,s,(await urlEncoded(ctxOf(s.via),hub.token,{grant_type:'authorization_code',code,redirect_uri:s.redirect,client_id:s.clientId,code_verifier:s.verifier,resource:hub.mcp})).data);
    }
    const free=s.found??await hubFree(s),found=s.found?free[Number(choice)]:free.length===1?free[0]:null;
+   if(s.id==='*'&&free.length)return keepAll(s,free);
    if(found)return keepChannel(s,found);
    if(s.found)fail('Choose one of the accounts. Press Connect again.');
    if(free.length)return {state:remember({via:s.via,brand:s.brand,id:s.id,platform:s.platform,found:free}),choices:free.map(f=>f.name+(f.where?' ('+f.where+')':''))};
-   return {message:'You are signed in to '+hub.name+'. Two steps are left for '+s.platform+'. '+hub.room(s.platform),links:[['1. Connect '+s.platform+' on '+hub.name,hub.channels],['2. When that is done, press here and Allow',await hubAllow(s,s.redirect)]]};
+   return {message:'You are signed in to '+hub.name+'. '+(s.platform?'It has no free '+s.platform+' account yet.':'It has no accounts that are not here already.')+' Two steps are left:',links:[['1. Add '+(s.platform||'your accounts')+' on '+hub.name,hub.channels],['2. When that is done, press here and Allow',await hubAllow(s,s.redirect)]]};
   }catch(e){const said=e.code===400||e.code===409||e.status?e.message:'Sign-in failed. Press Connect again.';problems.set(s.brand+'|'+s.id,said);fail(said)}
  }
- function forgetQuick(brand,via='uplika'){if(!Object.hasOwn(hubs,via))fail('Unknown service.');saveApp(via,null);return view(brand)}
+ function forgetQuick(brand){saveApp('buffer',null);return view(brand)}
  function forgetApp(brand,id){const name=appOf[account(open(brand),id).platform];if(name)saveApp(name,null);return view(brand)}
  function disconnect(brand,id){
   const ws=open(brand),data=load(ws);

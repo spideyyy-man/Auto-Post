@@ -12,7 +12,7 @@ Content OS is an app that runs on your own computer. Its makers run no server fo
 
 ## What leaves your computer, and only when you use it
 - **Posts:** the text, pictures and videos of a post go to the platform you send it to: when you press send, or at the planned time if you switched on automatic posting for that account.
-- **Uplika, Buffer or Postiz:** if you connect an account through one of these, its posts and files pass through that service, under its own privacy policy: [Uplika](https://uplika.com), [Buffer](https://buffer.com/legal), [Postiz](https://postiz.com).
+- **Buffer or Postiz:** if you connect an account through one of these, its posts and files pass through that service, under its own privacy policy: [Buffer](https://buffer.com/legal), [Postiz](https://postiz.com).
 - **AI help:** if you connect an AI and press the button, the text you gave it goes to that provider. With Ollama it stays on your computer.
 - **WhatsApp and n8n:** messages you or your automations send go through WhatsApp, and to n8n only if you add that step.
 

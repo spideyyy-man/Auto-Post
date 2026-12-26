@@ -17,7 +17,7 @@ Free for an individual, and Windows shows no warning for apps from the Store. Mi
 5. Fill in the listing:
    - **Privacy policy:** https://github.com/spideyyy-man/Auto-Post/blob/cloud-saas-migration/docs/privacy.md
    - **Why it needs runFullTrust:** "Content OS is a desktop (Win32, Electron) app packaged as MSIX. It keeps the user's files on their computer and runs a local service for its own window."
-   - **First line of the description:** "To post, you connect your own accounts, directly or through the separate services Uplika or Buffer."
+   - **First line of the description:** "To post, you connect your own accounts, directly or through the separate service Buffer."
    - **AI:** say that it has optional AI writing help with the user's own AI account.
    - **Notes for the tester:** everything except posting works without an account. Give them a test account if they ask for one.
    - Do not use the logos of LinkedIn, WhatsApp or other platforms in the pictures.
