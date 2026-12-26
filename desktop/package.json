@@ -5,7 +5,7 @@
  "private": true,
  "type": "module",
  "main": "main.mjs",
- "description": "Content OS as a standalone desktop app",
+ "description": "Plan, write and schedule social posts from your own computer",
  "author": "Content OS",
  "scripts": {
   "start": "node payload.mjs && electron .",
