@@ -1,7 +1,7 @@
 // The WhatsApp inbox and its automatic replies, with a made-up sender: nothing is connected.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createInbox,entryOf,textOf,tryFlow,validateFlow} from '../workers/whatsapp/inbox.mjs';
+import {createInbox,entryOf,isAway,textOf,tryFlow,validateFlow} from '../workers/whatsapp/inbox.mjs';
 import {createSender} from '../workers/whatsapp/core.mjs';
 
 const start=Date.parse('2027-03-01T09:00Z'),A='919876543210';
@@ -65,6 +65,33 @@ test('stop is respected, and old or first-sync messages never start anything',as
  const before=(await s.box.handle({action:'view'})).chats[0].unread;
  await s.box.receive({chat:A,id:'closed',me:false,text:'stop',at:start+86400000,name:''},false,true);
  const after=(await s.box.handle({action:'view'})).chats[0];assert.equal(after.unread,before+1);assert.equal(after.stopped,true);assert.equal(s.sent.length,3);
+});
+test('files go out with a caption, come back on request, and their keys stay in the service',async()=>{
+ const wa={imageMessage:{caption:'Menu',mediaKey:Buffer.from('key'),directPath:'/v/x',url:'https://mmg.whatsapp.net/x',mimetype:'image/jpeg',fileLength:3}};
+ const {chat:first}=await (async()=>{const s=setup();return s.box.handle({action:'send',id:A,text:'hi'})})();assert.equal(first.messages[0].media,undefined);
+ let asked;const box=createInbox({now:()=>start,download:async m=>{asked=m;return Buffer.from('jpg')},send:async m=>({body:{state:'accepted',messageId:'f1',sent:m,message:wa}})});
+ const file={name:'../menu.jpg',type:'image/jpeg',data:Buffer.from('jpg').toString('base64')};
+ const {chat}=await box.handle({action:'send',id:A,text:'Menu',file});
+ assert.deepEqual(chat.messages.map(m=>[m.text,m.media]),[['[Photo] Menu',{kind:'image',mime:'image/jpeg',name:''}]]);assert.ok(!JSON.stringify(chat).includes('mediaKey'));
+ assert.equal((await box.handle({action:'media',id:A,message:'f1'})).data,file.data);assert.equal(asked.mediaKey,Buffer.from('key').toString('base64'));
+ await assert.rejects(box.handle({action:'media',id:A,message:'nope'}),/no longer/);
+ for(const bad of [{...file,data:''},{...file,type:'x'},{...file,data:Buffer.alloc(16777217).toString('base64')}])await assert.rejects(box.handle({action:'send',id:A,text:'',file:bad}));
+ // View-once pictures are named, never fetched.
+ const once=entryOf({key:{id:'1',remoteJid:A+'@s.whatsapp.net'},message:{viewOnceMessage:{message:wa}},messageTimestamp:1});assert.equal(once.media,undefined);assert.equal(once.text,'[Photo] Menu');box.flush();
+ const out=[],send=createSender({sock:{status:'open',self:'',sendMessage:async(jid,m)=>{out.push(m);return {key:{id:'m'},message:wa}}},allowlist:'any'});
+ const doc={kind:'document',bytes:Buffer.from('a'),mime:'application/pdf',name:'a.pdf'};
+ assert.equal((await send({to:A,text:'',key:'file-0001',file:doc})).body.message,wa);assert.deepEqual(out[0],{document:doc.bytes,mimetype:'application/pdf',fileName:'a.pdf'});
+ assert.equal((await send({to:A,text:'',key:'file-0001',file:{...doc,bytes:Buffer.from('b')}})).status,409);
+});
+test('an away message goes out only outside opening hours, and saved replies are kept without doubles',async()=>{
+ const at=(day,h)=>new Date(2027,2,day,h).getTime(),open={from:'09:00',to:'18:00',days:[1,2,3,4,5]};
+ assert.deepEqual([at(1,10),at(1,8),at(1,18),at(6,10)].map(t=>isAway(open,t)),[false,true,true,true]);
+ const s=setup();s.clock(at(1,10)-start);await s.flow({name:'Away',trigger:{kind:'away',...open},steps:[{type:'say',text:'Closed'}]});
+ await s.say('hi');assert.equal(s.sent.length,0);s.clock(10*3600000);await s.say('hi');await s.say('hello?');assert.deepEqual(s.texts(),['Closed']);
+ for(const bad of [{from:'18:00',to:'09:00'},{from:'9',to:'18:00'},{days:[7]}])assert.throws(()=>validateFlow({name:'x',trigger:{kind:'away',...open,...bad},steps:[{type:'say',text:'x'}]}));
+ assert.equal((await tryFlow({name:'x',trigger:{kind:'away',...open},steps:[{type:'say',text:'Closed'}]},['hi'])).lines.length,2);
+ await s.box.handle({action:'save-reply',text:'On my way'});const {replies}=await s.box.handle({action:'save-reply',text:' On my way '});assert.equal(replies.length,1);
+ s.reopen();s.box.forget();assert.equal(s.box.view().replies.length,1);assert.equal((await s.box.handle({action:'delete-reply',id:replies[0].id})).replies.length,0);
 });
 const HOUR=()=>3600000;
 test('two machines cannot answer each other for ever, and a refused reply is shown',async()=>{

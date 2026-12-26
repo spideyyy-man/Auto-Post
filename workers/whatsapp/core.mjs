@@ -35,11 +35,12 @@ export function jidOf(to,self){
 // caller confirms each recipient with the user. total caps all recipients together, so this cannot mass message.
 // known(to): this person wrote in the last day. A conversation gets more room than a message out of the blue.
 export function createSender({sock,allowlist,store=new Map(),known=()=>false,limit=5,total=20,windowMs=3600000,now=Date.now,timeoutMs=10000}){
- return async function send({to,text,key}){
+ // file: {bytes,kind,mime,name}; text is then its caption and may be empty.
+ return async function send({to,text,key,file}){
   if(typeof key!=='string'||!/^[\w-]{8,100}$/.test(key))return reply(400,'blocked','An Idempotency-Key header of 8 to 100 characters is required.');
-  if(typeof to!=='string'||typeof text!=='string'||!text.trim()||text.length>3000)return reply(400,'blocked','Send {to,text} with up to 3000 characters.');
+  if(typeof to!=='string'||typeof text!=='string'||!file&&!text.trim()||text.length>3000)return reply(400,'blocked','Send {to,text} with up to 3000 characters.');
   if(allowlist!=='any'&&!allowlist.has(to))return reply(403,'blocked','Recipient is not on the allowlist.');
-  const hash=digest(JSON.stringify([to,text])).toString('hex'),prior=store.get(key);
+  const hash=digest(JSON.stringify([to,text,...(file?[digest(file.bytes).toString('hex')]:[])])).toString('hex'),prior=store.get(key);
   if(prior){
    if(prior.hash!==hash)return reply(409,'blocked','This key was used for a different message.');
    if(prior.state==='accepted')return reply(200,'accepted','Already sent.',{messageId:prior.messageId,duplicate:true});
@@ -56,11 +57,11 @@ export function createSender({sock,allowlist,store=new Map(),known=()=>false,lim
   store.set(key,{hash,to,at,...(chat&&{chat}),state:'uncertain'});
   let timer;
   try{
-   const sent=await Promise.race([sock.sendMessage(jid,{text}),new Promise((_,reject)=>{timer=setTimeout(reject,timeoutMs);})]);
+   const sent=await Promise.race([sock.sendMessage(jid,file?{[file.kind]:file.bytes,mimetype:file.mime,...(file.kind==='document'&&{fileName:file.name}),...(text.trim()&&{caption:text})}:{text}),new Promise((_,reject)=>{timer=setTimeout(reject,file?120000:timeoutMs);})]);
    const messageId=sent?.key?.id;
    if(messageId){
     store.set(key,{hash,to,at,...(chat&&{chat}),state:'accepted',messageId});
-    return reply(200,'accepted','Handed to WhatsApp; delivery is not verified.',{messageId});
+    return reply(200,'accepted','Handed to WhatsApp; delivery is not verified.',{messageId,...(file&&{message:sent.message})});
    }
   }catch{}finally{clearTimeout(timer);}
   return reply(502,'uncertain','Outcome unknown; check the chat.');
@@ -78,9 +79,10 @@ export function createHandler({token,send,routes={}}){
    if(!crypto.timingSafeEqual(digest(String(req.headers.authorization||'')),expected))out=reply(401,'blocked','Unauthorized.');
    else{
     const route=Object.hasOwn(routes,req.method+' '+req.url)&&routes[req.method+' '+req.url];
-    let size=0,body;const chunks=[];
-    for await(const chunk of req){size+=chunk.length;if(size>131072)break;chunks.push(chunk);}
-    try{body=size<=131072?JSON.parse(Buffer.concat(chunks).toString('utf8')):null;}catch{}
+    // Only the inbox takes files.
+    const max=route&&req.url==='/inbox'?23000000:131072;let size=0,body;const chunks=[];
+    for await(const chunk of req){size+=chunk.length;if(size>max)break;chunks.push(chunk);}
+    try{body=size<=max?JSON.parse(Buffer.concat(chunks).toString('utf8')):null;}catch{}
     if(route)try{out={status:200,body:await route(body)}}catch(e){if(!e.code||typeof e.code!=='number')throw e;out=reply(e.code,'blocked',e.message)}
     else if(req.method!=='POST'||req.url!=='/send')out=reply(404,'blocked','Not found.');
     else out=body&&typeof body==='object'?await send({to:body.to,text:body.text,key:req.headers['idempotency-key']}):reply(400,'blocked','Invalid or oversized JSON.');

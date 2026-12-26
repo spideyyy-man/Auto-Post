@@ -7,7 +7,7 @@ Content OS is an app that runs on your own computer. Its makers run no server fo
 ## What stays on your computer
 - Your brands, posts, pictures, videos, calendar and settings.
 - Sign-ins and keys for the services you connect. The desktop app encrypts them for your Windows user.
-- If you link WhatsApp (not part of the Microsoft Store version): the last 100 messages of up to 300 chats, encrypted in the desktop app. Unlinking deletes them.
+- If you link WhatsApp (not part of the Microsoft Store version): the last 100 messages of up to 300 chats, encrypted in the desktop app. Unlinking deletes them. Pictures and files in chats are fetched when you open them and are not stored; the details needed to fetch them are kept with the messages.
 - A small log of errors.
 
 ## What leaves your computer, and only when you use it

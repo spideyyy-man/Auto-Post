@@ -30,17 +30,42 @@ const steps={
 };
 export function validateFlow(f){
  const kind=f?.trigger?.kind;
- if(!['words','new','any'].includes(kind))fail('Choose what starts the automation.');
+ if(!['words','new','any','away'].includes(kind))fail('Choose what starts the automation.');
+ const {from,to,days}=f.trigger,clock=/^([01]\d|2[0-3]):[0-5]\d$/;
+ if(kind==='away'&&(!clock.test(from)||!clock.test(to)||from>=to||!Array.isArray(days)||days.some(d=>!Number.isInteger(d)||d<0||d>6)))fail('Enter opening hours, with the closing time after the opening time.');
  const list=kind==='words'?[...new Set((Array.isArray(f.trigger.words)?f.trigger.words:[]).map(w=>String(w).trim().toLowerCase()).filter(Boolean))]:[];
  if(kind==='words'&&(!list.length||list.length>20||list.some(w=>w.length>60)))fail('Enter 1 to 20 words that start it.');
  if(!Array.isArray(f.steps)||!f.steps.length||f.steps.length>20)fail('An automation needs 1 to 20 steps.');
- return {name:words(f.name,60,'The name'),trigger:{kind,...(list.length&&{words:list})},steps:f.steps.map(s=>{
+ return {name:words(f.name,60,'The name'),trigger:{kind,...(list.length&&{words:list}),...(kind==='away'&&{from,to,days:[...new Set(days)].sort()})},steps:f.steps.map(s=>{
   if(!Object.hasOwn(steps,s?.type))fail('Unknown step.');
   return {type:s.type,...steps[s.type](s)};
  })};
 }
 // Whole words only, so "hi" does not start on "this".
 const said=(text,word)=>new RegExp('(^|[^\\p{L}\\p{N}])'+word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^\\p{L}\\p{N}])','iu').test(text);
+
+// Opening hours are in this computer's time.
+export function isAway({from,to,days},at){
+ const d=new Date(at),time=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+ return !days.includes(d.getDay())||time<from||time>=to;
+}
+
+const MAX=16*1024*1024,mediaKinds={imageMessage:'image',videoMessage:'video',audioMessage:'audio',documentMessage:'document',stickerMessage:'sticker'};
+// What is needed to fetch a file from WhatsApp later; the file itself is not kept. View-once files are left alone.
+export function mediaOf(message){
+ message=message?.ephemeralMessage?.message??message;message=message?.documentWithCaptionMessage?.message??message;
+ const key=Object.keys(mediaKinds).find(k=>message?.[k]),m=message?.[key];
+ if(!m?.mediaKey||!m.directPath)return null;
+ return {kind:mediaKinds[key],url:String(m.url??''),directPath:String(m.directPath),mediaKey:typeof m.mediaKey==='string'?m.mediaKey:Buffer.from(m.mediaKey).toString('base64'),mime:String(m.mimetype??'').slice(0,100),name:String(m.fileName??'').slice(0,120),size:Number(m.fileLength??0)};
+}
+// A file from the app: base64 in, checked, and the way WhatsApp shows it.
+function fileOf(f){
+ const mime=String(f?.type||'application/octet-stream').toLowerCase(),name=String(f?.name??'').replace(/[\\/\p{Cc}]/gu,'').trim().slice(0,120)||'file',bytes=Buffer.from(typeof f?.data==='string'?f.data:'','base64');
+ if(!bytes.length)fail('This file is empty.');
+ if(bytes.length>MAX)fail('A file can be up to 16 MB.');
+ if(!/^[\w.+-]+\/[\w.+-]+$/.test(mime))fail('This file type is not known.');
+ return {bytes,mime,name,kind:['image/jpeg','image/png'].includes(mime)?'image':mime==='video/mp4'?'video':'document'};
+}
 
 // The readable part of a WhatsApp message, or '' when there is none (reactions, receipts).
 export function textOf(message){
@@ -52,7 +77,7 @@ export function textOf(message){
  const text=message.conversation||message.extendedTextMessage?.text||message.buttonsResponseMessage?.selectedDisplayText||message.listResponseMessage?.title;
  if(text)return String(text).slice(0,4000);
  for(const [key,name] of [['imageMessage','Photo'],['videoMessage','Video'],['audioMessage','Voice message'],['documentMessage','Document'],['stickerMessage','Sticker'],['locationMessage','Location'],['contactMessage','Contact']])
-  if(message[key])return ('['+name+'] '+(message[key].caption||'')).trim().slice(0,4000);
+  if(message[key])return ('['+name+'] '+(message[key].caption||message[key].fileName||'')).trim().slice(0,4000);
  return '';
 }
 const digits=jid=>/^(\d{5,20})(:\d+)?@s\.whatsapp\.net$/.exec(jid??'')?.[1]??'';
@@ -61,12 +86,12 @@ export function entryOf(m,phoneOf=()=>''){
  const jid=m?.key?.remoteJid??'';
  if(!/@(s\.whatsapp\.net|lid)$/.test(jid)||!m.key.id)return null;
  const text=textOf(m.message);if(!text)return null;
- const lid=jid.replace(/:\d+@/,'@');
- return {chat:digits(jid)||digits(m.key.remoteJidAlt)||phoneOf(lid)||lid,...(lid.endsWith('@lid')&&{lid}),id:m.key.id,me:Boolean(m.key.fromMe),text,at:Number(m.messageTimestamp)*1000||Date.now(),name:m.key.fromMe?'':String(m.pushName||'').slice(0,80)};
+ const lid=jid.replace(/:\d+@/,'@'),media=mediaOf(m.message);
+ return {chat:digits(jid)||digits(m.key.remoteJidAlt)||phoneOf(lid)||lid,...(lid.endsWith('@lid')&&{lid}),id:m.key.id,me:Boolean(m.key.fromMe),text,at:Number(m.messageTimestamp)*1000||Date.now(),name:m.key.fromMe?'':String(m.pushName||'').slice(0,80),...(media&&{media})};
 }
 
-export function createInbox({read=()=>null,write=()=>{},send,fetcher=fetch,now=Date.now,pause=ms=>new Promise(done=>setTimeout(done,ms))}){
- const data={auto:false,flows:[],chats:{},names:{},phones:{},...read()};
+export function createInbox({read=()=>null,write=()=>{},send,download=async()=>fail('Not available here.'),fetcher=fetch,now=Date.now,pause=ms=>new Promise(done=>setTimeout(done,ms))}){
+ const data={auto:false,flows:[],replies:[],chats:{},names:{},phones:{},...read()};
  // A conversation cut off in the middle of a reply by a closed app cannot go on; the next message starts afresh.
  for(const c of Object.values(data.chats))if(c.run&&!c.run.asking&&!c.run.until)c.run=null;
  const busy=new Set(),leaving=new Map();let timer=null;
@@ -92,13 +117,14 @@ export function createInbox({read=()=>null,write=()=>{},send,fetcher=fetch,now=D
  const hand=(chat,why)=>{chat.run=null;chat.needs=why;chat.pausedUntil=now()+12*HOUR;save()};
 
  // One message out. The chat shows it only when WhatsApp took it.
- async function post(chat,text,auto,key=randomUUID()){
-  const out=leaving.get(chat.id)??new Set();leaving.set(chat.id,out);out.add(text);
+ async function post(chat,text,auto,key=randomUUID(),file){
+  const shown=file?('['+({image:'Photo',video:'Video'}[file.kind]??'Document')+'] '+(text||(file.kind==='document'?file.name:''))).trim():text;
+  const out=leaving.get(chat.id)??new Set();leaving.set(chat.id,out);out.add(shown);
   try{
-   const {body}=await send({to:chat.id,text,key});
-   if(body.state==='accepted'&&!body.duplicate){add(chat,{id:body.messageId,me:true,text,at:now(),...(auto&&{auto:true})});save()}
+   const {body}=await send({to:chat.id,text,key,...(file&&{file})});
+   if(body.state==='accepted'&&!body.duplicate){{const media=file&&mediaOf(body.message);add(chat,{id:body.messageId,me:true,text:shown,at:now(),...(auto&&{auto:true}),...(media&&{media})})}save()}
    return body;
-  }finally{out.delete(text)}
+  }finally{out.delete(shown)}
  }
  async function say(chat,text){
   chat.autoAt=chat.autoAt.filter(at=>at>now()-600000);
@@ -158,7 +184,7 @@ export function createInbox({read=()=>null,write=()=>{},send,fetcher=fetch,now=D
  }
  function start(chat,text,fresh){
   const on=data.flows.filter(f=>f.on),of=kind=>on.filter(f=>f.trigger.kind===kind);
-  const flow=of('words').find(f=>f.trigger.words.some(w=>said(text,w)))??(fresh?of('new')[0]:null)??of('any').find(f=>!(chat.ran[f.id]>now()-DAY));
+  const flow=of('words').find(f=>f.trigger.words.some(w=>said(text,w)))??of('away').find(f=>isAway(f.trigger,now())&&!(chat.ran[f.id]>now()-12*HOUR))??(fresh?of('new')[0]:null)??of('any').find(f=>!(chat.ran[f.id]>now()-DAY));
   if(!flow)return;
   chat.ran[flow.id]=now();chat.run={flow:flow.id,name:flow.name,steps:structuredClone(flow.steps),i:0};
  }
@@ -175,7 +201,7 @@ export function createInbox({read=()=>null,write=()=>{},send,fetcher=fetch,now=D
   if(entry.me&&leaving.get(entry.chat)?.has(entry.text))return;
   const known=Object.hasOwn(data.chats,entry.chat)&&data.chats[entry.chat].messages.length>0,chat=open(entry.chat);
   if(entry.name)chat.name=entry.name;
-  if(!add(chat,{id:entry.id,me:entry.me,text:entry.text,at:entry.at}))return;
+  if(!add(chat,{id:entry.id,me:entry.me,text:entry.text,at:entry.at,...(entry.media&&{media:entry.media})}))return;
   save();
   if(!fresh)return;
   live&&=entry.at>=now()-300000;
@@ -209,18 +235,31 @@ export function createInbox({read=()=>null,write=()=>{},send,fetcher=fetch,now=D
  }
  const wrote=id=>Boolean(data.chats[id]?.messages.some(m=>!m.me&&m.at>now()-DAY));
  const summary=c=>({id:c.id,name:nameOf(c),at:c.at,unread:c.unread,last:c.messages.at(-1)?.text.slice(0,120)??'',me:c.messages.at(-1)?.me??false,needs:c.needs||'',stopped:Boolean(c.stopped),paused:c.pausedUntil>now(),running:c.run?.name??'',details:c.details});
- const view=()=>({auto:data.auto,flows:data.flows,chats:Object.values(data.chats).sort((a,b)=>b.at-a.at).map(summary)});
- const whole=c=>({...summary(c),messages:c.messages});
+ const view=()=>({auto:data.auto,flows:data.flows,replies:data.replies,chats:Object.values(data.chats).sort((a,b)=>b.at-a.at).map(summary)});
+ // The keys that open a file stay here.
+ const whole=c=>({...summary(c),messages:c.messages.map(({media,...m})=>media?{...m,media:{kind:media.kind,mime:media.mime,name:media.name}}:m)});
  const flowOf=id=>data.flows.find(f=>f.id===id)??fail('This automation no longer exists.',404);
  const actions={
   view:()=>view(),
   chat({id}){const c=chatOf(id);if(c.unread){c.unread=0;save()}return {chat:whole(c)}},
   contacts:()=>({contacts:Object.entries(data.names).map(([id,name])=>({id,name})).sort((a,b)=>a.name.localeCompare(b.name)).slice(0,2000)}),
-  async send({id,text,key}){
+  async media({id,message}){
+   const media=chatOf(id).messages.find(m=>m.id===message)?.media;if(!media)fail('This file is no longer here.',404);
+   if(media.size>MAX)fail('This file is larger than 16 MB. Open it on your phone.');
+   let bytes;try{bytes=await download(media)}catch{fail('WhatsApp no longer has this file. Open it on your phone.',404)}
+   return {mime:media.mime,name:media.name,data:bytes.toString('base64')};
+  },
+  'save-reply'({text}){
+   text=words(text,2000,'The reply');
+   if(!data.replies.some(r=>r.text===text)){if(data.replies.length>=30)fail('Up to 30 replies can be saved. Remove one first.');data.replies.push({id:randomUUID(),text})}
+   flush();return view();
+  },
+  'delete-reply'({id}){data.replies=data.replies.filter(r=>r.id!==id);flush();return view()},
+  async send({id,text,key,file}){
    const to=String(id??'').trim().replace(/^\+/,'').replace(/(?<=\d)[ ()-]+(?=\d)/g,'');
    if(!/^([1-9]\d{6,14}|\d{5,20}@lid)$/.test(to))fail('Enter the number with its country code, such as 91 98765 43210.');
-   text=words(text,3000,'The message');
-   const had=Object.hasOwn(data.chats,to),c=open(to),r=await post(c,text,false,key);
+   file=file?fileOf(file):undefined;text=file&&!String(text??'').trim()?'':words(text,3000,'The message');
+   const had=Object.hasOwn(data.chats,to),c=open(to),r=await post(c,text,false,key,file);
    if(r.state!=='accepted'){if(!had)delete data.chats[to];fail(r.detail,409)}
    // Answering by hand takes the chat over from the automation.
    c.run=null;c.needs='';c.unread=0;c.pausedUntil=now()+12*HOUR;save();return {chat:whole(c)};
@@ -246,7 +285,7 @@ export function createInbox({read=()=>null,write=()=>{},send,fetcher=fetch,now=D
 
 // The same engine with nothing connected: shows what an automation would answer. Waits pass at once.
 export async function tryFlow(flow,messages){
- const clean=validateFlow(flow),lines=[];let clock=Date.now(),n=0;
+ const clean=validateFlow(flow),lines=[];if(clean.trigger.kind==='away')clean.trigger={kind:'any'};let clock=Date.now(),n=0;
  if(!Array.isArray(messages)||messages.length>30||messages.some(m=>typeof m!=='string'||m.length>1000))fail('Too much text to try.');
  const box=createInbox({read:()=>({auto:true,flows:[{id:'try',on:true,...clean}]}),now:()=>clock,pause:async()=>{},
   fetcher:async()=>Response.json({reply:'(n8n answers here)'}),

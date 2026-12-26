@@ -23,16 +23,18 @@ allow their secret inside a program, so they are not built in.
 ## WhatsApp
 
 **Chats** shows one-to-one chats from the linked number and sends messages. **New message** also works without linking: it opens WhatsApp
-with the text ready. **Chat link** makes a wa.me address; the post editor can put it on a post as the call to action.
+with the text ready. In a linked chat you can send
+pictures and files up to 16 MB, open the ones you receive, and keep **Saved replies** for answers you often give. **Not answered** lists the
+people still waiting, and Home shows them too. **Chat link** makes a wa.me address; the post editor can put it on a post as the call to action.
 
-**Automations** answer people who write first. Build one from steps (send a message, ask a question, wait, send to n8n, hand over to me) and
+**Automations** answer people who write first, also with an away message outside your opening hours. Build one from steps (send a message, ask a question, wait, send to n8n, hand over to me) and
 test it beside the editor; the trial sends nothing. Nothing is answered until the automation and **Answer automatically** are both on.
 They run only while the app is running, never in groups, stop when someone writes STOP, and pause for 12 hours in a chat you answer yourself.
 
 *Send to n8n* posts `{from, name, message, answers, automation}` to a Webhook node. Return `{"reply": "text"}` with a *Respond to
 Webhook* node and that text is sent.
 
-The last 100 messages of up to 300 chats are kept on this computer, encrypted in the desktop app. Unlinking deletes them.
+The last 100 messages of up to 300 chats are kept on this computer, encrypted in the desktop app. Unlinking deletes them. Pictures and files are fetched from WhatsApp when you open them and are not stored.
 
 ## Facebook, Instagram and YouTube
 Built into the app: no Docker and no Postiz. Each needs your own developer app once; press **Connect** beside the

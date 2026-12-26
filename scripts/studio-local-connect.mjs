@@ -155,11 +155,11 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
 
  // WhatsApp: the worker holds the linked session; the app only asks it.
  const settingsOf=()=>readJson(waFile,{reminders:false,reminded:{}});
- async function worker(route,body,headers={}){
+ async function worker(route,body,headers={},wait=20000){
   if(!waUrl||!waToken)fail('WhatsApp needs the full start (start.cmd or start.sh).',409);
   let r,data;
   try{
-   r=await fetcher(waUrl+route,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(20000),headers:{authorization:'Bearer '+waToken,...(body&&{'content-type':'application/json'}),...headers},...(body&&{body:JSON.stringify(body)})});
+   r=await fetcher(waUrl+route,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(wait),headers:{authorization:'Bearer '+waToken,...(body&&{'content-type':'application/json'}),...headers},...(body&&{body:JSON.stringify(body)})});
    data=await r.json();
   }catch{fail('The WhatsApp service could not be reached.',502)}
   return data;
@@ -187,7 +187,7 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
   writeJson(waFile,{...settingsOf(),chatLink:{number,text:text.trim()}},0o600);return whatsapp();
  }
  async function inbox(body){
-  const r=await worker('/inbox',body);
+  const r=await worker('/inbox',body,{},body.file||body.action==='media'?150000:20000);
   if(r.state==='blocked')fail(r.detail,409);
   return r;
  }

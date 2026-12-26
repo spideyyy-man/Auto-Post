@@ -73,7 +73,7 @@ http.createServer(async(req,res)=>{
   if(route.startsWith('/api/media'))return await current.media(req,res);
   const restore=route==='/api/restore';
   const chunks=[];let size=0;
-  for await(const c of req){if((size+=c.length)>(restore?8388608:131072)){res.writeHead(413);return res.end()}chunks.push(c)}
+  for await(const c of req){if((size+=c.length)>(restore?8388608:route==='/api/inbox'?23000000:131072)){res.writeHead(413);return res.end()}chunks.push(c)}
   // Another site's page cannot send JSON here without a preflight, which is never granted.
   const own=()=>req.method==='POST'&&req.headers['content-type']?.startsWith('application/json')&&(!req.headers.origin||req.headers.origin==='http://'+req.headers.host);
   const body=()=>JSON.parse(Buffer.concat(chunks).toString('utf8'));

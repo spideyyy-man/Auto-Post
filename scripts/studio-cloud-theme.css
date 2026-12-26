@@ -691,6 +691,14 @@ body[data-page=Settings] #view input[type=checkbox]:checked{background:var(--act
 #chat-log small{padding-inline:.4rem;font-size:.75rem}
 .chat-write{display:flex;align-items:flex-end;gap:var(--space-2)}.chat-write>:is(textarea,input){flex:1;min-width:0;resize:none}
 #chat-error:empty{display:none}
+#chat-log :is(img,video){max-width:min(100%,20rem);max-height:20rem;border-radius:14px;object-fit:contain}#chat-log audio{width:min(100%,18rem)}
+#chat-tools>.row{align-items:start}.chat-attach{display:inline-flex;align-items:center;min-height:3rem;padding:0 .9rem;border:1px solid var(--component-border);border-radius:var(--radius-control);cursor:pointer;position:relative}
+.chat-attach input{position:absolute;inset:0;opacity:0;width:100%;min-height:0;cursor:pointer}.chat-attach:focus-within{outline:3px solid var(--accent);outline-offset:2px}
+.chat-pane{position:relative}#chat-tools{position:relative}
+.chat-saved .stack{position:absolute;z-index:2;inset:auto 0 calc(100% + 6rem);max-height:14rem;overflow-y:auto;padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-control);background:var(--panel);box-shadow:0 18px 40px -18px #0006}
+.chat-saved-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.4rem}.chat-saved-row>:first-child{text-align:left;font-weight:400;white-space:pre-wrap;overflow-wrap:anywhere}
+.chat-days{display:flex;flex-wrap:wrap;gap:.4rem;margin:0;padding:0;border:0}.chat-people .seg button{white-space:nowrap}
+#wa-home:not(:empty){margin-bottom:16px}.wa-waiting{display:grid;gap:.2rem}
 .chat-note,#chat-try-log>.chat-note{margin:var(--space-2) 0 0;padding:.5rem .8rem;border-radius:var(--radius-control);background:var(--status-warning-bg);color:var(--status-warning-text)}
 .chat-details{display:flex;flex-wrap:wrap;gap:.4rem;margin:var(--space-2) 0 0}.chat-details div{display:flex;gap:.4rem;padding:.2rem .7rem;border-radius:99px;background:color-mix(in srgb,var(--accent) 12%,transparent);font-size:.8125rem}.chat-details dt{color:var(--muted)}.chat-details dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 a.chat-out{display:inline-flex;align-items:center;min-height:2.75rem;padding:0 .9rem;font-weight:600}

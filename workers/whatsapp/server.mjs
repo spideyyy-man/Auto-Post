@@ -3,7 +3,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import makeWASocket,{useSqliteAuthState,makeCacheableSignalKeyStore,jidNormalizedUser} from 'baileys';
+import makeWASocket,{downloadContentFromMessage,useSqliteAuthState,makeCacheableSignalKeyStore,jidNormalizedUser} from 'baileys';
 import QRCode from 'qrcode';
 import {createSender,createHandler,fileStore} from './core.mjs';
 import {createInbox,entryOf} from './inbox.mjs';
@@ -27,7 +27,12 @@ function writeInbox(data){
  const text=JSON.stringify(data);
  fs.writeFileSync(inboxFile+'.tmp',vault()?JSON.stringify({sealed:vault().seal(text)}):text,{mode:0o600});fs.renameSync(inboxFile+'.tmp',inboxFile);
 }
-const inbox=createInbox({read:readInbox,write:writeInbox,send:message=>send(message)});
+async function download({url,directPath,mediaKey,kind}){
+ const chunks=[];let size=0;
+ for await(const chunk of await downloadContentFromMessage({url,directPath,mediaKey:Buffer.from(mediaKey,'base64')},kind,{options:{signal:AbortSignal.timeout(90000)}})){if((size+=chunk.length)>16*1024*1024)throw Error('Too large.');chunks.push(chunk)}
+ return Buffer.concat(chunks);
+}
+const inbox=createInbox({read:readInbox,write:writeInbox,download,send:message=>send(message)});
 const quietly=work=>Promise.resolve().then(work).catch(e=>console.error('WhatsApp inbox: '+e.message));
 
 async function start(){
