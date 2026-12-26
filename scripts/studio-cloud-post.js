@@ -11,6 +11,9 @@ const postFields={
  Discord:[['webhook','Webhook address','password','https://discord.com/api/webhooks/…']]
 };
 const signInNames={LinkedIn:'LinkedIn',Facebook:'Facebook',Instagram:'Facebook',YouTube:'Google',Mastodon:'Mastodon'};
+// Through Upload-Post nobody makes an app: its own approved ones are used. X, Threads and TikTok can only be reached this way.
+const quickNames={LinkedIn:'LinkedIn',Facebook:'Facebook',Instagram:'Instagram',YouTube:'Google',X:'X',Threads:'Threads',TikTok:'TikTok'};
+const canConnect=platform=>postPlatforms.includes(platform)||Object.hasOwn(quickNames,platform);
 // Keys are entered once for each of these, then every account and brand signs in with one press.
 const appNames={LinkedIn:'linkedin',Facebook:'meta',Instagram:'meta',YouTube:'google'};
 const go=(url,label)=>'<a target="_blank" rel="noopener" href="'+url+'">'+label+'</a>';
@@ -39,7 +42,7 @@ const postNotes={
  LinkedIn:'Posts to your own profile, not a company page. LinkedIn asks you to sign in again after about 60 days.',
  Facebook:'Posts to a Facebook Page, not a personal profile. Meta may show posts from a development-mode app only to people on the app.',
  Instagram:'Needs a Business or Creator account linked to a Facebook Page. Pictures pass through that Page as unpublished photos so Instagram can fetch them.',
- YouTube:'Google warns that the app is unverified: that is your own app. Videos go up as public, not made for kids; Google may keep uploads from an unreviewed project private.',
+ YouTube:'Google may warn that it has not verified the app: press Advanced, then continue. Videos go up as public, not made for kids.',
  Mastodon:'Nothing to set up. You sign in on your own server and press Authorize.'
 };
 let postInfo={connections:{},log:{},apps:[],problems:{}};
@@ -80,6 +83,20 @@ async function sendPost(b){
   await postingRequest().catch(()=>{});b.textContent=label;b.disabled=false;
  }
 }
+function quickForm(a){
+ const name=quickNames[a.platform],saved=postInfo.apps.includes('quick');
+ return '<form class="stack" data-quick-form="'+esc(a.id)+'">'+(saved?'<p>Sign in on '+name+'\'s own page and press Allow. Nothing to set up.</p>'
+  :'<p>Upload-Post does the sign-in, so you do not make an app. You do this once, for every account and brand:</p><ol class="setup"><li><div>'+go('https://www.upload-post.com','Create a free Upload-Post account')+'. It asks for no card.</div></li><li><div>'+go('https://app.upload-post.com/api-keys','Open API keys')+', make a key and paste it here.</div></li></ol><label>Upload-Post API key<input name="key" type="password" required autocomplete="off" spellcheck="false" maxlength="2000"></label>')+
+  '<p role="alert"></p><div class="row"><button type="submit" class="primary">Sign in with '+name+'</button>'+(saved?'<button type="button" class="flat" data-act="post-forget" data-quick="1" data-account="'+esc(a.id)+'">Forget the Upload-Post key</button>':'')+'</div>'+
+  '<small>Posts to this account, with their pictures and videos, pass through upload-post.com. Free: 10 posts a month and two accounts of each platform'+(a.platform==='YouTube'?', one YouTube video every 30 days':'')+(a.platform==='TikTok'?'. TikTok needs a paid plan':'')+'. More needs a paid plan there.'+(a.platform==='LinkedIn'?' Posts to your own profile, not a company page.':'')+'</small></form>';
+}
+// The shortest way comes first; the others stay one press away.
+function connectWays(a){
+ const own=postFields[a.platform]?connectForm(a):'',quick=quickNames[a.platform]?quickForm(a):'';
+ if(!own||!quick)return own||quick;
+ const more=(title,html)=>'<details class="more"><summary>'+title+'</summary><div class="stack">'+html+'</div></details>';
+ return postInfo.apps.includes(appNames[a.platform])?own+more('Another way: through Upload-Post',quick):quick+more('Another way: use an app of your own',own);
+}
 function connectForm(a){
  const {platform}=a,name=signInNames[platform],app=appNames[platform],saved=postInfo.apps.includes(app),steps=postSteps[platform];
  const fields=(app==='google'?'<label>File from Google<input type="file" data-key-file accept=".json,application/json"></label>':'')+
@@ -87,20 +104,20 @@ function connectForm(a){
  const guide=steps?'<ol class="setup">'+steps.map(s=>'<li><div>'+s+'</div></li>').join('')+'</ol>':'';
  const note=postNotes[platform]?'<small>'+postNotes[platform]+'</small>':'',send='<p role="alert"></p><div class="row"><button type="submit" class="primary">'+(name?'Sign in with '+name:'Connect')+'</button></div>';
  return '<form class="stack" data-post-form="'+esc(a.id)+'">'+(saved
-  ?'<p>Your '+({linkedin:'LinkedIn',meta:'Meta',google:'Google'})[app]+' keys are saved. Sign in and press Allow.</p>'+send+note+'<details class="more"><summary>Setup steps and keys</summary><div class="stack">'+guide+'<p>To use other keys, enter both and sign in.</p>'+fields+'<div class="row"><button type="button" class="flat" data-act="post-forget" data-account="'+esc(a.id)+'">Forget saved keys</button></div></div></details>'
+  ?'<p>Everything is set up. Sign in with '+name+' and press Allow.</p>'+send+note+'<details class="more"><summary>Setup steps and keys</summary><div class="stack">'+guide+'<p>To use other keys, enter both and sign in.</p>'+fields+'<div class="row"><button type="button" class="flat" data-act="post-forget" data-account="'+esc(a.id)+'">Forget saved keys</button></div></div></details>'
   :(app?'<p>'+(app==='meta'?'Meta':name)+' needs an app of your own, once. After that, signing in is one press, for every '+(app==='meta'?'Facebook and Instagram':platform)+' account and brand.</p>':'')+guide+fields+send+note)+'</form>';
 }
-function openConnect(id,message=''){
+function openConnect(id,message='',way=''){
  const a=acct(id);if(!a)return;
- openDialog(closeHead('Connect '+esc(a.platform+' · '+a.label))+connectForm(a)+(postizSignIns[a.platform]?'<div class="row"><button type="button" class="flat" data-act="postiz-connect" data-account="'+esc(a.id)+'">No app of your own? Connect through Postiz</button></div>':''),'connect');
- $('dialog-content').querySelector('form [role=alert]').textContent=message;
+ openDialog(closeHead('Connect '+esc(a.platform+' · '+a.label))+'<div class="stack">'+connectWays(a)+(postizSignIns[a.platform]?'<div class="row"><button type="button" class="flat" data-act="postiz-connect" data-account="'+esc(a.id)+'">Connect through Postiz instead</button></div>':'')+'</div>','connect');
+ $('dialog-content').querySelector((way||'form')+' [role=alert]').textContent=message;
 }
 function postingCard(){
  const title='<h2>Direct posting</h2>';
  if(!window.cosLocal)return title+'<p class="muted">Available only in the app running on your own computer.</p>';
- const mine=state.accounts.filter(a=>postPlatforms.includes(a.platform));
- const intro='<p class="muted">LinkedIn profiles, Facebook Pages, Instagram, YouTube, Bluesky, Mastodon, Telegram channels and Discord can be posted to from here. Sign-in details stay in a file on this computer and are not in backups. Other platforms are posted by hand.</p>';
- if(!mine.length)return title+intro+empty('Add a LinkedIn, Facebook, Instagram, YouTube, Bluesky, Mastodon, Telegram or Discord account above to connect it.');
+ const mine=state.accounts.filter(a=>canConnect(a.platform));
+ const intro='<p class="muted">LinkedIn profiles, Facebook Pages, Instagram, YouTube, X, Threads, TikTok, Bluesky, Mastodon, Telegram channels and Discord can be posted to from here. Sign-in details stay in a file on this computer and are not in backups. Other platforms are posted by hand.</p>';
+ if(!mine.length)return title+intro+empty('Add an account above to connect it.');
  const rows=mine.map(a=>{
   const c=postInfo.connections[a.id],name=a.platform+' · '+a.label;
   if(c)return '<div class="stack post-account"><div class="row between"><span><strong>'+esc(name)+'</strong><br><small>Connected: '+esc(c.name)+'</small></span>'+connectionButton(a)+'<button type="button" class="flat" data-act="post-disconnect" data-account="'+esc(a.id)+'" aria-label="Disconnect '+esc(name)+'">Disconnect</button></div>'+
@@ -120,7 +137,7 @@ document.addEventListener('click',async e=>{
  if(b.dataset.act==='post-now')return openPost(b.dataset.id,b.dataset.account);
  if(b.dataset.act==='post-send')return sendPost(b);
  if(!b.dataset.confirm){b.dataset.confirm='1';b.textContent=b.dataset.act==='post-forget'?'Confirm: forget keys':'Confirm: forget sign-in';return}
- if(b.dataset.act==='post-forget'){try{await postingRequest({action:'forget-app',account:b.dataset.account});openConnect(b.dataset.account);notify('Keys deleted from this computer. Accounts already connected stay connected.')}catch(err){notify(err.message)}return}
+ if(b.dataset.act==='post-forget'){try{await postingRequest({action:b.dataset.quick?'quick-forget':'forget-app',account:b.dataset.account});openConnect(b.dataset.account);notify(b.dataset.quick?'Key deleted from this computer. Accounts connected through Upload-Post cannot post until you add it again.':'Keys deleted from this computer. Accounts already connected stay connected.')}catch(err){notify(err.message)}return}
  try{await postingRequest({action:'disconnect',account:b.dataset.account});await studioRequest();notify('Disconnected. The saved sign-in was deleted.')}catch(err){notify(err.message)}
 },true);
 document.addEventListener('change',async e=>{
@@ -139,6 +156,10 @@ document.addEventListener('change',async e=>{
  if(!keys.installed?.client_id||!keys.installed.client_secret){box.textContent=keys.web?'That client is for a website. Create one of type Desktop app.':'That is not the client file from Google.';return}
  form.elements.clientId.value=keys.installed.client_id;form.elements.clientSecret.value=keys.installed.client_secret;box.textContent='';
 },true);
+document.addEventListener('submit',e=>{
+ const id=e.target.dataset?.quickForm;if(!id)return;
+ e.preventDefault();e.stopImmediatePropagation();signIn(e.target,id,true);
+},true);
 document.addEventListener('submit',async e=>{
  const id=e.target.dataset?.postForm;if(!id)return;
  e.preventDefault();e.stopImmediatePropagation();
@@ -148,25 +169,26 @@ document.addEventListener('submit',async e=>{
  catch(err){form.querySelector('[role=alert]').textContent=err.message}
 },true);
 // These sign in on their own page, in the browser. This waits for the app to hear back.
-async function signIn(form,id){
- const box=form.querySelector('[role=alert]'),name=signInNames[acct(id).platform];
- let authorize;
- try{({authorize}=await postingRequest({action:'oauth-start',account:id,fields:Object.fromEntries(new FormData(form))}))}catch(err){box.textContent=err.message;return}
+async function signIn(form,id,quick=false){
+ const box=form.querySelector('[role=alert]'),name=(quick?quickNames:signInNames)[acct(id).platform],b=form.querySelector('[type=submit]'),way=quick?'[data-quick-form]':'[data-post-form]';
+ let authorize;b.disabled=true;box.textContent='';
+ const fields=Object.fromEntries(new FormData(form));
+ try{({authorize}=await postingRequest(quick?{action:'quick-start',account:id,key:fields.key}:{action:'oauth-start',account:id,fields}))}catch(err){box.textContent=err.message;b.disabled=false;return}
  window.open(authorize,'_blank','noopener');
- form.nextElementSibling?.remove();
+ for(const other of $('dialog-content').querySelectorAll('form,details,.stack>.row'))if(!other.contains(form)&&!form.contains(other))other.remove();
  form.innerHTML='<p>'+name+' opened in your browser. Sign in there and press Allow. This window closes by itself.</p><p role="status" class="waiting">Waiting for '+name+'…</p><div class="row"><a class="signin" target="_blank" rel="noopener" href="'+esc(authorize)+'">Nothing opened? Open it here</a></div>';
  for(let tries=0;tries<300&&form.isConnected&&$('workspace-dialog').open;tries++){
   await new Promise(done=>setTimeout(done,2000));
-  await postingRequest().catch(()=>{});
+  await postingRequest(quick&&tries%3===2?{action:'quick-check',account:id}:undefined).catch(()=>{});
   const c=postInfo.connections[id];
   if(!form.isConnected||!$('workspace-dialog').open)break;
-  if(postInfo.problems[id])return openConnect(id,postInfo.problems[id]);
+  if(postInfo.problems[id])return openConnect(id,postInfo.problems[id],way);
   if(c&&!c.expired){
    $('workspace-dialog').close();
    await studioRequest();render();return notify('Connected as '+c.name+'. Nothing is posted until you choose to.');
   }
  }
- if(form.isConnected&&$('workspace-dialog').open)openConnect(id,'No answer from '+name+'. Try again.');
+ if(form.isConnected&&$('workspace-dialog').open)openConnect(id,'No answer from '+name+'. Try again.',way);
 }
 // The app may have posted something by itself: pick that up without disturbing anything being typed.
 async function watchPosting(){
@@ -194,9 +216,9 @@ document.addEventListener('click',e=>{
 connectionNote=a=>{
  if(!window.cosLocal)return 'Not connected';
  if(postInfo.connections[a.id])return postInfo.connections[a.id].expired?'Sign-in expired':'Connected for posting';
- return postPlatforms.includes(a.platform)?'Not connected':'Posted by hand: the app cannot sign in to '+esc(a.platform)+' yet';
+ return canConnect(a.platform)?'Not connected':'Posted by hand: the app cannot sign in to '+esc(a.platform)+' yet';
 };
-connectionButton=a=>window.cosLocal&&postPlatforms.includes(a.platform)&&(!postInfo.connections[a.id]||postInfo.connections[a.id].expired)?button('post-connect','',postInfo.connections[a.id]?'Connect again':'Connect','primary','data-account="'+esc(a.id)+'" aria-label="Connect '+esc(a.label)+'"'):'';
+connectionButton=a=>window.cosLocal&&canConnect(a.platform)&&(!postInfo.connections[a.id]||postInfo.connections[a.id].expired)?button('post-connect','',postInfo.connections[a.id]?'Connect again':'Connect','primary','data-account="'+esc(a.id)+'" aria-label="Connect '+esc(a.label)+'"'):'';
 const studioBeforePosting=window.startCloudStudio;
 window.startCloudStudio=async()=>{
  const result=await studioBeforePosting();

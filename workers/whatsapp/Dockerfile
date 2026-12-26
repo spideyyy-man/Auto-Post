@@ -3,6 +3,6 @@ ENV NODE_ENV=production WA_HOST=0.0.0.0 WA_DATA_DIR=/sessions
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force && mkdir /sessions && chown node:node /sessions
-COPY core.mjs server.mjs ./
+COPY core.mjs inbox.mjs server.mjs ./
 USER node
 CMD ["node","server.mjs"]

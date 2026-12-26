@@ -1,0 +1,205 @@
+// Loaded after studio-cloud-connect.js: WhatsApp chats, automatic replies and the chat link, in the app on this computer.
+const chatIcons={say:'💬',ask:'❓',wait:'⏱',webhook:'🔗',person:'🙋'};
+const chatSteps={say:'Send a message',ask:'Ask a question',wait:'Wait',webhook:'Send to n8n',person:'Hand over to me'};
+const chatStarts={words:'When a message has certain words',new:'When someone writes for the first time',any:'On any message, once a day for each person'};
+let inboxInfo={auto:false,flows:[],chats:[]},chatTab='chats',openChat=null,chatDrafts={},chatFind='',chatFlow=null,chatTry={sent:[],lines:[]},chatContacts=[];
+const inboxRequest=async body=>{const data=await connectRequest('/api/inbox',body);if(data.flows)inboxInfo={auto:data.auto,flows:data.flows,chats:data.chats};return data};
+const chatNumber=c=>/^\d+$/.test(c.id)?c.id:'';
+const chatAddress=(number,text)=>'https://wa.me/'+number+(text?'?text='+encodeURIComponent(text):'');
+const chatTime=at=>new Date(at).toDateString()===new Date().toDateString()?new Date(at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):fmt(at);
+const chatState=c=>c.needs?'<span class="tag warn">Needs you</span>':c.running?'<span class="tag good">Answering</span>':c.stopped?'<span class="tag">Said stop</span>':'';
+
+function chatRows(){
+ const find=chatFind.trim().toLowerCase(),rows=inboxInfo.chats.filter(c=>!find||(c.name+' '+c.id+' '+c.last).toLowerCase().includes(find));
+ return rows.map(c=>'<button type="button" class="chat-row'+(openChat?.id===c.id?' selected':'')+'" data-act="chat-open" data-id="'+esc(c.id)+'"'+(openChat?.id===c.id?' aria-current="true"':'')+'><span class="chat-face" aria-hidden="true">'+esc([...c.name.replace(/^\+/,'')][0]?.toUpperCase()||'?')+'</span><span class="chat-line"><strong>'+esc(c.name)+'</strong><small>'+(c.me?'You: ':'')+esc(c.last)+'</small></span><span class="chat-side"><small>'+esc(chatTime(c.at))+'</small>'+(c.unread?'<b class="nav-count" aria-label="'+c.unread+' unread">'+c.unread+'</b>':chatState(c))+'</span></button>').join('')
+  ||empty(find?'No chat matches.':'No chats yet. New messages show up here, or start one with New message.');
+}
+const chatBubbles=list=>list.map(m=>'<div class="'+(m.me?'mine':'theirs')+'"><span>'+esc(m.text)+'</span>'+(m.at?'<small>'+esc(chatTime(m.at))+(m.auto?' · automatic':'')+'</small>':'')+'</div>').join('');
+function chatHead(c){
+ const number=chatNumber(c),details=Object.entries(c.details||{});
+ return '<div class="row between"><div><h2>'+esc(c.name)+'</h2><small>'+(number?'+'+esc(number):'WhatsApp hides this number')+'</small></div><div class="row">'+
+  (number?'<a class="chat-out" target="_blank" rel="noopener" href="'+chatAddress(number)+'">Open in WhatsApp</a>':'')+
+  (!inboxInfo.auto||c.stopped?'':c.paused?button('chat-resume',c.id,'Let automation answer','flat'):button('chat-pause',c.id,'Pause automation','flat'))+'</div></div>'+
+  (c.needs?'<p class="chat-note"><strong>Needs you.</strong> '+esc(c.needs)+'</p>':c.stopped?'<p class="chat-note">Asked to stop automatic messages. You can still answer by hand.</p>':'')+
+  (details.length?'<dl class="chat-details">'+details.map(([k,v])=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl>':'');
+}
+function chatPane(){
+ if(!openChat)return '<div class="chat-none"><p>Choose a chat to read and answer it.</p>'+button('chat-new','','New message','primary')+'</div>';
+ return '<div id="chat-head">'+chatHead(openChat)+'</div><div id="chat-log" role="log" aria-label="Messages" tabindex="0">'+chatBubbles(openChat.messages)+'</div>'+
+  '<form class="chat-write" data-chat-write><textarea name="text" rows="2" maxlength="3000" aria-label="Message to '+esc(openChat.name)+'" placeholder="Write a message. Enter sends, Shift and Enter starts a new line.">'+esc(chatDrafts[openChat.id]||'')+'</textarea><button type="submit" class="primary">Send</button></form><p id="chat-error" role="alert"></p>';
+}
+function chatsTab(){
+ if(waInfo.status!=='open')return '<div class="two"><section class="card stack" id="whatsapp-card">'+waCard()+'</section><section class="card stack"><h2>Message someone now</h2><p class="muted">Works without linking: WhatsApp opens with your message ready, and you press send there.</p>'+button('chat-new','','New message','primary')+'<h3>What linking adds</h3><ul class="chat-list"><li>Read and answer chats here</li><li>Automatic replies, questions and lead collection</li><li>Reminders on your own number</li></ul></section></div>';
+ return '<section class="card chat"><div class="chat-people"><div class="row between"><h2>Chats</h2>'+button('chat-new','','＋ New message','primary')+'</div><input type="search" id="chat-find" aria-label="Search chats" placeholder="Search chats" value="'+esc(chatFind)+'"><div id="chat-rows">'+chatRows()+'</div></div><div class="chat-pane" id="chat-pane">'+chatPane()+'</div></section>';
+}
+
+/* Automations */
+const chatStarter=[
+ {name:'Welcome menu',about:'Greets new people and lets them pick what they need.',trigger:{kind:'new'},steps:[{type:'ask',text:'Hi {name}, thanks for your message! What do you need?',save:'Need',options:[{label:'Prices',reply:'[Write your prices here]',then:'next'},{label:'Opening hours',reply:'[Write your hours here]',then:'next'},{label:'Talk to a person',reply:'Sure. We will answer here soon.',then:'person'}]},{type:'say',text:'Anything else? Just write it here and we will answer.'}]},
+ {name:'Price question',about:'Answers when a message mentions price or cost.',trigger:{kind:'words',words:['price','cost','how much']},steps:[{type:'say',text:'[Write your prices here]'},{type:'ask',text:'Do you want us to contact you?',save:'Wants contact',options:[{label:'Yes',reply:'Good. We will write to you here.',then:'person'},{label:'No',reply:'No problem. Write any time.',then:'stop'}]}]},
+ {name:'Collect a lead',about:'Asks for a name and a need, keeps the answers, then calls you.',trigger:{kind:'words',words:['interested','book','demo']},steps:[{type:'ask',text:'Happy to help! What is your name?',save:'Name',options:[]},{type:'ask',text:'Thanks, {Name}. What do you need, and by when?',save:'Need',options:[]},{type:'say',text:'Got it. We will answer here soon.'},{type:'person'}]},
+ {name:'Answer with n8n',about:'Sends each message to your n8n workflow and replies with its answer.',trigger:{kind:'any'},steps:[{type:'webhook',url:''}]}];
+const chatNew=type=>({say:{type,text:''},ask:{type,text:'',save:'',options:[]},wait:{type,minutes:10},webhook:{type,url:''},person:{type}})[type];
+const chatField=(i,key,value,extra='')=>'<input data-step="'+i+'" data-key="'+key+'" value="'+esc(value??'')+'" '+extra+'>';
+const chatText=(i,label,value)=>'<label>'+label+'<textarea data-step="'+i+'" data-key="text" rows="3" maxlength="2000" placeholder="{name} becomes their name">'+esc(value)+'</textarea></label>';
+function chatStep(s,i){
+ if(s.type==='say')return chatText(i,'Message',s.text);
+ if(s.type==='wait')return '<label>Minutes'+chatField(i,'minutes',s.minutes,'type="number" min="1" max="1440"')+'</label>';
+ if(s.type==='person')return '<p class="muted">Automation stops and the chat is marked "Needs you".</p>';
+ if(s.type==='webhook')return '<label>Webhook address'+chatField(i,'url',s.url,'type="url" maxlength="500" placeholder="https://your-n8n.example/webhook/…"')+'</label><small>In n8n, add a Webhook node (POST) and copy its production address. It gets <code>from</code>, <code>name</code>, <code>message</code> and <code>answers</code>. If it returns <code>{"reply":"…"}</code>, that text is sent.</small>';
+ return chatText(i,'Question',s.text)+(s.options.length?'<div class="chat-options">'+s.options.map((o,n)=>'<fieldset><legend>Answer '+(n+1)+'</legend><input aria-label="Answer '+(n+1)+'" data-step="'+i+'" data-option="'+n+'" data-key="label" maxlength="60" placeholder="They choose" value="'+esc(o.label)+'"><input aria-label="Reply to answer '+(n+1)+'" data-step="'+i+'" data-option="'+n+'" data-key="reply" maxlength="2000" placeholder="You reply (optional)" value="'+esc(o.reply||'')+'"><select aria-label="After answer '+(n+1)+'" data-step="'+i+'" data-option="'+n+'" data-key="then">'+cloudOptions([['next','Then go on'],['stop','Then end'],['person','Then hand over to me']],o.then||'next')+'</select><button type="button" class="flat" data-act="chat-option-off" data-id="'+i+'" data-option="'+n+'" aria-label="Remove answer '+(n+1)+'">✕</button></fieldset>').join('')+'</div>':'<p class="muted">They can type any answer.</p>')+
+  '<div class="row">'+(s.options.length<9?button('chat-option',i,s.options.length?'＋ Add an answer':'Give answers to choose from','flat'):'')+'</div><label>Keep the answer as (optional)'+chatField(i,'save',s.save,'maxlength="30" placeholder="Email"')+'</label>';
+}
+const chatAdd=i=>'<div class="chat-add" role="listitem"><select data-chat-add="'+i+'" aria-label="Add a step here">'+cloudOptions([['','＋ Add a step'],...Object.entries(chatSteps)],'')+'</select></div>';
+function chatEditor(){
+ const f=chatFlow,{kind,words}=f.trigger;
+ return '<div class="two chat-build"><section class="card stack"><div class="row between"><h2>'+(f.id?'Edit automation':'New automation')+'</h2>'+button('chat-flow-back','','Back','flat')+'</div><label>Name<input data-flow-name maxlength="60" value="'+esc(f.name)+'"></label>'+
+  '<div class="chat-canvas" role="list"><div class="chat-node start" role="listitem"><h3><span aria-hidden="true">⚡</span>Start</h3><label>When<select data-flow-start>'+cloudOptions(Object.entries(chatStarts),kind)+'</select></label>'+(kind==='words'?'<label>Words, separated by commas<input data-flow-words maxlength="600" value="'+esc((words||[]).join(', '))+'" placeholder="price, cost"></label>':'')+'</div>'+chatAdd(0)+
+  f.steps.map((s,i)=>'<div class="chat-node" role="listitem"><div class="row between"><h3><span aria-hidden="true">'+chatIcons[s.type]+'</span>'+chatSteps[s.type]+'</h3><span class="row">'+(i?button('chat-step-up',i,'↑','flat','aria-label="Move step '+(i+1)+' up"'):'')+(i<f.steps.length-1?button('chat-step-down',i,'↓','flat','aria-label="Move step '+(i+1)+' down"'):'')+button('chat-step-off',i,'✕','flat','aria-label="Remove step '+(i+1)+'"')+'</span></div>'+chatStep(s,i)+'</div>'+chatAdd(i+1)).join('')+
+  '</div><p id="chat-error" role="alert"></p><div class="row">'+button('chat-flow-save','','Save automation','primary')+'</div></section>'+
+  '<section class="card stack chat-try"><h2>Try it</h2><p class="muted">Write as a customer. Nothing is sent, and waits pass at once.</p><div id="chat-try-log" role="log" aria-label="Trial conversation" tabindex="0">'+chatTrial()+'</div><form class="chat-write" data-chat-try><input name="text" maxlength="1000" aria-label="Trial message" placeholder="'+esc(kind==='words'?(words||[])[0]||'price':'Hello')+'" autocomplete="off"><button type="submit">Send</button></form><div class="row">'+button('chat-try-clear','','Start again','flat')+'</div></section></div>';
+}
+const chatTrial=()=>chatBubbles(chatTry.lines)+(chatTry.note?'<div class="chat-note">'+esc(chatTry.note)+'</div>':chatTry.lines.length&&!chatTry.lines.some(l=>l.me)?'<li class="chat-note">This message does not start the automation.</div>':'');
+function flowsTab(){
+ if(!waInfo.available)return '<section class="card stack">'+empty('Automations need the WhatsApp service, which runs in the desktop app.')+'</section>';
+ if(chatFlow)return chatEditor();
+ const rows=inboxInfo.flows.map(f=>'<div class="chat-flow"><div class="row between"><h3>'+esc(f.name)+'</h3><label class="choice"><input type="checkbox" data-flow-on="'+esc(f.id)+'" '+(f.on?'checked':'')+'>On</label></div><ol class="flow-path"><li><span class="icon" aria-hidden="true">⚡</span>'+esc(chatStarts[f.trigger.kind])+(f.trigger.words?': '+esc(f.trigger.words.join(', ')):'')+'</li>'+f.steps.map(s=>'<li><span class="icon" aria-hidden="true">'+chatIcons[s.type]+'</span><span>'+chatSteps[s.type]+(s.text?': '+esc(s.text.slice(0,70)):s.minutes?': '+s.minutes+' min':'')+'</span></li>').join('')+'</ol><div class="row">'+button('chat-flow-edit',f.id,'Edit and try')+button('chat-flow-delete',f.id,'Delete','flat')+'</div></div>').join('');
+ return '<section class="card stack"><div class="row between"><div><h2>Automatic replies</h2><p class="muted">'+(waInfo.status==='open'?'Only people who write to you first are answered.':'Link WhatsApp under Chats before these can answer anyone.')+'</p></div><label class="choice"><input type="checkbox" data-chat-auto '+(inboxInfo.auto?'checked':'')+'>Answer automatically</label></div>'+(rows||'<p>No automations yet. Start with one below.</p>')+
+  '<small>Works while this app is running. Groups are never answered. Anyone who writes STOP is left alone, and answering a chat yourself pauses automation there for 12 hours.</small></section>'+
+  '<section class="card stack" style="margin-top:16px"><div class="row between"><h2>Start from a template</h2>'+button('chat-flow-new','','＋ Blank automation')+'</div><div class="templates">'+chatStarter.map((t,i)=>'<button type="button" class="template" data-act="chat-flow-use" data-id="'+i+'"><strong>'+t.name+'</strong><small>'+t.about+'</small></button>').join('')+'</div></section>';
+}
+function linkTab(){
+ const l=waInfo.chatLink,url=l&&chatAddress(l.number,l.text);
+ return '<div class="two"><section class="card stack"><h2>Your chat link</h2><p class="muted">Whoever presses it opens a WhatsApp chat with you, with the first message already written. It works without linking.</p><form class="stack" data-chat-link><label>Your WhatsApp number, with country code<input name="number" required inputmode="tel" maxlength="24" placeholder="91 98765 43210" value="'+esc(l?.number||(/^\d+$/.test(waInfo.me||'')?waInfo.me:''))+'"></label><label>Their first message<textarea name="text" rows="2" maxlength="300">'+esc(l?.text??'Hi! I saw your post and want to know more.')+'</textarea></label><p role="alert"></p><div class="row"><button type="submit" class="primary">'+(l?'Save changes':'Make my link')+'</button></div></form></section>'+
+  '<section class="card stack"><h2>Use it on posts</h2>'+(l?'<div class="copy-line"><code>'+esc(url)+'</code><button type="button" data-copy="'+esc(url)+'">Copy</button></div><div class="row"><a class="chat-out" target="_blank" rel="noopener" href="'+esc(url)+'">Test it</a></div><p>When you write a post, press <strong>Use my WhatsApp chat link</strong> under the link field. Use one of these as the last line:</p><ul class="chat-list">'+['Questions? Chat with us on WhatsApp.','Want this too? Send us a message on WhatsApp.','Message us "PRICE" on WhatsApp for the full list.'].map(t=>'<li class="copy-line"><code>'+esc(t)+'</code><button type="button" data-copy="'+esc(t)+'">Copy</button></li>').join('')+'</ul><small>Instagram does not make links in captions pressable. Put the link in your profile there.</small>':empty('Make your link first. It then appears here and in the post editor.'))+'</section></div>';
+}
+const whatsappPage=()=>'<div class="seg chat-tabs" role="group" aria-label="WhatsApp sections">'+[['chats','Chats'],['flows','Automations'],['link','Chat link']].map(([k,n])=>button('chat-tab',k,n,k===chatTab?'selected':'','id="chat-tab-'+k+'" aria-pressed="'+(k===chatTab)+'"')).join('')+'</div>'+({chats:chatsTab,flows:flowsTab,link:linkTab})[chatTab]();
+
+/* Keeping up with new messages, without touching what is being typed */
+const chatEnd=()=>{for(const id of ['chat-log','chat-try-log']){const log=$(id);if(log)log.scrollTop=log.scrollHeight}};
+function drawChat(chat){
+ const same=openChat?.id===chat.id,before=openChat;openChat=chat;
+ if(!same||!$('chat-log')){const pane=$('chat-pane');if(pane){pane.innerHTML=chatPane();chatEnd()}return}
+ if(before.messages.at(-1)?.id!==chat.messages.at(-1)?.id||before.messages.length!==chat.messages.length){
+  const log=$('chat-log'),low=log.scrollHeight-log.scrollTop-log.clientHeight<80;
+  log.innerHTML=chatBubbles(chat.messages);log.lastElementChild?.classList.add('fresh');if(low)log.scrollTop=log.scrollHeight;
+ }
+ const head=chatHead(chat);if($('chat-head').dataset.was!==head){$('chat-head').innerHTML=head;$('chat-head').dataset.was=head}
+}
+function drawNavCounts(){
+ const item=document.querySelector('#nav [data-page=WhatsApp]'),n=inboxInfo.chats.filter(c=>c.unread||c.needs).length;if(!item)return;
+ item.querySelector('.nav-count')?.remove();item.setAttribute('aria-label','WhatsApp'+(n?', '+n+' to answer':''));
+ if(n)item.insertAdjacentHTML('beforeend','<b class="nav-count" aria-hidden="true">'+(n>99?'99+':n)+'</b>');
+}
+const renderBeforeChats=render;
+render=()=>{renderBeforeChats();drawNavCounts();if(page==='WhatsApp')chatEnd()};
+let chatBusy=false,chatSeen='';
+async function watchChats(){
+ if(chatBusy||!window.cosLocal||!studioReady||!waInfo.available||document.hidden&&waInfo.status!=='open')return;
+ chatBusy=true;
+ try{
+  const status=waInfo.status,had=new Map(inboxInfo.chats.map(c=>[c.id,c.unread+'|'+c.needs]));
+  if(status!=='open'||Math.random()<.1)await waRequest();
+  if(waInfo.status!==status&&page==='WhatsApp'&&chatTab!=='link'&&!chatFlow)return render();
+  if(waInfo.status!=='open')return;
+  await inboxRequest({action:'view'});
+  if(reminderState()==='on'&&chatSeen)for(const c of inboxInfo.chats)if((c.unread||c.needs)&&had.get(c.id)!==c.unread+'|'+c.needs&&!(page==='WhatsApp'&&openChat?.id===c.id))announce(c.needs?c.name+' needs you':c.name,c.last,'chat-'+c.id);
+  chatSeen='1';drawNavCounts();
+  if(page!=='WhatsApp'||chatTab!=='chats')return;
+  const rows=$('chat-rows'),html=chatRows();if(rows&&rows.dataset.was!==html){const at=document.activeElement?.closest?.('.chat-row')?.dataset.id;rows.innerHTML=html;rows.dataset.was=html;if(at)rows.querySelector('[data-id="'+CSS.escape(at)+'"]')?.focus()}
+  const now=openChat&&inboxInfo.chats.find(c=>c.id===openChat.id);
+  if(now&&(now.at!==openChat.at||now.unread||now.needs!==openChat.needs||now.paused!==openChat.paused||now.running!==openChat.running)){const {chat}=await inboxRequest({action:'chat',id:now.id});if(openChat?.id===chat.id)drawChat(chat)}
+ }catch{}finally{chatBusy=false}
+}
+// Every three seconds on this page, every fifteen elsewhere.
+let chatTick=0;
+setInterval(()=>{if(page==='WhatsApp'||++chatTick%5===0)watchChats()},3000);
+
+async function newMessage(){
+ if(waInfo.status==='open')chatContacts=(await inboxRequest({action:'contacts'}).catch(()=>({contacts:[]}))).contacts;
+ openDialog('<form class="stack" data-chat-new>'+closeHead('New WhatsApp message')+'<label>Number with country code<input name="to" list="chat-known" required inputmode="tel" autocomplete="off" maxlength="24" placeholder="91 98765 43210"></label><datalist id="chat-known">'+chatContacts.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('')+'</datalist><label>Message<textarea name="text" rows="4" required maxlength="3000"></textarea></label><small>One person at a time, and only people who expect to hear from you. Messages to strangers get numbers banned.</small><p role="alert"></p><div class="row between"><button type="submit" value="open">Open in WhatsApp</button>'+(waInfo.status==='open'?'<button type="submit" value="send" class="primary">Send from here</button>':'')+'</div></form>','chat');
+}
+const openOne=async id=>{const {chat}=await inboxRequest({action:'chat',id});openChat=null;drawChat(chat);const row=inboxInfo.chats.find(c=>c.id===id);if(row)row.unread=0;const rows=$('chat-rows');if(rows)rows.innerHTML=chatRows();drawNavCounts();$('chat-pane')?.querySelector('textarea')?.focus({preventScroll:true})};
+const editFlow=f=>{chatFlow=structuredClone(f);chatTry={sent:[],lines:[]};render()};
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('button'),act=b?.dataset.act;if(!b||b.disabled||!act?.startsWith('chat-'))return;
+ e.preventDefault();e.stopImmediatePropagation();
+ const {id}=b.dataset,s=chatFlow?.steps,i=Number(id);
+ try{
+  if(act==='chat-fill'){const box=$(b.dataset.box);box.value=chatAddress(waInfo.chatLink.number,waInfo.chatLink.text);box.dispatchEvent(new Event('input',{bubbles:true}));return notify('Chat link added.')}
+  if(act==='chat-tab'){chatTab=id;render();chatEnd();return}
+  if(act==='chat-new')return await newMessage();
+  if(act==='chat-open')return await openOne(id);
+  if(act==='chat-resume'||act==='chat-pause')return drawChat((await inboxRequest({action:act.slice(5),id})).chat);
+  if(act==='chat-flow-new')return editFlow({name:'',trigger:{kind:'words',words:[]},steps:[chatNew('say')]});
+  if(act==='chat-flow-use'){const {about,...f}=chatStarter[i];return editFlow(f)}
+  if(act==='chat-flow-edit')return editFlow(inboxInfo.flows.find(f=>f.id===id));
+  if(act==='chat-flow-back'){chatFlow=null;return render()}
+  if(act==='chat-flow-save'){const {id:flow,...rest}=chatFlow;await inboxRequest({action:'save-flow',id:flow,flow:rest});chatFlow=null;render();return notify(flow?'Saved.':'Saved. Switch it on when you are ready.')}
+  if(act==='chat-flow-delete'){if(!b.dataset.confirm){b.dataset.confirm='1';b.textContent='Confirm: delete';return}await inboxRequest({action:'delete-flow',id});return render()}
+  if(act==='chat-try-clear'){chatTry={sent:[],lines:[]};$('chat-try-log').innerHTML='';return}
+  if(act==='chat-step-off')s.splice(i,1);
+  if(act==='chat-step-up')s.splice(i-1,2,s[i],s[i-1]);
+  if(act==='chat-step-down')s.splice(i,2,s[i+1],s[i]);
+  if(act==='chat-option')for(let n=s[i].options.length?1:2;n--;)s[i].options.push({label:'',reply:'',then:'next'});
+  if(act==='chat-option-off'){s[i].options.splice(Number(b.dataset.option),1);if(s[i].options.length<2)s[i].options=[]}
+  render();
+ }catch(err){const box=$('chat-error');if(box)box.textContent=err.message;else notify(err.message)}
+},true);
+document.addEventListener('input',e=>{
+ const t=e.target,d=t.dataset||{};
+ if(t.id==='chat-find'){chatFind=t.value;$('chat-rows').innerHTML=chatRows();return}
+ if(t.form?.matches('[data-chat-write]')){chatDrafts[openChat.id]=t.value;return}
+ if(!chatFlow)return;
+ if('flowName' in d)chatFlow.name=t.value;
+ else if('flowWords' in d)chatFlow.trigger.words=t.value.split(',').map(w=>w.trim()).filter(Boolean);
+ else if(d.step&&d.key){const s=chatFlow.steps[d.step],to=d.option?s.options[d.option]:s;to[d.key]=d.key==='minutes'?Number(t.value):t.value}
+});
+document.addEventListener('change',async e=>{
+ const t=e.target,d=t.dataset||{};
+ if('flowStart' in d){chatFlow.trigger={...chatFlow.trigger,kind:t.value};return render()}
+ if(d.chatAdd){if(t.value){chatFlow.steps.splice(Number(d.chatAdd),0,chatNew(t.value));render()}return}
+ if(!('chatAuto' in d)&&!d.flowOn)return;
+ e.stopImmediatePropagation();
+ try{
+  if(d.flowOn&&t.checked&&/\[[^\]]+\]/.test(inboxInfo.flows.find(f=>f.id===d.flowOn).steps.flatMap(s=>[s.text,...(s.options||[]).map(o=>o.reply)]).join(' ')))throw Error('Edit it first: replace the text in [brackets] with your own.');
+  await inboxRequest(d.flowOn?{action:'switch-flow',id:d.flowOn,on:t.checked}:{action:'auto',on:t.checked});
+  notify(d.flowOn?(t.checked?'On.'+(inboxInfo.auto?'':' Switch on "Answer automatically" too.'):'Off.'):t.checked?'People who write to you now get automatic replies.':'Automatic replies are off.');
+ }catch(err){t.checked=!t.checked;notify(err.message)}
+},true);
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.target.matches?.('[data-chat-write] textarea')){e.preventDefault();e.target.form.requestSubmit()}});
+document.addEventListener('submit',async e=>{
+ const form=e.target,d=form.dataset||{},kind=['chatWrite','chatTry','chatNew','chatLink'].find(k=>k in d);if(!kind)return;
+ e.preventDefault();e.stopImmediatePropagation();
+ const text=form.elements.text.value.trim(),b=e.submitter||form.querySelector('[type=submit]'),alert=form.querySelector('[role=alert]')||$('chat-error');
+ if(b.disabled||!text&&kind!=='chatLink')return;
+ if(alert)alert.textContent='';b.disabled=true;
+ try{
+  if(kind==='chatTry'){
+   const {id,...flow}=chatFlow,sent=[...chatTry.sent,text],r=await inboxRequest({action:'try',flow,messages:sent});
+   chatTry={sent,...r};$('chat-try-log').innerHTML=chatTrial();form.reset();chatEnd();
+  }else if(kind==='chatLink'){await waRequest({action:'chat-link',number:form.elements.number.value,text});render();notify('Your chat link is ready.')}
+  else if(kind==='chatWrite'){
+   const id=openChat.id,{chat}=await inboxRequest({action:'send',id,text,key:crypto.randomUUID()});
+   delete chatDrafts[id];if(openChat?.id===id){form.reset();drawChat(chat);chatEnd()}
+  }else{
+   const to=form.elements.to.value.replace(/[ ()+-]/g,'');
+   if(!/^[1-9]\d{6,14}$/.test(to))throw Error('Enter the number with its country code, such as 91 98765 43210.');
+   if(b.value==='open'){window.open(chatAddress(to,text),'_blank','noopener');$('workspace-dialog').close()}
+   else{const {chat}=await inboxRequest({action:'send',id:to,text,key:crypto.randomUUID()});openChat=chat;chatTab='chats';$('workspace-dialog').close();await inboxRequest({action:'view'});if(page==='WhatsApp')render();else goto('WhatsApp');chatEnd();notify('Sent.')}
+  }
+ }catch(err){if(alert)alert.textContent=err.message;if(kind==='chatTry')notify(err.message)}
+ finally{b.disabled=false;if(kind==='chatWrite'||kind==='chatTry')form.elements.text.focus()}
+},true);
+skies.WhatsApp=['✆',()=>['Hello!','How much is it?','Yes please','On my way','Thank you']];
+const studioBeforeChats=window.startCloudStudio;
+window.startCloudStudio=async()=>{
+ if(window.cosLocal&&!names.WhatsApp){
+  pages.splice(pages.findIndex(p=>p[0]==='Workflows')+1,0,['WhatsApp','✆','Chat with people, and answer them automatically.']);
+  names.WhatsApp='WhatsApp';routeNames.WhatsApp='whatsapp';
+  glyphs.WhatsApp='<path d="M4 20l1.3-4A8 8 0 1 1 8 19z"/><path d="M8.5 11h7M8.5 14h4"/>';
+ }
+ const result=await studioBeforeChats();
+ if(window.cosLocal&&waInfo.available){await inboxRequest({action:'view'}).catch(()=>{});drawNavCounts();if(page==='WhatsApp')render()}
+ return result;
+};

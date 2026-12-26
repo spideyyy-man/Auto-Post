@@ -70,7 +70,7 @@ function postizCard(){
  return intro+rows+'<div class="row"><button type="button" data-act="postiz-refresh">Refresh channels and status</button><button type="button" class="flat" data-act="postiz-disconnect">Disconnect</button></div>'+(recent?'<h3>Sent to Postiz</h3><ul class="targets">'+recent+'</ul>':'');
 }
 function waCard(){
- const title='<h2>WhatsApp</h2><p class="muted"><strong>Risk:</strong> this uses an unofficial connection (Baileys), not made or approved by WhatsApp. WhatsApp can restrict or ban the linked number. Use a number you can afford to lose. No bulk or automated messages to others.</p>';
+ const title='<h2>WhatsApp</h2><p class="muted"><strong>Risk:</strong> this uses an unofficial connection (Baileys), not made or approved by WhatsApp. WhatsApp can restrict or ban the linked number. Use a number you can afford to lose. No bulk messages: automatic replies go only to people who write first.</p>';
  if(!waInfo.available)return title+'<p class="muted">Off. It needs the full start (start.cmd or start.sh), which runs the WhatsApp service on this computer.</p>';
  if(waInfo.status==='open')return title+'<p>Linked to <strong>'+esc(waInfo.me)+'</strong>.</p><label class="choice"><input type="checkbox" data-wa-reminders '+(waInfo.reminders?'checked':'')+'>Remind my own number about approvals and due posts</label><div class="row"><button type="button" data-act="wa-unlink">Unlink</button></div>';
  if(waInfo.qr)return title+'<p>In WhatsApp: Settings, Linked devices, Link a device. Scan this code.</p><img alt="WhatsApp linking code" width="256" height="256" src="'+esc(waInfo.qr)+'">';

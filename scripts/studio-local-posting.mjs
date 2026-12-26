@@ -57,7 +57,7 @@ async function call(ctx,url,options,publish){
  let data=null;try{data=await res.json()}catch{}
  if(!res.ok){
   if(publish&&(res.status>=500||res.status===408))throw problem('uncertain',ctx.name+' returned error '+res.status+'. Check there before posting again.');
-  throw problem('failed',ctx.name+' '+(refusals[res.status]||'returned error '+res.status)+'.');
+  throw Object.assign(problem('failed',ctx.name+' '+(refusals[res.status]||'returned error '+res.status)+'.'),{http:res.status,data});
  }
  return {status:res.status,data};
 }
@@ -116,6 +116,8 @@ export function mastodonServer(instance){
  return url.origin;
 }
 // Developer keys are typed once and serve every account and brand. Facebook and Instagram share one Meta app.
+// Google's desktop clients are public by design, so a build may carry one (desktop/payload.mjs): then nobody sets anything up.
+const builtIn=()=>{const {COS_GOOGLE_CLIENT_ID:clientId,COS_GOOGLE_CLIENT_SECRET:clientSecret}=process.env;return clientId&&clientSecret?{google:{clientId,clientSecret}}:{}};
 const appOf={LinkedIn:'linkedin',Facebook:'meta',Instagram:'meta',YouTube:'google'};
 export const providers={
  LinkedIn:{
@@ -228,9 +230,9 @@ export const providers={
   label:c=>c.name,
   signIn:{
    id:/^[\w-]{5,100}\.apps\.googleusercontent\.com$/,
-   authorize:(s,state)=>'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({response_type:'code',client_id:s.clientId,redirect_uri:s.redirect,state,access_type:'offline',prompt:'consent',scope:'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly'}),
+   authorize:(s,state)=>'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({response_type:'code',client_id:s.clientId,redirect_uri:s.redirect,state,access_type:'offline',prompt:'consent',code_challenge:createHash('sha256').update(s.verifier).digest('base64url'),code_challenge_method:'S256',scope:'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly'}),
    async finish(code,s,ctx){
-    const t=(await urlEncoded(ctx,GOOGLE_TOKEN,{grant_type:'authorization_code',code,client_id:s.clientId,client_secret:s.clientSecret,redirect_uri:s.redirect})).data;
+    const t=(await urlEncoded(ctx,GOOGLE_TOKEN,{grant_type:'authorization_code',code,code_verifier:s.verifier,client_id:s.clientId,client_secret:s.clientSecret,redirect_uri:s.redirect})).data;
     const who=await call(ctx,'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true',{headers:{authorization:'Bearer '+t?.access_token}});
     const title=who.data?.items?.[0]?.snippet?.title;
     if(!t?.refresh_token||!title)fail('No YouTube channel was found for that Google account.');
@@ -371,6 +373,52 @@ export const providers={
  }
 };
 
+// Upload-Post (upload-post.com): its approved apps do the signing in, so the user only presses Allow. One key covers
+// everything. Posts and files sent this way pass through that service. One profile there holds one account per platform.
+const QUICK='https://api.upload-post.com/api/';
+const quick={
+ LinkedIn:{key:'linkedin',chars:3000,photos:20},Facebook:{key:'facebook',photos:10},Instagram:{key:'instagram',chars:2200,photos:10,media:true},YouTube:{key:'youtube',chars:5000,photos:0,media:true},
+ X:{key:'x',chars:280,photos:4},Threads:{key:'threads',chars:500,photos:20},TikTok:{key:'tiktok',chars:2200,photos:35,media:true}
+};
+export const quickPlatforms=Object.keys(quick);
+const quickCtx=ctx=>({...ctx,name:'Upload-Post'}),quickAuth=key=>({authorization:'Apikey '+key});
+const quickProvider={
+ label:c=>c.name+' (through Upload-Post)',
+ problem({text,files},platform){
+  const q=quick[platform],video=files.some(isVideo);
+  if(q.media&&!files.length)return platform+(q.photos?' needs a picture or a video.':' takes exactly one video.');
+  if(video&&files.length>1)return platform+' takes one video, or pictures, not both.';
+  if(!video&&files.length>q.photos)return q.photos?platform+' takes up to '+q.photos+' pictures from here.':platform+' takes exactly one video.';
+  if(q.chars&&[...text].length>q.chars)return platform+' allows '+q.chars+' characters.';
+ },
+ async send(c,{text,files,key},ctx,appKey){
+  ctx=quickCtx(ctx);
+  const p=quick[c.platform].key,video=files.length===1&&isVideo(files[0]),first=text.split('\n')[0].trim().slice(0,100)||'Video';
+  const fields=[['user',c.profile],['platform[]',p],['async_upload','true'],['title',p==='youtube'?first:text],
+   ...(p==='youtube'?[['youtube_description',text],['privacyStatus','public'],['selfDeclaredMadeForKids','false']]:[]),
+   ...(p==='linkedin'?[['visibility','PUBLIC'],['target_linkedin_page_id','personal'],...(files.length?[['linkedin_description',text]]:[])]:[]),
+   ...files.map(f=>[video?'video':'photos[]',upload(f)])];
+  let sent;
+  try{sent=(await sendForm(ctx,QUICK+(video?'upload':files.length?'upload_photos':'upload_text'),fields,true,{...quickAuth(appKey),'idempotency-key':createHash('sha256').update(key+text).digest('hex')})).data}
+  catch(e){
+   if(e.http===429)throw problem('failed','Upload-Post refused: this month\'s uploads are used up, or too many were sent today. Check your plan there.');
+   if(e.http===403)throw problem('failed','Upload-Post refused: your plan there does not include this, or the account needs signing in again.');
+   throw e;
+  }
+  if(!/^[\w-]{4,100}$/.test(sent?.request_id??''))throw problem('uncertain','Upload-Post gave no receipt. Check '+c.platform+' before posting again.');
+  // It works in the background: ask until this one is done.
+  for(let tries=0;tries<90;tries++){
+   await ctx.wait(tries<3?4000:9000);
+   const state=(await call(ctx,QUICK+'uploadposts/status?request_id='+sent.request_id,{headers:quickAuth(appKey)}).catch(()=>null))?.data;
+   const result=state?.results?.find(r=>r.platform===p)??state?.results?.[0];
+   if(state?.status!=='completed'||!result)continue;
+   if(result.success)return typeof result.post_url==='string'?result.post_url:'';
+   throw problem('failed',c.platform+' did not take the post: '+String(result.message||result.error||'no reason given').replace(/\s+/g,' ').slice(0,200));
+  }
+  throw problem('uncertain','Upload-Post is still working on it. Check '+c.platform+' before posting again.');
+ }
+};
+
 // The text for the platform, with the link added when the text does not already hold it.
 export function composeText(r,platform){
  const text=(r.variants&&Object.hasOwn(r.variants,platform)?r.variants[platform]:r.text)??'';
@@ -392,6 +440,8 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
  const saveApp=(name,app)=>{const apps=readApps();if(app)apps[name]=seal(app);else delete apps[name];writeJson(appsFile(),apps,0o600)};
  // Encrypts what an earlier version saved as plain text.
  function protect(){for(const [name,app] of Object.entries(readApps()))if(!app.sealed)saveApp(name,app);for(const {id} of brands.list()){const ws=open(id);if(fs.existsSync(fileOf(ws))&&!JSON.parse(fs.readFileSync(fileOf(ws),'utf8')).connections?.sealed)store(ws,load(ws))}}
+ const quickKey=()=>unseal(readApps().quick,null)?.key;
+ const providerOf=c=>c.via==='quick'?quickProvider:providers[c.platform];
  const open=id=>brands.workspace(id)??fail('This brand does not exist.',404);
  const account=(ws,id)=>ws.row.payload.accounts.find(a=>a.id===id)??fail('Account no longer exists.',409);
  const connectionFor=(data,a)=>Object.hasOwn(data.connections,a.id)&&data.connections[a.id].platform===a.platform?data.connections[a.id]:null;
@@ -400,14 +450,14 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
   const ws=open(brand),data=load(ws),connections={},log={};
   for(const a of ws.row.payload.accounts){
    const c=connectionFor(data,a);
-   if(!c)continue;
+   if(!c||c.via==='quick'&&!quickKey())continue;
    const expired=Boolean(c.expires&&c.expires<=now());
-   connections[a.id]={platform:c.platform,name:providers[c.platform].label(c)+(expired?' (sign-in expired)':''),auto:c.auto,...(expired&&{expired})};
+   connections[a.id]={platform:c.platform,name:providerOf(c).label(c)+(expired?' (sign-in expired)':''),auto:c.auto,...(c.via&&{via:c.via}),...(expired&&{expired})};
   }
   // A claim still marked as sending after a restart has no known result.
   for(const [key,entry] of Object.entries(data.log))log[key]=entry.status==='sending'&&!sending.has(brand+'|'+key)?{...entry,status:'uncertain',detail:'The app stopped while posting. Check there before posting again.'}:entry;
   const failed=Object.fromEntries([...problems].filter(([k])=>k.startsWith(brand+'|')).map(([k,v])=>[k.slice(brand.length+1),v]));
-  return {connections,log,apps:Object.keys(readApps()),problems:failed};
+  return {connections,log,apps:[...new Set([...Object.keys(readApps()),...Object.keys(builtIn())])],problems:failed};
  }
  function connect(brand,id,fields){
   const ws=open(brand),a=account(ws,id);
@@ -430,13 +480,14 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
    catch(e){if(e.code===400)throw e;fail('That server could not be reached or refused. Check its name.')}
   }else{
    const clientId=String(fields?.clientId??'').trim(),clientSecret=String(fields?.clientSecret??'').trim();
-   app=clientId||clientSecret?{clientId,clientSecret}:unseal(readApps()[appOf[platform]],null);
+   app=clientId||clientSecret?{clientId,clientSecret}:unseal(readApps()[appOf[platform]],null)??builtIn()[appOf[platform]];
    if(!app)fail('Enter the keys from your '+platform+' developer app.');
    if(!signIn.id.test(app.clientId))fail('Enter the Client ID from your '+platform+' developer app.');
    if(!/^[\w.=+\/-]{8,200}$/.test(app.clientSecret))fail('Enter the Client Secret from your developer app.');
   }
   problems.delete(brand+'|'+id);
-  return signIn.authorize({...app,redirect},remember({...app,brand,id,platform,redirect}));
+  const verifier=randomBytes(32).toString('base64url');
+  return signIn.authorize({...app,redirect,verifier},remember({...app,brand,id,platform,redirect,verifier}));
  }
  function remember(s){
   for(const [key,old] of signIns)if(old.until<now())signIns.delete(key);
@@ -451,7 +502,7 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
    if(!s.found){
     if(error||!code)fail(s.platform+' sign-in was cancelled or refused.');
     // Keys are kept once the platform has accepted them, also when no Page was found.
-    const keep=()=>{if(appOf[s.platform])saveApp(appOf[s.platform],{clientId:s.clientId,clientSecret:s.clientSecret})};
+    const keep=()=>{if(appOf[s.platform]&&builtIn()[appOf[s.platform]]?.clientId!==s.clientId)saveApp(appOf[s.platform],{clientId:s.clientId,clientSecret:s.clientSecret})};
     try{found=await providers[s.platform].signIn.finish(code,s,{fetcher,wait,now,name:s.platform});keep()}
     catch(e){if(e.code===400){keep();throw e}fail(s.platform+' did not complete the sign-in. Check the keys and the return address.')}
     if(Array.isArray(found)&&found.length>1)return {state:remember({...s,found}),choices:found.map(c=>c.name)};
@@ -465,8 +516,74 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
    store(ws,data);
   }catch(e){problems.set(s.brand+'|'+s.id,e.code?e.message:'Sign-in failed. Press Connect again.');throw e}
  }
+ // One press through Upload-Post. The key is checked and kept the first time.
+ const ask=(path,key,options={})=>call({fetcher,wait,now,name:'Upload-Post'},QUICK+path,{...options,headers:{...quickAuth(key),...options.headers}});
+ const tell=(path,key,body)=>ask(path,key,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+ const slot=(profile,platform)=>{const s=profile?.social_accounts?.[quick[platform].key];return s&&(typeof s==='string'||!s.reauth_required)?s:null};
+ async function startQuick(brand,id,entered,redirectBase){
+  const {platform}=account(open(brand),id);
+  if(!Object.hasOwn(quick,platform))fail('Quick sign-in is not offered for '+platform+'.');
+  const key=String(entered??'').trim()||quickKey();
+  if(!key)fail('Paste your Upload-Post API key first.');
+  if(!/^[\x21-\x7e]{16,2000}$/.test(key))fail('That does not look like an Upload-Post API key.');
+  const plain=e=>{if(e.code===400||e.code===409)throw e;fail([401,403].includes(e.http)?'Upload-Post did not accept the key. Copy it again.':e.message,409)};
+  let profiles;
+  try{profiles=(await ask('uploadposts/users',key)).data?.profiles??[]}catch(e){plain(e)}
+  if(entered)saveApp('quick',{key});
+  // Profiles already holding this platform for another account in this app are left alone.
+  const taken=new Set();
+  for(const {id:b} of brands.list()){const ws=open(b),data=load(ws);for(const [other,c] of Object.entries(data.connections))if(c.via==='quick'&&c.platform===platform&&!(b===brand&&other===id)&&ws.row.payload.accounts.some(a=>a.id===other))taken.add(c.profile)}
+  const mine=profiles.filter(p=>/^content-os-\d+$/.test(p.username)&&!taken.has(p.username));
+  let profile=mine.find(p=>!slot(p,platform))??mine[0];
+  try{
+   if(!profile){
+    let n=1;while(profiles.some(p=>p.username==='content-os-'+n)||taken.has('content-os-'+n))n++;
+    try{profile=(await tell('uploadposts/users',key,{username:'content-os-'+n})).data?.profile}
+    catch(e){if([400,402,403,409,429].includes(e.http))fail('Your Upload-Post plan has no profile left. One profile holds one '+platform+' account; the free plan has two profiles.',409);throw e}
+    if(!profile?.username)fail('Upload-Post did not make a profile. Try again.',409);
+   }
+   const state=remember({quick:true,brand,id,platform,profile:profile.username,before:JSON.stringify(slot(profile,platform))});
+   const begin=body=>tell('uploadposts/oauth/'+quick[platform].key+'/start',key,{profile:profile.username,...body});
+   // If it will not return to an address on this computer, the app finds out by asking (checkQuick).
+   const {data}=await begin({redirect_url:redirectBase+'/quick?state='+state}).catch(e=>{if(e.http!==400)throw e;return begin({})});
+   let page=null;try{page=new URL(data?.authorize_url)}catch{}
+   if(page?.protocol!=='https:')fail('Upload-Post did not give a sign-in page. Try again.',409);
+   problems.delete(brand+'|'+id);return page.href;
+  }catch(e){plain(e)}
+ }
+ async function settleQuick(state,returned){
+  const s=signIns.get(state);if(!s?.quick||s.until<now())fail('This sign-in link is old or was already used. Press Connect again.');
+  const key=quickKey();if(!key)fail('The Upload-Post key was removed. Press Connect again.');
+  const found=slot((await ask('uploadposts/users/'+s.profile,key)).data?.profile,s.platform);
+  // Without word from the browser, only a changed account proves that the sign-in happened.
+  if(!found||(!returned&&JSON.stringify(found)===s.before)){if(returned)fail(s.platform+' is not connected yet. Press Connect again.');return false}
+  signIns.delete(state);
+  const ws=open(s.brand);
+  if(account(ws,s.id).platform!==s.platform)fail('The account changed. Press Connect again.',409);
+  const data=load(ws),name=typeof found==='string'?found:found.display_name||found.handle||found.username||s.platform;
+  data.connections[s.id]={via:'quick',profile:s.profile,name:String(name).slice(0,100),platform:s.platform,auto:false,autoSince:null};
+  store(ws,data);return true;
+ }
+ async function finishQuick({state,connect_status:status}){
+  const s=signIns.get(state);
+  try{
+   if(s&&status!=='success'){signIns.delete(state);fail(s.platform+(status==='cancelled'?' sign-in was cancelled.':' sign-in did not work. Try again.'))}
+   await settleQuick(state,true);
+  }catch(e){if(s)problems.set(s.brand+'|'+s.id,e.code===400?e.message:'Sign-in failed. Press Connect again.');throw e}
+ }
+ async function checkQuick(brand,id){
+  const state=[...signIns].filter(([,s])=>s.quick&&s.brand===brand&&s.id===id).at(-1)?.[0];
+  if(state)await settleQuick(state,false).catch(()=>{});
+  return view(brand);
+ }
+ function forgetQuick(brand){saveApp('quick',null);return view(brand)}
  function forgetApp(brand,id){const name=appOf[account(open(brand),id).platform];if(name)saveApp(name,null);return view(brand)}
- function disconnect(brand,id){const ws=open(brand),data=load(ws);delete data.connections[id];store(ws,data);return view(brand)}
+ function disconnect(brand,id){
+  const ws=open(brand),data=load(ws),c=data.connections[id],key=quickKey();
+  // Frees the place there too. If it cannot be reached, the next sign-in replaces it.
+  if(c?.via==='quick'&&key)ask('uploadposts/users/social',key,{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({profile_username:c.profile,social_platform:quick[c.platform].key})}).catch(()=>{});
+  delete data.connections[id];store(ws,data);return view(brand);
+ }
  function setAuto(brand,id,on){
   const ws=open(brand),data=load(ws),c=connectionFor(data,account(ws,id));
   if(!c)fail('Connect this account first.',409);
@@ -482,6 +599,7 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
  async function send(brand,{plan:planId,account:accountId,again=false,auto=false}){
   const ws=open(brand),state=ws.row.payload,a=account(ws,accountId),data=load(ws),c=connectionFor(data,a);
   if(!c)fail('Connect this account in Settings first.',409);
+  if(c.via==='quick'&&!quickKey())fail('The Upload-Post key was removed. Connect this account again.',409);
   if(c.expires&&c.expires<=now())fail('The sign-in expired. Connect this account again in Settings.',409);
   const plan=state.plans.find(p=>p.id===planId),target=plan?.targets.find(t=>t.account===accountId);
   if(!target||target.posted||!(auto?['approved']:['approved','planned']).includes(plan.status))fail('This post is not waiting to be posted.',409);
@@ -494,7 +612,7 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
   // By itself the app sends once. After a definite failure it tries again only when the time was changed.
   if(prior&&auto&&(prior.status!=='failed'||prior.due===due))fail('Already tried.',409);
   if(prior&&!auto&&prior.status!=='failed'&&!again)fail('It is not known whether this was posted. Check there first.',409);
-  const provider=providers[c.platform],r=state.library.find(x=>x.id===target.reference);
+  const provider=providerOf(c),r=state.library.find(x=>x.id===target.reference);
   const finish=(status,detail,url='')=>{
    const latest=load(ws);latest.log[key]={status,at:now(),due,account:accountId,...(detail&&{detail}),...(url&&{url})};store(ws,latest);return latest.log[key];
   };
@@ -507,7 +625,7 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
     return {name:m.name,type:mediaTypes[m.id.split('.').pop()],size:fs.statSync(file).size,bytes:()=>fs.readFileSync(file)};
    });
    if(!text.trim()&&!files.length)fail('This post has nothing to send.');
-   const wrong=provider.problem({text,files});if(wrong)fail(wrong);
+   const wrong=provider.problem({text,files},c.platform);if(wrong)fail(wrong);
   }catch(e){
    // Nothing was sent. An automatic post records why, so the reason is on screen.
    if(auto)finish('failed',e.message);
@@ -517,7 +635,7 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
   try{
    finish('sending');
    let url;
-   try{url=await provider.send(c,{text,files,key},{fetcher,wait,now,name:c.platform})}
+   try{url=await provider.send(c,{text,files,key},{fetcher,wait,now,name:c.platform},c.via&&quickKey())}
    catch(e){return finish(e.status??'uncertain',e.status?e.message:'Something went wrong while posting. Check there before posting again.')}
    const link=url.startsWith('https://')&&url.length<=500?url:'';
    const result=finish('sent','',link);
@@ -542,5 +660,5 @@ export function createPosting({brands,fetcher=safeFetch,now=Date.now,wait=ms=>ne
    }
   }finally{ticking=false}
  }
- return {protect,view,connect,startSignIn,finishSignIn,forgetApp,disconnect,setAuto,autoOff,send,tick};
+ return {protect,view,connect,startSignIn,finishSignIn,startQuick,finishQuick,checkQuick,forgetQuick,forgetApp,disconnect,setAuto,autoOff,send,tick};
 }

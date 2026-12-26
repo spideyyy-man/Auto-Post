@@ -8,7 +8,7 @@ const reply=(status,state,detail,extra)=>({status,body:{state,detail,...extra}})
 export const parseAllowlist=value=>new Set(String(value||'').split(',').map(x=>x.trim()).filter(x=>/^[1-9]\d{6,14}$/.test(x)));
 
 // Records survive restarts so a repeated key cannot send twice. A damaged file throws: refusing to start is safer than resending.
-// shortcut: one JSON file, never pruned; move to SQLite if this ever holds more than a few thousand records.
+// shortcut: one JSON file, records kept for 60 days; move to SQLite if this ever holds more than a few thousand.
 export function fileStore(file){
  let data={};
  try{data=JSON.parse(fs.readFileSync(file,'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
@@ -18,21 +18,23 @@ export function fileStore(file){
   values:()=>records.values(),
   set(key,record){
    records.set(key,record);
+   for(const [old,r] of records)if(r.at<record.at-60*86400000)records.delete(old);
    fs.writeFileSync(file+'.tmp',JSON.stringify(Object.fromEntries(records)),{mode:0o600});
    fs.renameSync(file+'.tmp',file);
   }
  };
 }
 
-// 'self', a phone number or a group id, as the address WhatsApp uses.
+// 'self', a phone number, a hidden number (@lid) or a group id, as the address WhatsApp uses.
 export function jidOf(to,self){
  if(to==='self')return self||'';
- return /^\d{5,30}(-\d+)?@g\.us$/.test(to)?to:/^[1-9]\d{6,14}$/.test(to)?to+'@s.whatsapp.net':'';
+ return /^\d{5,30}(-\d+)?@g\.us$|^\d{5,20}@lid$/.test(to)?to:/^[1-9]\d{6,14}$/.test(to)?to+'@s.whatsapp.net':'';
 }
 
 // sock: a Baileys socket (status, sendMessage, self). store: get/set/values. allowlist: a Set, or 'any' when the
 // caller confirms each recipient with the user. total caps all recipients together, so this cannot mass message.
-export function createSender({sock,allowlist,store=new Map(),limit=5,total=20,windowMs=3600000,now=Date.now,timeoutMs=10000}){
+// known(to): this person wrote in the last day. A conversation gets more room than a message out of the blue.
+export function createSender({sock,allowlist,store=new Map(),known=()=>false,limit=5,total=20,windowMs=3600000,now=Date.now,timeoutMs=10000}){
  return async function send({to,text,key}){
   if(typeof key!=='string'||!/^[\w-]{8,100}$/.test(key))return reply(400,'blocked','An Idempotency-Key header of 8 to 100 characters is required.');
   if(typeof to!=='string'||typeof text!=='string'||!text.trim()||text.length>3000)return reply(400,'blocked','Send {to,text} with up to 3000 characters.');
@@ -47,17 +49,17 @@ export function createSender({sock,allowlist,store=new Map(),limit=5,total=20,wi
   const at=now();
   const jid=jidOf(to,sock.self);
   if(!jid)return reply(400,'blocked','That is not a number or group.');
-  const recent=[...store.values()].filter(r=>at-r.at<windowMs);
-  if(recent.filter(r=>r.to===to).length>=limit)return reply(429,'blocked','Rate limit for this recipient reached.');
-  if(recent.length>=total)return reply(429,'blocked','Hourly message limit reached.');
+  const chat=known(to),recent=[...store.values()].filter(r=>at-r.at<windowMs&&Boolean(r.chat)===chat);
+  if(recent.filter(r=>r.to===to).length>=limit*(chat?12:1))return reply(429,'blocked','Rate limit for this recipient reached.');
+  if(recent.length>=total*(chat?15:1))return reply(429,'blocked','Hourly message limit reached.');
   // Written before sending: a crash or timeout leaves the key uncertain.
-  store.set(key,{hash,to,at,state:'uncertain'});
+  store.set(key,{hash,to,at,...(chat&&{chat}),state:'uncertain'});
   let timer;
   try{
    const sent=await Promise.race([sock.sendMessage(jid,{text}),new Promise((_,reject)=>{timer=setTimeout(reject,timeoutMs);})]);
    const messageId=sent?.key?.id;
    if(messageId){
-    store.set(key,{hash,to,at,state:'accepted',messageId});
+    store.set(key,{hash,to,at,...(chat&&{chat}),state:'accepted',messageId});
     return reply(200,'accepted','Handed to WhatsApp; delivery is not verified.',{messageId});
    }
   }catch{}finally{clearTimeout(timer);}
@@ -74,14 +76,14 @@ export function createHandler({token,send,routes={}}){
   try{
    // Equal-length digests keep the comparison constant-time for any header.
    if(!crypto.timingSafeEqual(digest(String(req.headers.authorization||'')),expected))out=reply(401,'blocked','Unauthorized.');
-   else if(Object.hasOwn(routes,req.method+' '+req.url))out={status:200,body:await routes[req.method+' '+req.url]()};
-   else if(req.method!=='POST'||req.url!=='/send')out=reply(404,'blocked','Not found.');
    else{
-    let size=0;const chunks=[];
-    for await(const chunk of req){size+=chunk.length;if(size>16384)break;chunks.push(chunk);}
-    let body;
-    try{body=size<=16384?JSON.parse(Buffer.concat(chunks).toString('utf8')):null;}catch{}
-    out=body&&typeof body==='object'?await send({to:body.to,text:body.text,key:req.headers['idempotency-key']}):reply(400,'blocked','Invalid or oversized JSON.');
+    const route=Object.hasOwn(routes,req.method+' '+req.url)&&routes[req.method+' '+req.url];
+    let size=0,body;const chunks=[];
+    for await(const chunk of req){size+=chunk.length;if(size>131072)break;chunks.push(chunk);}
+    try{body=size<=131072?JSON.parse(Buffer.concat(chunks).toString('utf8')):null;}catch{}
+    if(route)try{out={status:200,body:await route(body)}}catch(e){if(!e.code||typeof e.code!=='number')throw e;out=reply(e.code,'blocked',e.message)}
+    else if(req.method!=='POST'||req.url!=='/send')out=reply(404,'blocked','Not found.');
+    else out=body&&typeof body==='object'?await send({to:body.to,text:body.text,key:req.headers['idempotency-key']}):reply(400,'blocked','Invalid or oversized JSON.');
    }
   }catch{out=reply(500,'uncertain','Internal error.');}
   res.writeHead(out.status,{'content-type':'application/json'});

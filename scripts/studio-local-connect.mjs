@@ -165,10 +165,10 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
   return data;
  }
  async function whatsapp(){
-  const {reminders}=settingsOf();
-  if(!waUrl||!waToken)return {available:false,status:'unavailable',reminders};
+  const {reminders,chatLink=null}=settingsOf();
+  if(!waUrl||!waToken)return {available:false,status:'unavailable',reminders,chatLink};
   const s=await worker('/status').catch(()=>null);
-  return {available:!!s,status:s?.status??'unreachable',qr:s?.qr??'',me:s?.me??'',reminders};
+  return {available:!!s,status:s?.status??'unreachable',qr:s?.qr??'',me:s?.me??'',reminders,chatLink};
  }
  async function link(accept){
   if(accept!==true)fail('Accept the warning first.');
@@ -178,6 +178,18 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
  async function setReminders(on){
   if(typeof on!=='boolean')fail('Invalid setting.');
   writeJson(waFile,{...settingsOf(),reminders:on},0o600);return whatsapp();
+ }
+ // The number and first words of the "chat with us" link that goes on posts.
+ async function setChatLink(number,text){
+  number=String(number??'').replace(/[ ()+-]/g,'');
+  if(!/^[1-9]\d{6,14}$/.test(number))fail('Enter your number with its country code, such as 91 98765 43210.');
+  if(typeof text!=='string'||text.length>300)fail('The first message can have up to 300 characters.');
+  writeJson(waFile,{...settingsOf(),chatLink:{number,text:text.trim()}},0o600);return whatsapp();
+ }
+ async function inbox(body){
+  const r=await worker('/inbox',body);
+  if(r.state==='blocked')fail(r.detail,409);
+  return r;
  }
  const groups=async()=>({groups:(await worker('/groups')).groups??[]});
  // One post to one chat, after a confirmation that showed both.
@@ -242,5 +254,5 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
    const latest=settingsOf();latest.reminded[key]=now();writeJson(waFile,latest,0o600);
   }
  }
- return {protect,view,connect,signIn,disconnect,map,send,refresh,whatsapp,link,unlink,setReminders,groups,sendWhatsApp,remind,runSchedules,sendSteps};
+ return {protect,view,connect,signIn,disconnect,map,send,refresh,whatsapp,link,unlink,setReminders,setChatLink,inbox,groups,sendWhatsApp,remind,runSchedules,sendSteps};
 }

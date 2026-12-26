@@ -1,0 +1,263 @@
+// Chats and automatic replies. No Baileys import: messages come in through receive(), and leave through send().
+// Automation answers only people who wrote first, in one-to-one chats, and stops when they say stop,
+// when the user answers by hand, or when it would keep talking to another machine.
+import {randomUUID} from 'node:crypto';
+
+const HOUR=3600000,DAY=24*HOUR,KEEP=100,CHATS=300;
+const fail=(message,code=400)=>{throw Object.assign(Error(message),{code})};
+const stopWords=/^\W*(stop|unsubscribe|opt ?out)\W*$/i,startWords=/^\W*(start|resume)\W*$/i;
+
+const words=(v,max,what)=>{if(typeof v!=='string'||!v.trim()||v.trim().length>max)fail(what+' needs 1 to '+max+' characters.');return v.trim()};
+export function webhookAddress(value){
+ let u=null;try{u=new URL(value)}catch{}
+ if(!u||u.username||u.password||!(u.protocol==='https:'||(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname))))fail('Enter the webhook address from n8n. It starts with https://, or http://localhost on this computer.');
+ return u.href;
+}
+const steps={
+ say:s=>({text:words(s.text,2000,'The message')}),
+ ask(s){
+  const options=(Array.isArray(s.options)?s.options:[]).map(o=>{
+   const then=o?.then??'next';if(!['next','stop','person'].includes(then))fail('Choose what an answer does.');
+   return {label:words(o?.label,60,'An answer'),reply:typeof o?.reply==='string'?o.reply.trim().slice(0,2000):'',then};
+  });
+  if(options.length===1||options.length>9)fail('Give 2 to 9 answers, or none to let them type anything.');
+  const save=typeof s.save==='string'?s.save.trim():'';if(save&&!/^[\p{L}\p{N} _-]{1,30}$/u.test(save))fail('Use letters and numbers for the name of a saved answer.');
+  return {text:words(s.text,2000,'The question'),options,save};
+ },
+ wait:s=>{const minutes=Number(s.minutes);if(!Number.isInteger(minutes)||minutes<1||minutes>1440)fail('A wait is 1 to 1440 minutes.');return {minutes}},
+ webhook:s=>({url:webhookAddress(s.url)}),
+ person:()=>({})
+};
+export function validateFlow(f){
+ const kind=f?.trigger?.kind;
+ if(!['words','new','any'].includes(kind))fail('Choose what starts the automation.');
+ const list=kind==='words'?[...new Set((Array.isArray(f.trigger.words)?f.trigger.words:[]).map(w=>String(w).trim().toLowerCase()).filter(Boolean))]:[];
+ if(kind==='words'&&(!list.length||list.length>20||list.some(w=>w.length>60)))fail('Enter 1 to 20 words that start it.');
+ if(!Array.isArray(f.steps)||!f.steps.length||f.steps.length>20)fail('An automation needs 1 to 20 steps.');
+ return {name:words(f.name,60,'The name'),trigger:{kind,...(list.length&&{words:list})},steps:f.steps.map(s=>{
+  if(!Object.hasOwn(steps,s?.type))fail('Unknown step.');
+  return {type:s.type,...steps[s.type](s)};
+ })};
+}
+// Whole words only, so "hi" does not start on "this".
+const said=(text,word)=>new RegExp('(^|[^\\p{L}\\p{N}])'+word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^\\p{L}\\p{N}])','iu').test(text);
+
+// The readable part of a WhatsApp message, or '' when there is none (reactions, receipts).
+export function textOf(message){
+ for(let depth=0;message&&depth<4;depth++){
+  const inner=(message.ephemeralMessage??message.viewOnceMessage??message.viewOnceMessageV2??message.documentWithCaptionMessage)?.message;
+  if(!inner)break;message=inner;
+ }
+ if(!message)return '';
+ const text=message.conversation||message.extendedTextMessage?.text||message.buttonsResponseMessage?.selectedDisplayText||message.listResponseMessage?.title;
+ if(text)return String(text).slice(0,4000);
+ for(const [key,name] of [['imageMessage','Photo'],['videoMessage','Video'],['audioMessage','Voice message'],['documentMessage','Document'],['stickerMessage','Sticker'],['locationMessage','Location'],['contactMessage','Contact']])
+  if(message[key])return ('['+name+'] '+(message[key].caption||'')).trim().slice(0,4000);
+ return '';
+}
+const digits=jid=>/^(\d{5,20})(:\d+)?@s\.whatsapp\.net$/.exec(jid??'')?.[1]??'';
+// WhatsApp may hide the number behind an @lid address; phoneOf knows the pairs seen so far.
+export function entryOf(m,phoneOf=()=>''){
+ const jid=m?.key?.remoteJid??'';
+ if(!/@(s\.whatsapp\.net|lid)$/.test(jid)||!m.key.id)return null;
+ const text=textOf(m.message);if(!text)return null;
+ const lid=jid.replace(/:\d+@/,'@');
+ return {chat:digits(jid)||digits(m.key.remoteJidAlt)||phoneOf(lid)||lid,...(lid.endsWith('@lid')&&{lid}),id:m.key.id,me:Boolean(m.key.fromMe),text,at:Number(m.messageTimestamp)*1000||Date.now(),name:m.key.fromMe?'':String(m.pushName||'').slice(0,80)};
+}
+
+export function createInbox({read=()=>null,write=()=>{},send,fetcher=fetch,now=Date.now,pause=ms=>new Promise(done=>setTimeout(done,ms))}){
+ const data={auto:false,flows:[],chats:{},names:{},phones:{},...read()};
+ // A conversation cut off in the middle of a reply by a closed app cannot go on; the next message starts afresh.
+ for(const c of Object.values(data.chats))if(c.run&&!c.run.asking&&!c.run.until)c.run=null;
+ const busy=new Set(),leaving=new Map();let timer=null;
+ const flush=()=>{clearTimeout(timer);timer=null;write(data)};
+ // Bursts, such as the first sync, become one write.
+ const save=()=>{timer??=setTimeout(flush,1000)};
+ const phoneOf=lid=>data.phones[lid]??'';
+ const chatOf=id=>Object.hasOwn(data.chats,id)?data.chats[id]:fail('This chat is no longer here.',404);
+ const nameOf=chat=>data.names[chat.id]||chat.name||(/^\d+$/.test(chat.id)?'+'+chat.id:'Unknown number');
+ function open(id){
+  if(!Object.hasOwn(data.chats,id)){
+   data.chats[id]={id,name:'',messages:[],unread:0,at:now(),details:{},ran:{},autoAt:[]};
+   const all=Object.values(data.chats);
+   if(all.length>CHATS)delete data.chats[all.sort((a,b)=>a.at-b.at)[0].id];
+  }
+  return data.chats[id];
+ }
+ function add(chat,entry){
+  if(chat.messages.some(m=>m.id===entry.id))return false;
+  chat.messages.push(entry);chat.messages.sort((a,b)=>a.at-b.at);chat.messages.splice(0,chat.messages.length-KEEP);
+  chat.at=Math.max(chat.messages.at(-1).at,entry.at);return true;
+ }
+ const hand=(chat,why)=>{chat.run=null;chat.needs=why;chat.pausedUntil=now()+12*HOUR;save()};
+
+ // One message out. The chat shows it only when WhatsApp took it.
+ async function post(chat,text,auto,key=randomUUID()){
+  const out=leaving.get(chat.id)??new Set();leaving.set(chat.id,out);out.add(text);
+  try{
+   const {body}=await send({to:chat.id,text,key});
+   if(body.state==='accepted'&&!body.duplicate){add(chat,{id:body.messageId,me:true,text,at:now(),...(auto&&{auto:true})});save()}
+   return body;
+  }finally{out.delete(text)}
+ }
+ async function say(chat,text){
+  chat.autoAt=chat.autoAt.filter(at=>at>now()-600000);
+  // Two machines answering each other would never stop.
+  if(chat.autoAt.length>=12){hand(chat,'Automation stopped: too many replies in ten minutes.');return false}
+  chat.autoAt.push(now());
+  const run=chat.run;
+  await pause(900);
+  // Only this conversation's own run may speak: the user may have answered meanwhile.
+  if(run&&chat.run!==run)return false;
+  const result=await post(chat,text.replace(/\{([\p{L}\p{N} _-]{1,30})\}/gu,(all,k)=>k==='name'?(chat.name||'there'):chat.details[k]??all),true);
+  if(result.state==='accepted')return !run||chat.run===run;
+  hand(chat,'An automatic reply was not sent. '+result.detail);return false;
+ }
+ const question=s=>s.text+(s.options.length?'\n\n'+s.options.map((o,i)=>(i+1)+'. '+o.label).join('\n'):'');
+ async function advance(chat){
+  if(busy.has(chat.id))return;busy.add(chat.id);
+  try{
+   while(chat.run&&!chat.run.asking){
+    const run=chat.run,s=run.steps[run.i];
+    if(!s){chat.run=null;break}
+    if(s.type==='say'){if(!await say(chat,s.text))break}
+    else if(s.type==='ask'){if(await say(chat,question(s))){run.asking=now();run.tries=0}break}
+    else if(s.type==='wait'){run.until??=now()+s.minutes*60000;if(now()<run.until)break;delete run.until}
+    else if(s.type==='person'){hand(chat,'Asked for a person.');break}
+    else{
+     let answer=null;
+     try{
+      const r=await fetcher(s.url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(60000),headers:{'content-type':'application/json'},body:JSON.stringify({from:chat.id,name:chat.name,message:[...chat.messages].reverse().find(m=>!m.me)?.text??'',answers:chat.details,automation:run.name})});
+      if(r.ok)answer=[await r.json().catch(()=>({}))].flat()[0]??{};
+     }catch{}
+     if(chat.run!==run)break;
+     if(!answer){hand(chat,'n8n did not answer.');break}
+     const text=answer.reply??answer.output;
+     if(typeof text==='string'&&text.trim()&&!await say(chat,text.trim().slice(0,3000)))break;
+    }
+    run.i++;
+   }
+  }finally{busy.delete(chat.id);save()}
+ }
+ async function answered(chat,text){
+  // Not asking while it replies, so a second quick answer is not taken twice.
+  const run=chat.run,asked=run.asking,s=run.steps[run.i];delete run.asking;
+  const plain=text.trim().toLowerCase();
+  const pick=s.options.length?s.options[Number(plain.replace(/\D+$/,''))-1]??s.options.find(o=>o.label.toLowerCase()===plain)??s.options.find(o=>said(text,o.label)):null;
+  if(s.options.length&&!pick){
+   if(++run.tries>2)return hand(chat,'Did not choose an answer.');
+   if(await say(chat,'Please reply with a number from 1 to '+s.options.length+'.'))run.asking=asked;
+   return;
+  }
+  if(s.save)chat.details[s.save]=(pick?.label??text).slice(0,300);
+  if(pick?.reply&&!await say(chat,pick.reply))return;
+  if(chat.run!==run)return;
+  if(pick?.then==='person')return hand(chat,'Asked for a person.');
+  if(pick?.then==='stop'){chat.run=null;return}
+  run.i++;await advance(chat);
+ }
+ function start(chat,text,fresh){
+  const on=data.flows.filter(f=>f.on),of=kind=>on.filter(f=>f.trigger.kind===kind);
+  const flow=of('words').find(f=>f.trigger.words.some(w=>said(text,w)))??(fresh?of('new')[0]:null)??of('any').find(f=>!(chat.ran[f.id]>now()-DAY));
+  if(!flow)return;
+  chat.ran[flow.id]=now();chat.run={flow:flow.id,name:flow.name,steps:structuredClone(flow.steps),i:0};
+ }
+ // live is false for messages from before this moment: those are never answered. fresh ones, written while
+ // the app was closed, still count as unread and can still say stop; the first sync is only shown.
+ async function receive(entry,live,fresh=live){
+  if(!entry)return;
+  if(entry.lid&&/^\d+$/.test(entry.chat)){
+   data.phones[entry.lid]=entry.chat;
+   const hidden=data.chats[entry.lid];
+   if(hidden&&!data.chats[entry.chat]){data.chats[entry.chat]={...hidden,id:entry.chat};delete data.chats[entry.lid]}
+  }
+  // The copy WhatsApp returns of what this app is sending.
+  if(entry.me&&leaving.get(entry.chat)?.has(entry.text))return;
+  const known=Object.hasOwn(data.chats,entry.chat)&&data.chats[entry.chat].messages.length>0,chat=open(entry.chat);
+  if(entry.name)chat.name=entry.name;
+  if(!add(chat,{id:entry.id,me:entry.me,text:entry.text,at:entry.at}))return;
+  save();
+  if(!fresh)return;
+  live&&=entry.at>=now()-300000;
+  if(entry.me){chat.run=null;chat.needs='';chat.unread=0;chat.pausedUntil=Math.max(chat.pausedUntil??0,entry.at+12*HOUR);return}
+  chat.unread++;
+  if(stopWords.test(entry.text)){
+   const had=chat.run||chat.autoAt.length;chat.run=null;chat.stopped=true;
+   if(had&&data.auto&&live)await post(chat,'You will not get automatic messages here any more. Send START to turn them on again.',true);
+   return;
+  }
+  if(chat.stopped&&startWords.test(entry.text)){chat.stopped=false;return}
+  if(!live||!data.auto||chat.stopped||chat.pausedUntil>now())return;
+  // An unanswered question is dropped after a day.
+  if(chat.run?.asking<now()-DAY)chat.run=null;
+  if(chat.run?.asking){
+   return void await answered(chat,entry.text);
+  }
+  if(chat.run)return;
+  start(chat,entry.text,!known);await advance(chat);
+ }
+ // Continues after waits, also those that ended while the app was closed.
+ const tick=()=>data.auto?Promise.all(Object.values(data.chats).filter(c=>c.run?.until&&c.run.until<=now()).map(advance)):null;
+ function learn(contacts){
+  for(const c of contacts??[]){
+   const lid=[c?.lid,c?.id].find(x=>/@lid$/.test(x??'')),phone=digits(c?.phoneNumber)||digits(c?.id);
+   if(lid&&phone)data.phones[lid]=phone;
+   const id=phone||lid&&phoneOf(lid);if(id&&c.name)data.names[id]=String(c.name).slice(0,80);
+   if(id&&c.notify&&data.chats[id]&&!data.chats[id].name)data.chats[id].name=String(c.notify).slice(0,80);
+  }
+  save();
+ }
+ const wrote=id=>Boolean(data.chats[id]?.messages.some(m=>!m.me&&m.at>now()-DAY));
+ const summary=c=>({id:c.id,name:nameOf(c),at:c.at,unread:c.unread,last:c.messages.at(-1)?.text.slice(0,120)??'',me:c.messages.at(-1)?.me??false,needs:c.needs||'',stopped:Boolean(c.stopped),paused:c.pausedUntil>now(),running:c.run?.name??'',details:c.details});
+ const view=()=>({auto:data.auto,flows:data.flows,chats:Object.values(data.chats).sort((a,b)=>b.at-a.at).map(summary)});
+ const whole=c=>({...summary(c),messages:c.messages});
+ const flowOf=id=>data.flows.find(f=>f.id===id)??fail('This automation no longer exists.',404);
+ const actions={
+  view:()=>view(),
+  chat({id}){const c=chatOf(id);if(c.unread){c.unread=0;save()}return {chat:whole(c)}},
+  contacts:()=>({contacts:Object.entries(data.names).map(([id,name])=>({id,name})).sort((a,b)=>a.name.localeCompare(b.name)).slice(0,2000)}),
+  async send({id,text,key}){
+   const to=String(id??'').trim().replace(/^\+/,'').replace(/(?<=\d)[ ()-]+(?=\d)/g,'');
+   if(!/^([1-9]\d{6,14}|\d{5,20}@lid)$/.test(to))fail('Enter the number with its country code, such as 91 98765 43210.');
+   text=words(text,3000,'The message');
+   const had=Object.hasOwn(data.chats,to),c=open(to),r=await post(c,text,false,key);
+   if(r.state!=='accepted'){if(!had)delete data.chats[to];fail(r.detail,409)}
+   // Answering by hand takes the chat over from the automation.
+   c.run=null;c.needs='';c.unread=0;c.pausedUntil=now()+12*HOUR;save();return {chat:whole(c)};
+  },
+  resume({id}){const c=chatOf(id);c.pausedUntil=0;c.needs='';save();return {chat:whole(c)}},
+  pause({id}){const c=chatOf(id);c.run=null;c.pausedUntil=now()+12*HOUR;save();return {chat:whole(c)}},
+  auto({on}){if(typeof on!=='boolean')fail('Invalid setting.');data.auto=on;if(!on)for(const c of Object.values(data.chats))c.run=null;flush();return view()},
+  'save-flow'({id,flow}){
+   const clean=validateFlow(flow);
+   if(id)Object.assign(flowOf(id),clean);
+   else{if(data.flows.length>=30)fail('Up to 30 automations can be kept.');id=randomUUID();data.flows.push({id,on:false,...clean})}
+   flush();return {id,...view()};
+  },
+  'switch-flow'({id,on}){if(typeof on!=='boolean')fail('Invalid setting.');flowOf(id).on=on;if(!on)for(const c of Object.values(data.chats))if(c.run?.flow===id)c.run=null;flush();return view()},
+  'delete-flow'({id}){flowOf(id);data.flows=data.flows.filter(f=>f.id!==id);for(const c of Object.values(data.chats))if(c.run?.flow===id)c.run=null;flush();return view()},
+  try:({flow,messages})=>tryFlow(flow,messages)
+ };
+ return {receive,learn,tick,wrote,phoneOf,view,flush,
+  // Unlinking forgets the conversations; the automations stay.
+  forget(){Object.assign(data,{auto:false,chats:{},names:{},phones:{}});flush()},
+  async handle(body){if(!Object.hasOwn(actions,body?.action))fail('Unknown action.');return actions[body.action](body)}};
+}
+
+// The same engine with nothing connected: shows what an automation would answer. Waits pass at once.
+export async function tryFlow(flow,messages){
+ const clean=validateFlow(flow),lines=[];let clock=Date.now(),n=0;
+ if(!Array.isArray(messages)||messages.length>30||messages.some(m=>typeof m!=='string'||m.length>1000))fail('Too much text to try.');
+ const box=createInbox({read:()=>({auto:true,flows:[{id:'try',on:true,...clean}]}),now:()=>clock,pause:async()=>{},
+  fetcher:async()=>Response.json({reply:'(n8n answers here)'}),
+  send:async({text})=>{lines.push({me:true,text});return {body:{state:'accepted',messageId:'m'+n++}}}});
+ let state;
+ for(const text of messages){
+  lines.push({me:false,text});clock+=1000;
+  await box.receive({chat:'10000000000',id:'i'+n++,me:false,text,at:clock,name:'Asha'},true);
+  for(let i=0;i<20;i++){clock+=1441*60000;await box.tick();clock-=1441*60000}
+  state=box.view().chats[0];
+ }
+ box.flush();
+ return {lines,waiting:Boolean(state?.running),note:state?.needs??''};
+}

@@ -29,6 +29,7 @@ function setup(){
   if(url.includes('/public/v1/posts?'))return Response.json({posts});
   if(url.endsWith('/public/v1/posts'))return Response.json([{integration:'ch1',postId:'p1'}]);
   if(url.endsWith('/status'))return Response.json({status:waStatus,me:'919876543210'});
+  if(url.endsWith('/inbox'))return JSON.parse(options.body).action==='view'?Response.json({auto:false,flows:[],chats:[]}):Response.json({state:'blocked',detail:'Unknown action.'},{status:400});
   if(url.endsWith('/send')){messages.push(JSON.parse(options.body));return Response.json({state:'accepted',detail:'ok'})}
   throw Error('unexpected '+url);
  };
@@ -129,4 +130,12 @@ test('a hosted Postiz takes Instagram pictures, which the one on this computer c
   else await assert.rejects(connections.send('main',plan,account),/public web address/);
  }
  s.done();
+});
+test('the chat link is checked and kept, and the inbox passes answers and refusals on',async()=>{
+ const s=setup();
+ await assert.rejects(s.connections.setChatLink('12 34','Hi'),/country code/);
+ await s.connections.setChatLink('+91 98765-43210',' Hi! ');
+ assert.deepEqual((await s.make().whatsapp()).chatLink,{number:'919876543210',text:'Hi!'});
+ assert.deepEqual((await s.connections.inbox({action:'view'})).flows,[]);
+ await assert.rejects(s.connections.inbox({action:'x'}),/Unknown action/);s.done();
 });

@@ -3,6 +3,34 @@
 Start the app with `start-local.cmd` and open http://127.0.0.1:4600. Everything is kept in the `data` folder.
 The app has no password: anyone who can use this computer can use it.
 
+## Connecting accounts the quick way
+
+Press **Connect** beside a LinkedIn, Facebook, Instagram, YouTube, X, Threads or TikTok account. The sign-in goes through
+[Upload-Post](https://www.upload-post.com), whose approved apps ask for the permission, so you do not make a developer app. Paste its API key
+once; after that every account is one press. Posts and files sent this way pass through that service. Its free plan has 10 uploads a
+month, two profiles (one account of each platform in each) and one YouTube video every 30 days; TikTok needs a paid plan.
+
+The other ways are in the same window: an app of your own (below), or Postiz.
+
+**One press for everyone who installs your build:** create one Google client of type *Desktop app*, then save its two values as the GitHub
+repository secrets `COS_GOOGLE_CLIENT_ID` and `COS_GOOGLE_CLIENT_SECRET`. The next build carries them, and YouTube shows only
+"Sign in with Google". Until Google verifies the app, people see a warning and at most 100 can sign in. The other platforms do not
+allow their secret inside a program, so they are not built in.
+
+## WhatsApp
+
+**Chats** shows one-to-one chats from the linked number and sends messages. **New message** also works without linking: it opens WhatsApp
+with the text ready. **Chat link** makes a wa.me address; the post editor can put it on a post as the call to action.
+
+**Automations** answer people who write first. Build one from steps (send a message, ask a question, wait, send to n8n, hand over to me) and
+test it beside the editor; the trial sends nothing. Nothing is answered until the automation and **Answer automatically** are both on.
+They run only while the app is running, never in groups, stop when someone writes STOP, and pause for 12 hours in a chat you answer yourself.
+
+*Send to n8n* posts `{from, name, message, answers, automation}` to a Webhook node. Return `{"reply": "text"}` with a *Respond to
+Webhook* node and that text is sent.
+
+The last 100 messages of up to 300 chats are kept on this computer, encrypted in the desktop app. Unlinking deletes them.
+
 ## Facebook, Instagram and YouTube
 Built into the app: no Docker and no Postiz. Each needs your own developer app once; press **Connect** beside the
 account and the window lists the steps with links. The keys are kept on this computer (encrypted by the desktop app)

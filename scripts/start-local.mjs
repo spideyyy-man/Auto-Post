@@ -61,10 +61,10 @@ http.createServer(async(req,res)=>{
   const brand=String(req.headers['x-brand']||url.searchParams.get('brand')||'main'),current=serve(brand);
   if(!current)return json(404,{error:'This brand does not exist. Open the app again.'});
   // The platform sends the browser back here after sign-in. Only a state this server issued does anything.
-  if(/^\/oauth\/(linkedin|facebook|instagram|youtube|mastodon)$/.test(route)&&req.method==='GET'){
+  if(/^\/oauth\/(linkedin|facebook|instagram|youtube|mastodon|quick)$/.test(route)&&req.method==='GET'){
    let ok=true,message='Connected. You can close this tab and go back to Content OS.',pick='';
    try{
-    const more=await posting.finishSignIn(Object.fromEntries(url.searchParams));
+    const back=Object.fromEntries(url.searchParams),more=route==='/oauth/quick'?await posting.finishQuick(back):await posting.finishSignIn(back);
     if(more){message='Which one should this account post to?';pick=more.choices.map((name,i)=>'<a href="?state='+more.state+'&amp;choice='+i+'">'+escapeHtml(name)+'</a>').join('')}
    }catch(e){ok=false;message=e.code===400?e.message:'Sign-in failed. Press Connect again.'}
    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});return res.end(signInPage(ok,message,pick));
@@ -91,11 +91,14 @@ http.createServer(async(req,res)=>{
     if(req.method==='GET')return json(200,posting.view(brand));
     if(!own())return json(403,{error:'Refused.'});
     const b=body();
-    if(b.action==='connect'||b.action==='oauth-start'){
+    if(['connect','oauth-start','quick-start'].includes(b.action)){
      if(connections.view(brand).map[b.account])return json(409,{error:'This account posts through Postiz. Remove its Postiz channel first.'});
      if(b.action==='oauth-start')return json(200,{authorize:await posting.startSignIn(brand,b.account,b.fields,'http://localhost:'+port+'/oauth'),...posting.view(brand)});
+     if(b.action==='quick-start')return json(200,{authorize:await posting.startQuick(brand,b.account,b.key,'http://localhost:'+port+'/oauth'),...posting.view(brand)});
      return json(200,posting.connect(brand,b.account,b.fields));
     }
+    if(b.action==='quick-check')return json(200,await posting.checkQuick(brand,b.account));
+    if(b.action==='quick-forget')return json(200,posting.forgetQuick(brand));
     if(b.action==='forget-app')return json(200,posting.forgetApp(brand,b.account));
     if(b.action==='disconnect')return json(200,posting.disconnect(brand,b.account));
     if(b.action==='auto')return json(200,posting.setAuto(brand,b.account,b.on));
@@ -106,6 +109,12 @@ http.createServer(async(req,res)=>{
     return json(200,{result,...posting.view(brand)});
    }catch(e){const known=[400,404,409].includes(e.code);return json(known?e.code:400,{error:known?e.message:'Posting request failed.'})}
   }
+  // Chats and automatic replies. The worker holds them; the page only sees them through here.
+  if(route==='/api/inbox'){
+   if(!own())return json(403,{error:'Refused.'});
+   try{return json(200,await connections.inbox(body()))}
+   catch(e){const known=[400,404,409,502].includes(e.code);return json(known?e.code:400,{error:known?e.message:'Request failed.'})}
+  }
   if(route==='/api/postiz'||route==='/api/whatsapp'){
    const whatsapp=route==='/api/whatsapp';
    try{
@@ -115,7 +124,7 @@ http.createServer(async(req,res)=>{
     if(sends&&b.confirm!==true)return json(400,{error:'Confirm the send first.'});
     // The version proves the confirmation showed the current post.
     if(sends&&b.version!==ws.row.version)return json(409,{error:'Workspace changed. Check the post and try again.'});
-    const actions=whatsapp?{link:()=>connections.link(b.accept),unlink:connections.unlink,reminders:()=>connections.setReminders(b.on),groups:connections.groups,send:()=>connections.sendWhatsApp(brand,b)}
+    const actions=whatsapp?{link:()=>connections.link(b.accept),unlink:connections.unlink,reminders:()=>connections.setReminders(b.on),'chat-link':()=>connections.setChatLink(b.number,b.text),groups:connections.groups,send:()=>connections.sendWhatsApp(brand,b)}
      :{connect:()=>connections.connect(brand,b.key,b.server),signin:()=>connections.signIn(brand,b.integration),disconnect:()=>connections.disconnect(brand),map:()=>connections.map(brand,b.account,b.channel),refresh:()=>connections.refresh(brand),
        send:async()=>({result:await connections.send(brand,b.plan,b.account),...connections.view(brand)})};
     if(!Object.hasOwn(actions,b.action))return json(400,{error:'Unknown action.'});

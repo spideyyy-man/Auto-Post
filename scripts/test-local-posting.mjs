@@ -242,3 +242,75 @@ test('a large upload is given longer than a small one',()=>{
  assert.equal(sendTimeout(0),180000);
  assert.equal(sendTimeout(200*1048576),180000+2097152);
 });
+
+// A made-up Upload-Post: profiles, one sign-in page and background sending.
+function uploadPost(s,{users=[],limit=2}={}){
+ const seen=[];let state='completed',result={platform:'linkedin',success:true,post_url:'https://www.linkedin.com/feed/x'};
+ s.respond(async(url,o={})=>{
+  const path=url.replace('https://api.upload-post.com/api/',''),body=typeof o.body==='string'&&o.body.startsWith('{')?JSON.parse(o.body):o.body;
+  assert.ok(url.startsWith('https://api.upload-post.com/api/'),url);seen.push({path,method:o.method||'GET',body,key:new Headers(o.headers).get('authorization'),type:new Headers(o.headers).get('content-type')});
+  if(!seen.at(-1).key?.endsWith('good-key-0123456789'))return Response.json({success:false},{status:401});
+  if(path==='uploadposts/users'&&o.method==='POST'){if(users.length>=limit)return Response.json({success:false},{status:403});users.push({username:body.username,social_accounts:{}});return Response.json({profile:users.at(-1)},{status:201})}
+  if(path==='uploadposts/users')return Response.json({profiles:users});
+  if(path.startsWith('uploadposts/oauth/'))return Response.json({authorize_url:'https://www.linkedin.com/oauth?x=1'});
+  if(path==='uploadposts/users/social'){delete users.find(u=>u.username===body.profile_username).social_accounts[body.social_platform];return Response.json({success:true})}
+  if(path.startsWith('uploadposts/users/'))return Response.json({profile:users.find(u=>u.username===path.split('/').at(-1))});
+  if(path.startsWith('uploadposts/status'))return Response.json({status:state,results:[result]});
+  return Response.json({success:true,request_id:'req-12345'});
+ });
+ return {seen,users,later:v=>state=v,result:v=>result=v};
+}
+const KEY='good-key-0123456789',back='http://localhost:4600/oauth';
+test('quick sign-in keeps one key, connects after the return, sends once and disconnects',async()=>{
+ const s=setup('LinkedIn'),u=uploadPost(s);s.approve();
+ await assert.rejects(s.posting.startQuick('main',s.account,'',back),/Paste/);
+ await assert.rejects(s.posting.startQuick('main',s.account,'wrong-key-0123456789',back),/did not accept/);
+ assert.deepEqual(s.posting.view('main').apps,[]);
+ assert.equal(await s.posting.startQuick('main',s.account,KEY,back),'https://www.linkedin.com/oauth?x=1');
+ assert.deepEqual(s.posting.view('main').apps,['quick']);
+ const {redirect_url,profile}=u.seen.at(-1).body,state=new URL(redirect_url).searchParams.get('state');assert.equal(profile,'content-os-1');
+ // Coming back is not proof: the account must be there.
+ await assert.rejects(s.posting.finishQuick({state,connect_status:'success'}),/not connected/);
+ u.users[0].social_accounts.linkedin={display_name:'Asha',reauth_required:false};
+ await s.posting.finishQuick({state,connect_status:'success'});await assert.rejects(s.posting.finishQuick({state,connect_status:'success'}),/old/);
+ const view=s.posting.view('main');assert.match(view.connections[s.account].name,/Asha/);assert.ok(!JSON.stringify(view).includes(KEY));
+ assert.equal((await s.send()).status,'sent');
+ const sent=u.seen.find(c=>c.path==='upload_text'),form=await new Response(sent.body,{headers:{'content-type':sent.type}}).formData();assert.equal(form.get('user'),'content-os-1');assert.equal(form.get('title'),'Hello #launch');
+ s.posting.disconnect('main',s.account);await new Promise(setImmediate);assert.equal(u.users[0].social_accounts.linkedin,undefined);s.done();
+});
+test('quick sign-in without a return is noticed only when the account changed, and cancelling says so',async()=>{
+ const s=setup('LinkedIn'),u=uploadPost(s,{users:[{username:'content-os-1',social_accounts:{linkedin:{display_name:'Old'}}},{username:'mine',social_accounts:{}}]});
+ await s.posting.startQuick('main',s.account,KEY,back);
+ assert.equal((await s.posting.checkQuick('main',s.account)).connections[s.account],undefined);
+ u.users[0].social_accounts.linkedin={display_name:'New'};
+ assert.match((await s.posting.checkQuick('main',s.account)).connections[s.account].name,/New/);
+ await s.posting.startQuick('main',s.account,'',back);const state=new URL(u.seen.at(-1).body.redirect_url).searchParams.get('state');
+ await assert.rejects(s.posting.finishQuick({state,connect_status:'cancelled'}),/cancelled/);assert.match(s.posting.view('main').problems[s.account],/cancelled/);s.done();
+});
+test('a second account gets its own profile, and a full plan is explained',async()=>{
+ const s=setup('LinkedIn'),u=uploadPost(s,{limit:1});
+ await s.posting.startQuick('main',s.account,KEY,back);u.users[0].social_accounts.linkedin='asha';await s.posting.checkQuick('main',s.account);
+ s.run({type:'account',platform:'LinkedIn',label:'Two'});
+ await assert.rejects(s.posting.startQuick('main',s.ws.row.payload.accounts[1].id,'',back),/no profile left/);s.done();
+});
+test('an unfinished or refused Upload-Post job is never shown as posted',async()=>{
+ for(const [set,status] of [[u=>u.later('pending'),'uncertain'],[u=>u.result({platform:'linkedin',success:false,message:'Duplicate'}),'failed']]){
+  const s=setup('LinkedIn'),u=uploadPost(s);s.approve();await s.posting.startQuick('main',s.account,KEY,back);u.users[0].social_accounts.linkedin='asha';await s.posting.checkQuick('main',s.account);
+  set(u);await s.send().catch(()=>{});assert.equal(s.log().status,status);
+  assert.equal(u.seen.filter(c=>c.path==='upload_text').length,1);s.done();
+ }
+});
+test('a build with its own Google client needs no keys, and proves the sign-in with PKCE',async()=>{
+ const s=setup('YouTube');
+ try{
+  Object.assign(process.env,{COS_GOOGLE_CLIENT_ID:'built-in.apps.googleusercontent.com',COS_GOOGLE_CLIENT_SECRET:'built-in-secret'});
+  assert.deepEqual(s.posting.view('main').apps,['google']);
+  const url=new URL(await s.posting.startSignIn('main',s.account,{},back)),q=url.searchParams;
+  assert.equal(q.get('client_id'),'built-in.apps.googleusercontent.com');assert.equal(q.get('code_challenge_method'),'S256');assert.ok(!url.href.includes('built-in-secret'));
+  let body;s.respond((address,o)=>{if(address.includes('/token')){body=new URLSearchParams(o.body);return Response.json({access_token:'a',refresh_token:'r',expires_in:3600})}return Response.json({items:[{id:'c',snippet:{title:'Channel'}}]})});
+  await s.posting.finishSignIn({state:q.get('state'),code:'x'});
+  const {createHash}=await import('node:crypto');
+  assert.equal(createHash('sha256').update(body.get('code_verifier')).digest('base64url'),q.get('code_challenge'));
+  assert.ok(!fs.existsSync(path.join(s.dir,'developer-apps.json')));
+ }finally{delete process.env.COS_GOOGLE_CLIENT_ID;delete process.env.COS_GOOGLE_CLIENT_SECRET;s.done()}
+});

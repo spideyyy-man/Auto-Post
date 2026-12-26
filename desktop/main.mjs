@@ -33,6 +33,8 @@ async function services(){
  if(!await free(PORT))throw Error('Content OS is already running another way (port '+PORT+' is in use). Close it and open this again.');
  const data=app.getPath('userData');
  Object.assign(process.env,{COS_LOCAL_DATA:path.join(data,'local-workspace.json'),COS_LOCAL_PORT:String(PORT),COS_DESKTOP:'1'});
+ // Present when the build carries a Google sign-in client.
+ try{const {google}=JSON.parse(fs.readFileSync(path.join(payload,'sign-in.json'),'utf8'));Object.assign(process.env,{COS_GOOGLE_CLIENT_ID:google.clientId,COS_GOOGLE_CLIENT_SECRET:google.clientSecret})}catch{}
  if(safeStorage.isEncryptionAvailable())globalThis.cosVault={seal:text=>safeStorage.encryptString(text).toString('base64'),open:text=>safeStorage.decryptString(Buffer.from(text,'base64'))};
  // WhatsApp is optional: if it cannot start, the rest of the app still does.
  if(await free(WA_PORT))try{
@@ -95,10 +97,11 @@ async function check(){
  await new Promise(r=>setTimeout(r,3000));
  const text=await window.webContents.executeJavaScript('document.body.innerText');
  const whatsapp=await (await fetch(HOME+'/api/whatsapp')).json();
+ const inbox=await (await fetch(HOME+'/api/inbox',{method:'POST',headers:{'content-type':'application/json',origin:HOME},body:'{"action":"view"}'})).json();
  // A sealed value must open again, or saved sign-ins would be lost.
  const vault=!!globalThis.cosVault&&globalThis.cosVault.open(globalThis.cosVault.seal('synthetic'))==='synthetic';
- const ok=vault&&/Workflows/.test(text)&&whatsapp.available===true&&whatsapp.status==='unlinked';
- fs.writeFileSync(smoke,JSON.stringify({ok,vault,whatsapp,text:text.slice(0,300)}));
+ const ok=vault&&/Workflows/.test(text)&&whatsapp.available===true&&whatsapp.status==='unlinked'&&Array.isArray(inbox.flows);
+ fs.writeFileSync(smoke,JSON.stringify({ok,vault,whatsapp,inbox,text:text.slice(0,300)}));
  app.exit(ok?0:1);
 }
 
