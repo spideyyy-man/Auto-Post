@@ -30,7 +30,7 @@ const steps={
 };
 export function validateFlow(f){
  const kind=f?.trigger?.kind;
- if(!['words','new','any','away'].includes(kind))fail('Choose what starts the automation.');
+ if(!['words','new','any','every','away'].includes(kind))fail('Choose what starts the automation.');
  const {from,to,days}=f.trigger,clock=/^([01]\d|2[0-3]):[0-5]\d$/;
  if(kind==='away'&&(!clock.test(from)||!clock.test(to)||from>=to||!Array.isArray(days)||days.some(d=>!Number.isInteger(d)||d<0||d>6)))fail('Enter opening hours, with the closing time after the opening time.');
  const list=kind==='words'?[...new Set((Array.isArray(f.trigger.words)?f.trigger.words:[]).map(w=>String(w).trim().toLowerCase()).filter(Boolean))]:[];
@@ -145,7 +145,8 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
   try{
    while(chat.run&&!chat.run.asking){
     const run=chat.run,s=run.steps[run.i];
-    if(!s){chat.run=null;break}
+    // What came in meanwhile is answered together, by a new run.
+    if(!s){chat.run=null;if(run.more)start(chat,run.more.join('\n').slice(0,4000),false);continue}
     if(s.type==='say'){if(!await say(chat,s.text))break}
     else if(s.type==='ask'){if(await say(chat,question(s))){run.asking=now();run.tries=0}break}
     else if(s.type==='wait'){run.until??=now()+s.minutes*60000;if(now()<run.until)break;delete run.until}
@@ -153,7 +154,7 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
     else{
      let answer=null;
      try{
-      const r=await fetcher(s.url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(60000),headers:{'content-type':'application/json'},body:JSON.stringify({from:chat.id,name:chat.name,message:[...chat.messages].reverse().find(m=>!m.me)?.text??'',answers:chat.details,automation:run.name})});
+      const r=await fetcher(s.url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(60000),headers:{'content-type':'application/json'},body:JSON.stringify({from:chat.id,name:chat.name,message:run.text??[...chat.messages].reverse().find(m=>!m.me)?.text??'',answers:chat.details,automation:run.name})});
       if(r.ok)answer=[await r.json().catch(()=>({}))].flat()[0]??{};
      }catch{}
      if(chat.run!==run)break;
@@ -167,7 +168,7 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
  }
  async function answered(chat,text){
   // Not asking while it replies, so a second quick answer is not taken twice.
-  const run=chat.run,asked=run.asking,s=run.steps[run.i];delete run.asking;
+  const run=chat.run,asked=run.asking,s=run.steps[run.i];delete run.asking;delete run.text;
   const plain=text.trim().toLowerCase();
   const pick=s.options.length?s.options[Number(plain.replace(/\D+$/,''))-1]??s.options.find(o=>o.label.toLowerCase()===plain)??s.options.find(o=>said(text,o.label)):null;
   if(s.options.length&&!pick){
@@ -184,9 +185,9 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
  }
  function start(chat,text,fresh){
   const on=data.flows.filter(f=>f.on),of=kind=>on.filter(f=>f.trigger.kind===kind);
-  const flow=of('words').find(f=>f.trigger.words.some(w=>said(text,w)))??of('away').find(f=>isAway(f.trigger,now())&&!(chat.ran[f.id]>now()-12*HOUR))??(fresh?of('new')[0]:null)??of('any').find(f=>!(chat.ran[f.id]>now()-DAY));
+  const flow=of('words').find(f=>f.trigger.words.some(w=>said(text,w)))??of('away').find(f=>isAway(f.trigger,now())&&!(chat.ran[f.id]>now()-12*HOUR))??(fresh?of('new')[0]:null)??of('any').find(f=>!(chat.ran[f.id]>now()-DAY))??of('every')[0];
   if(!flow)return;
-  chat.ran[flow.id]=now();chat.run={flow:flow.id,name:flow.name,steps:structuredClone(flow.steps),i:0};
+  chat.ran[flow.id]=now();chat.run={flow:flow.id,name:flow.name,steps:structuredClone(flow.steps),i:0,text};
  }
  // live is false for messages from before this moment: those are never answered. fresh ones, written while
  // the app was closed, still count as unread and can still say stop; the first sync is only shown.
@@ -219,7 +220,11 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
   if(chat.run?.asking){
    return void await answered(chat,entry.text);
   }
-  if(chat.run)return;
+  if(chat.run){
+   // After a question, a second quick message is the same answer, not a new one.
+   if(chat.run.tries===undefined&&data.flows.some(f=>f.on&&f.trigger.kind==='every'))(chat.run.more??=[]).push(entry.text);
+   return;
+  }
   start(chat,entry.text,!known);await advance(chat);
  }
  // Continues after waits, also those that ended while the app was closed.

@@ -30,6 +30,7 @@ people still waiting, and Home shows them too. **Chat link** makes a wa.me addre
 **Automations** answer people who write first, also with an away message outside your opening hours. Build one from steps (send a message, ask a question, wait, send to n8n, hand over to me) and
 test it beside the editor; the trial sends nothing. Nothing is answered until the automation and **Answer automatically** are both on.
 They run only while the app is running, never in groups, stop when someone writes STOP, and pause for 12 hours in a chat you answer yourself.
+When several fit, one runs: certain words first, then away, first-time writers, once a day, and last every message. After 12 automatic replies in ten minutes a chat is handed to you.
 
 *Send to n8n* posts `{from, name, message, answers, automation}` to a Webhook node. Return `{"reply": "text"}` with a *Respond to
 Webhook* node and that text is sent.

@@ -108,6 +108,14 @@ test('waits continue after a restart, and n8n gets the message and its answer is
  const down=setup({hook:()=>new Response('',{status:500})});await down.flow({name:'x',trigger:{kind:'any'},steps:[{type:'webhook',url:'https://n8n.example/webhook/x'}]});
  await down.say('hello');assert.match((await down.chat()).needs,/n8n/);
 });
+test('every message is answered, also those sent while a reply is on its way, after more exact automations',async()=>{
+ let first=true;const s=setup({hook:()=>{if(first){first=false;s.say('two');s.say('three')}}});
+ await s.flow({name:'Bot',trigger:{kind:'every'},steps:[{type:'webhook',url:'https://n8n.example/webhook/x'}]});
+ await s.flow({name:'Price',trigger:{kind:'words',words:['price']},steps:[{type:'say',text:'From 10'}]});
+ await s.say('one');assert.deepEqual(s.hooks.map(h=>h.body.message),['one','two\nthree']);
+ await s.say('price');await s.say('four');assert.deepEqual(s.texts(),['From n8n','From n8n','From 10','From n8n']);
+ s.box.flush();await s.box.handle({action:'pause',id:A});await s.say('five');assert.equal(s.sent.length,4);
+});
 test('automations are checked, trying one sends nothing, and unlinking forgets the chats',async()=>{
  for(const bad of [{...menu,steps:[]},{...menu,trigger:{kind:'words',words:[]}},{...menu,steps:[{type:'webhook',url:'http://10.0.0.1/x'}]},{...menu,steps:[{type:'ask',text:'x',options:[{label:'one'}]}]},{...menu,steps:[{type:'toString'}]}])assert.throws(()=>validateFlow(bad));
  const tried=await tryFlow({...menu,steps:[{type:'wait',minutes:60},...menu.steps]},['menu','1']);
