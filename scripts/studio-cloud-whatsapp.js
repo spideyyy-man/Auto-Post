@@ -1,6 +1,6 @@
 // Loaded after studio-cloud-connect.js: WhatsApp chats, automatic replies and the chat link, in the app on this computer.
-const chatIcons={say:'💬',ask:'❓',wait:'⏱',webhook:'🔗',person:'🙋'};
-const chatSteps={say:'Send a message',ask:'Ask a question',wait:'Wait',webhook:'Send to n8n',person:'Hand over to me'};
+const chatIcons={say:'💬',ask:'❓',wait:'⏱',webhook:'🔗',person:'🙋',condition:'⑂'};
+const chatSteps={say:'Send a message',ask:'Ask a question',wait:'Wait',webhook:'Send to n8n',person:'Hand over to me',condition:'If / else condition'};
 const chatStarts={words:'When a message has certain words',new:'When someone writes for the first time',any:'On any message, once a day for each person',every:'On every message',away:'When someone writes outside opening hours'};
 const chatDays=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const chatWhen=t=>t.words?': '+t.words.join(', '):t.from?' ('+t.days.map(d=>chatDays[d]).join(', ')+', '+t.from+' to '+t.to+')':'';
@@ -58,11 +58,25 @@ const chatStarter=[
  {name:'Price question',about:'Answers when a message mentions price or cost.',trigger:{kind:'words',words:['price','cost','how much']},steps:[{type:'say',text:'[Write your prices here]'},{type:'ask',text:'Do you want us to contact you?',save:'Wants contact',options:[{label:'Yes',reply:'Good. We will write to you here.',then:'person'},{label:'No',reply:'No problem. Write any time.',then:'stop'}]}]},
  {name:'Collect a lead',about:'Asks for a name and a need, keeps the answers, then calls you.',trigger:{kind:'words',words:['interested','book','demo']},steps:[{type:'ask',text:'Happy to help! What is your name?',save:'Name',options:[]},{type:'ask',text:'Thanks, {Name}. What do you need, and by when?',save:'Need',options:[]},{type:'say',text:'Got it. We will answer here soon.'},{type:'person'}]},
  {name:'Away message',about:'Answers outside your opening hours, so nobody waits without knowing.',trigger:{kind:'away',from:'09:00',to:'18:00',days:[1,2,3,4,5]},steps:[{type:'say',text:'Hi {name}, thanks for your message! We are closed right now and will answer when we open.'}]},
- {name:'Answer with n8n',about:'Sends each message to your n8n workflow and replies with its answer.',trigger:{kind:'every'},steps:[{type:'webhook',url:''}]}];
-const chatNew=type=>({say:{type,text:''},ask:{type,text:'',save:'',options:[]},wait:{type,minutes:10},webhook:{type,url:''},person:{type}})[type];
+ {name:'Qualify by budget',about:'Collects a budget, then routes the customer into the right conversation.',trigger:{kind:'words',words:['quote','pricing']},steps:[{type:'ask',text:'What budget range are you considering?',save:'Budget',options:[]},{type:'condition',field:'Budget',operator:'greater-than',value:'5000',yes:[{type:'say',text:'I can show you our premium options.'},{type:'person'}],no:[{type:'say',text:'I can show you our starter options.'}]}]},{name:'Answer with n8n',about:'Sends each message to your n8n workflow and replies with its answer.',trigger:{kind:'every'},steps:[{type:'webhook',url:''}]}];
+const chatNew=type=>({say:{type,text:''},ask:{type,text:'',save:'',options:[]},wait:{type,minutes:10},webhook:{type,url:''},person:{type},condition:{type,field:'Topic',operator:'equals',value:'',yes:[{type:'say',text:''}],no:[{type:'say',text:''}]}})[type];
 const chatField=(i,key,value,extra='')=>'<input data-step="'+i+'" data-key="'+key+'" value="'+esc(value??'')+'" '+extra+'>';
 const chatText=(i,label,value)=>'<label>'+label+'<textarea data-step="'+i+'" data-key="text" rows="3" maxlength="2000" placeholder="{name} becomes their name">'+esc(value)+'</textarea></label>';
+function chatBranchStep(step,i,branch,index){
+ const attrs='data-step="'+i+'" data-branch="'+branch+'" data-branch-index="'+index+'"';
+ if(step.type==='say')return '<label>Message<textarea '+attrs+' data-key="text" rows="2" maxlength="2000">'+esc(step.text||'')+'</textarea></label>';
+ if(step.type==='ask')return '<label>Question<textarea '+attrs+' data-key="text" rows="2" maxlength="2000">'+esc(step.text||'')+'</textarea></label><label>Save answer as<input '+attrs+' data-key="save" maxlength="30" value="'+esc(step.save||'')+'" placeholder="Budget"></label>';
+ if(step.type==='wait')return '<label>Minutes<input '+attrs+' data-key="minutes" type="number" min="1" max="1440" value="'+esc(step.minutes||10)+'"></label>';
+ if(step.type==='webhook')return '<label>Webhook address<input '+attrs+' data-key="url" type="url" maxlength="500" value="'+esc(step.url||'')+'" placeholder="https://…"></label>';
+ return '<p class="muted">The conversation is marked Needs you and automation stops.</p>';
+}
+function chatCondition(s,i){
+ const ops=[['equals','is'],['not-equals','is not'],['contains','contains'],['not-contains','does not contain'],['greater-than','is greater than'],['less-than','is less than'],['exists','has a value'],['not-exists','is empty']];
+ const branchBox=(key,title)=>'<section class="chat-branch"><div class="row between"><strong>'+title+'</strong><span class="tag">'+(s[key]?.length||0)+' steps</span></div>'+(s[key]||[]).map((child,n)=>'<div class="chat-branch-step"><div class="row between"><strong>'+chatSteps[child.type]+'</strong><button type="button" class="flat" data-act="chat-branch-step-off" data-id="'+i+'" data-branch="'+key+'" data-branch-index="'+n+'" aria-label="Remove branch step">✕</button></div>'+chatBranchStep(child,i,key,n)+'</div>').join('')+'<select data-step="'+i+'" data-branch-add="'+key+'" aria-label="Add a step to '+title+'"><option value="">＋ Add a step</option>'+Object.entries(chatSteps).filter(([type])=>type!=='condition').map(([type,label])=>'<option value="'+type+'">'+label+'</option>').join('')+'</select></section>';
+ return '<div class="chat-condition"><label>Customer field'+chatField(i,'field',s.field,'maxlength="30" placeholder="Topic, Budget, Email or name"')+'</label><label>Condition<select data-step="'+i+'" data-key="operator">'+cloudOptions(ops,s.operator||'equals')+'</select></label><label>Compare with'+chatField(i,'value',s.value,'maxlength="200" placeholder="Ignored for empty / has a value"')+'</label><div class="chat-branches">'+branchBox('yes','If true')+branchBox('no','If false')+'</div><small>Checks saved answers from earlier questions. Numeric comparisons require a number.</small></div>';
+}
 function chatStep(s,i){
+ if(s.type==='condition')return chatCondition(s,i);
  if(s.type==='say')return chatText(i,'Message',s.text);
  if(s.type==='wait')return '<label>Minutes'+chatField(i,'minutes',s.minutes,'type="number" min="1" max="1440"')+'</label>';
  if(s.type==='person')return '<p class="muted">Automation stops and the chat is marked "Needs you".</p>';
@@ -80,10 +94,11 @@ function chatEditor(){
   '<section class="card stack chat-try"><h2>Try it</h2><p class="muted">Write as a customer. Nothing is sent, and waits pass at once.</p><div id="chat-try-log" role="log" aria-label="Trial conversation" tabindex="0">'+chatTrial()+'</div><form class="chat-write" data-chat-try><input name="text" maxlength="1000" aria-label="Trial message" placeholder="'+esc(kind==='words'?(words||[])[0]||'price':'Hello')+'" autocomplete="off"><button type="submit">Send</button></form><div class="row">'+button('chat-try-clear','','Start again','flat')+'</div></section></div>';
 }
 const chatTrial=()=>chatBubbles(chatTry.lines)+(chatTry.note?'<div class="chat-note">'+esc(chatTry.note)+'</div>':chatTry.lines.length&&!chatTry.lines.some(l=>l.me)?'<div class="chat-note">This message does not start the automation.</div>':'');
+const chatStepSummary=s=>s.type==='condition'?'If '+s.field+' '+({equals:'is', 'not-equals':'is not',contains:'contains','not-contains':'does not contain','greater-than':'is greater than','less-than':'is less than',exists:'has a value','not-exists':'is empty'}[s.operator]||'matches')+(s.value?' '+s.value:'')+' ('+(s.yes?.length||0)+' true / '+(s.no?.length||0)+' false)':s.text?': '+s.text.slice(0,70):s.minutes?': '+s.minutes+' min':'';
 function flowsTab(){
  if(!waInfo.available)return '<section class="card stack">'+empty(window.cosStore?'Automations are not part of the Microsoft Store version. The free download outside the Store has them.':'Automations need the WhatsApp service, which runs in the desktop app.')+'</section>';
  if(chatFlow)return chatEditor();
- const rows=inboxInfo.flows.map(f=>'<div class="chat-flow"><div class="row between"><h3>'+esc(f.name)+'</h3><label class="choice"><input type="checkbox" data-flow-on="'+esc(f.id)+'" '+(f.on?'checked':'')+'>On</label></div><ol class="flow-path"><li><span class="icon" aria-hidden="true">⚡</span>'+esc(chatStarts[f.trigger.kind]+chatWhen(f.trigger))+'</li>'+f.steps.map(s=>'<li><span class="icon" aria-hidden="true">'+chatIcons[s.type]+'</span><span>'+chatSteps[s.type]+(s.text?': '+esc(s.text.slice(0,70)):s.minutes?': '+s.minutes+' min':'')+'</span></li>').join('')+'</ol><div class="row">'+button('chat-flow-edit',f.id,'Edit and try')+button('chat-flow-delete',f.id,'Delete','flat')+'</div></div>').join('');
+ const rows=inboxInfo.flows.map(f=>'<div class="chat-flow"><div class="row between"><h3>'+esc(f.name)+'</h3><label class="choice"><input type="checkbox" data-flow-on="'+esc(f.id)+'" '+(f.on?'checked':'')+'>On</label></div><ol class="flow-path"><li><span class="icon" aria-hidden="true">⚡</span>'+esc(chatStarts[f.trigger.kind]+chatWhen(f.trigger))+'</li>'+f.steps.map(s=>'<li><span class="icon" aria-hidden="true">'+chatIcons[s.type]+'</span><span>'+chatSteps[s.type]+esc(chatStepSummary(s))+'</span></li>').join('')+'</ol><div class="row">'+button('chat-flow-edit',f.id,'Edit and try')+button('chat-flow-delete',f.id,'Delete','flat')+'</div></div>').join('');
  return '<section class="card stack"><div class="row between"><div><h2>Automatic replies</h2><p class="muted">'+(waInfo.status==='open'?'Only people who write to you first are answered.':'Link WhatsApp under Chats before these can answer anyone.')+'</p></div><label class="choice"><input type="checkbox" data-chat-auto '+(inboxInfo.auto?'checked':'')+'>Answer automatically</label></div>'+(rows||'<p>No automations yet. Start with one below.</p>')+
   '<small>Works while this app is running. Groups are never answered. Anyone who writes STOP is left alone, and answering a chat yourself pauses automation there for 12 hours.</small></section>'+
   '<section class="card stack" style="margin-top:16px"><div class="row between"><h2>Start from a template</h2>'+button('chat-flow-new','','＋ Blank automation')+'</div><div class="templates">'+chatStarter.map((t,i)=>'<button type="button" class="template" data-act="chat-flow-use" data-id="'+i+'"><strong>'+t.name+'</strong><small>'+t.about+'</small></button>').join('')+'</div></section>';
@@ -181,11 +196,12 @@ document.addEventListener('click',async e=>{
   if(act==='chat-flow-save'){const {id:flow,...rest}=chatFlow;await inboxRequest({action:'save-flow',id:flow,flow:rest});chatFlow=null;render();return notify(flow?'Saved.':'Saved. Switch it on when you are ready.')}
   if(act==='chat-flow-delete'){if(!b.dataset.confirm){b.dataset.confirm='1';b.textContent='Confirm: delete';return}await inboxRequest({action:'delete-flow',id});return render()}
   if(act==='chat-try-clear'){chatTry={sent:[],lines:[]};$('chat-try-log').innerHTML='';return}
+  if(act==='chat-branch-step-off'){s[i][b.dataset.branch].splice(Number(b.dataset.branchIndex),1);render();return}
   if(act==='chat-step-off')s.splice(i,1);
   if(act==='chat-step-up')s.splice(i-1,2,s[i],s[i-1]);
   if(act==='chat-step-down')s.splice(i,2,s[i+1],s[i]);
-  if(act==='chat-option')for(let n=s[i].options.length?1:2;n--;)s[i].options.push({label:'',reply:'',then:'next'});
-  if(act==='chat-option-off'){s[i].options.splice(Number(b.dataset.option),1);if(s[i].options.length<2)s[i].options=[]}
+  if(act==='chat-option'){const target=b.dataset.branch?s[i][b.dataset.branch][Number(b.dataset.branchIndex)]:s[i];for(let n=target.options.length?1:2;n--;)target.options.push({label:'',reply:'',then:'next'})}
+  if(act==='chat-option-off'){const target=b.dataset.branch?s[i][b.dataset.branch][Number(b.dataset.branchIndex)]:s[i];target.options.splice(Number(b.dataset.option),1);if(target.options.length<2)target.options=[]}
   render();
  }catch(err){const box=$('chat-error');if(box)box.textContent=err.message;else notify(err.message)}
 },true);
@@ -196,12 +212,13 @@ document.addEventListener('input',e=>{
  if(!chatFlow)return;
  if('flowName' in d)chatFlow.name=t.value;
  else if('flowWords' in d)chatFlow.trigger.words=t.value.split(',').map(w=>w.trim()).filter(Boolean);
- else if(d.step&&d.key){const s=chatFlow.steps[d.step],to=d.option?s.options[d.option]:s;to[d.key]=d.key==='minutes'?Number(t.value):t.value}
+ else if(d.step!==undefined&&d.key){const root=chatFlow.steps[Number(d.step)],step=d.branch?root[d.branch][Number(d.branchIndex)]:root,to=d.option!==undefined?step.options[Number(d.option)]:step;to[d.key]=d.key==='minutes'?Number(t.value):t.value}
 });
 document.addEventListener('change',async e=>{
  const t=e.target,d=t.dataset||{};
  if('flowStart' in d){chatFlow.trigger={...chatFlow.trigger,kind:t.value,...(t.value==='away'&&!chatFlow.trigger.from&&{from:'09:00',to:'18:00',days:[1,2,3,4,5]})};return render()}
  if(d.chatAdd){if(t.value){chatFlow.steps.splice(Number(d.chatAdd),0,chatNew(t.value));render()}return}
+ if(d.branchAdd){if(t.value){chatFlow.steps[Number(d.step)][d.branchAdd].push(chatNew(t.value));render()}return}
  if(d.flowHour){chatFlow.trigger[d.flowHour]=t.value;return}
  if(d.flowDay){const day=Number(d.flowDay),{trigger}=chatFlow;trigger.days=t.checked?[...trigger.days,day].sort():trigger.days.filter(x=>x!==day);return}
  if(t.id==='chat-file'){const f=t.files[0],chat=openChat.id;if(!f)return;if(f.size>16777216){t.value='';$('chat-error').textContent='A file can be up to 16 MB.';return}

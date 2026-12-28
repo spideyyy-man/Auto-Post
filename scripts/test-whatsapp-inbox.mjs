@@ -93,6 +93,45 @@ test('an away message goes out only outside opening hours, and saved replies are
  await s.box.handle({action:'save-reply',text:'On my way'});const {replies}=await s.box.handle({action:'save-reply',text:' On my way '});assert.equal(replies.length,1);
  s.reopen();s.box.forget();assert.equal(s.box.view().replies.length,1);assert.equal((await s.box.handle({action:'delete-reply',id:replies[0].id})).replies.length,0);
 });
+test('conditions branch on saved customer answers and continue the selected path',async()=>{
+ const s=setup();
+ const flow={name:'Qualified routing',trigger:{kind:'words',words:['help']},steps:[
+  {type:'ask',text:'What do you need?',save:'Topic',options:[{label:'Pricing'},{label:'Support'}]},
+  {type:'condition',field:'Topic',operator:'equals',value:'Support',
+   yes:[{type:'say',text:'I will route you to support.'}],
+   no:[{type:'say',text:'Here are our prices.'}]},
+  {type:'say',text:'Thanks for the details.'}
+ ]};
+ await s.flow(flow);
+ await s.say('help');
+ await s.say('Support');
+ assert.deepEqual(s.texts(),['What do you need?\n\n1. Pricing\n2. Support','I will route you to support.','Thanks for the details.']);
+ const t=setup();await t.flow(flow);await t.say('help');await t.say('Pricing');
+ assert.deepEqual(t.texts(),['What do you need?\n\n1. Pricing\n2. Support','Here are our prices.','Thanks for the details.']);
+});
+test('conditions support existence, contains and numeric comparisons',async()=>{
+ const s=setup();
+ const flow={name:'Budget routing',trigger:{kind:'words',words:['quote']},steps:[
+  {type:'ask',text:'What is your budget?',save:'Budget'},
+  {type:'condition',field:'Budget',operator:'greater-than',value:'5000',
+   yes:[{type:'say',text:'Premium options.'}],no:[{type:'say',text:'Starter options.'}]},
+  {type:'condition',field:'Budget',operator:'contains',value:'00',
+   yes:[{type:'say',text:'I saved a round-number budget.'}],no:[]}
+ ]};
+ await s.flow(flow);await s.say('quote');await s.say('7500');
+ assert.deepEqual(s.texts(),['What is your budget?','Premium options.','I saved a round-number budget.']);
+ const t=setup();await t.flow({...flow,name:'Exists',steps:[{type:'condition',field:'Email',operator:'exists',yes:[{type:'say',text:'Email saved.'}],no:[{type:'say',text:'Email missing.'}]}]});
+ await t.say('quote');assert.deepEqual(t.texts(),['Email missing.']);
+});
+test('condition validation bounds branch size, nesting and operators',()=>{
+ const base={name:'Conditions',trigger:{kind:'new'},steps:[{type:'condition',field:'Budget',operator:'greater-than',value:'10',yes:[{type:'say',text:'yes'}],no:[]}]};
+ assert.equal(validateFlow(base).steps[0].yes[0].text,'yes');
+ for(const bad of [
+  {...base,steps:[{...base.steps[0],operator:'execute'}]},
+  {...base,steps:[{...base.steps[0],value:''}]},
+  {...base,steps:[{...base.steps[0],yes:[{type:'condition',field:'x',operator:'exists',yes:[{type:'condition',field:'x',operator:'exists',yes:[],no:[]}],no:[]}]}]}
+ ])assert.throws(()=>validateFlow(bad));
+});
 const HOUR=()=>3600000;
 test('two machines cannot answer each other for ever, and a refused reply is shown',async()=>{
  const s=setup();await s.flow({name:'Loop',trigger:{kind:'words',words:['hi']},steps:[{type:'say',text:'hi'}]});

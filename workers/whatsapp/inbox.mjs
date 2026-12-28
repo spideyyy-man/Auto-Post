@@ -28,6 +28,26 @@ const steps={
  webhook:s=>({url:webhookAddress(s.url)}),
  person:()=>({})
 };
+const conditionOperators=new Set(['equals','not-equals','contains','not-contains','greater-than','less-than','exists','not-exists']);
+function cleanSteps(list,depth=0,budget={count:0}){
+ if(!Array.isArray(list)||list.length>20)fail('Each automation path can have up to 20 steps.');
+ return list.map(s=>{
+  if(!s||typeof s!=='object')fail('Unknown step.');
+  budget.count++;if(budget.count>40)fail('An automation can contain up to 40 steps, including branches.');
+  if(s.type==='condition'){
+   if(depth>=2)fail('Conditions can be nested up to two levels.');
+   const field=words(s.field,30,'The field');
+   if(!/^[\p{L}\p{N} _-]+$/u.test(field))fail('Use letters and numbers for the field name.');
+   const operator=s.operator??'equals';
+   if(!conditionOperators.has(operator))fail('Choose a valid condition.');
+   const value=typeof s.value==='string'?s.value.trim().slice(0,200):String(s.value??'');
+   if(!['exists','not-exists'].includes(operator)&&!value)fail('Enter a value for this condition.');
+   return {type:'condition',field,operator,value,yes:cleanSteps(s.yes??[],depth+1,budget),no:cleanSteps(s.no??[],depth+1,budget)};
+  }
+  if(!Object.hasOwn(steps,s.type))fail('Unknown step.');
+  return {type:s.type,...steps[s.type](s)};
+ });
+}
 export function validateFlow(f){
  const kind=f?.trigger?.kind;
  if(!['words','new','any','every','away'].includes(kind))fail('Choose what starts the automation.');
@@ -36,10 +56,7 @@ export function validateFlow(f){
  const list=kind==='words'?[...new Set((Array.isArray(f.trigger.words)?f.trigger.words:[]).map(w=>String(w).trim().toLowerCase()).filter(Boolean))]:[];
  if(kind==='words'&&(!list.length||list.length>20||list.some(w=>w.length>60)))fail('Enter 1 to 20 words that start it.');
  if(!Array.isArray(f.steps)||!f.steps.length||f.steps.length>20)fail('An automation needs 1 to 20 steps.');
- return {name:words(f.name,60,'The name'),trigger:{kind,...(list.length&&{words:list}),...(kind==='away'&&{from,to,days:[...new Set(days)].sort()})},steps:f.steps.map(s=>{
-  if(!Object.hasOwn(steps,s?.type))fail('Unknown step.');
-  return {type:s.type,...steps[s.type](s)};
- })};
+ return {name:words(f.name,60,'The name'),trigger:{kind,...(list.length&&{words:list}),...(kind==='away'&&{from,to,days:[...new Set(days)].sort()})},steps:cleanSteps(f.steps)};
 }
 // Whole words only, so "hi" does not start on "this".
 const said=(text,word)=>new RegExp('(^|[^\\p{L}\\p{N}])'+word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^\\p{L}\\p{N}])','iu').test(text);
@@ -140,6 +157,20 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
   hand(chat,'An automatic reply was not sent. '+result.detail);return false;
  }
  const question=s=>s.text+(s.options.length?'\n\n'+s.options.map((o,i)=>(i+1)+'. '+o.label).join('\n'):'');
+ const conditionMatches=(chat,s)=>{
+  const actual=s.field.toLowerCase()==='name'?(chat.name||''):chat.details?.[s.field];
+  const present=actual!==undefined&&actual!==null&&String(actual).trim()!=='';
+  if(s.operator==='exists')return present;
+  if(s.operator==='not-exists')return !present;
+  const a=String(actual??'').trim(),b=String(s.value??'').trim();
+  if(s.operator==='equals')return a.toLocaleLowerCase()===b.toLocaleLowerCase();
+  if(s.operator==='not-equals')return a.toLocaleLowerCase()!==b.toLocaleLowerCase();
+  if(s.operator==='contains')return a.toLocaleLowerCase().includes(b.toLocaleLowerCase());
+  if(s.operator==='not-contains')return !a.toLocaleLowerCase().includes(b.toLocaleLowerCase());
+  const left=Number(a),right=Number(b);
+  if(!Number.isFinite(left)||!Number.isFinite(right))return false;
+  return s.operator==='greater-than'?left>right:left<right;
+ };
  async function advance(chat){
   if(busy.has(chat.id))return;busy.add(chat.id);
   try{
@@ -147,6 +178,11 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
     const run=chat.run,s=run.steps[run.i];
     // What came in meanwhile is answered together, by a new run.
     if(!s){chat.run=null;if(run.more)start(chat,run.more.join('\n').slice(0,4000),false);continue}
+    if(s.type==='condition'){
+     const branch=conditionMatches(chat,s)?s.yes:s.no;
+     run.steps.splice(run.i,1,...structuredClone(branch));
+     continue;
+    }
     if(s.type==='say'){if(!await say(chat,s.text))break}
     else if(s.type==='ask'){if(await say(chat,question(s))){run.asking=now();run.tries=0}break}
     else if(s.type==='wait'){run.until??=now()+s.minutes*60000;if(now()<run.until)break;delete run.until}
