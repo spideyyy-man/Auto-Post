@@ -32,8 +32,11 @@ function openPostizSend(planId,accountId){
 }
 async function openWhatsAppSend(planId,accountId){
  const x=postPreview(planId,accountId);if(!x)return notify('This post is no longer waiting.');
- try{waGroups=(await waRequest({action:'groups'})).groups}catch{waGroups=[]}
- openDialog(closeHead('Send on WhatsApp?')+'<label>Group<select id="wa-group"><option value="">A number instead</option>'+waGroups.map(g=>'<option value="'+esc(g.id)+'">'+esc(g.name)+'</option>').join('')+'</select></label>'+
+ const connected=(waInfo.accounts||[]).filter(a=>a.status==='open');
+ const picked=connected[0]?.id||'';
+ try{waGroups=(await waRequest({action:'groups',...(picked&&{accountId:picked})})).groups}catch{waGroups=[]}
+ const fromSelect=connected.length?'<label>Send through WhatsApp account<select id="wa-account-from">'+connected.map(a=>'<option value="'+esc(a.id)+'">'+esc(a.clientName+' · '+a.displayName+(a.phoneNumber?' (+'+a.phoneNumber+')':'')+' · '+(a.provider==='meta_cloud'?'Meta Cloud':'Baileys'))+'</option>').join('')+'</select></label>':'';
+ openDialog(closeHead('Send on WhatsApp?')+fromSelect+'<label>Group<select id="wa-group"><option value="">A number instead</option>'+waGroups.map(g=>'<option value="'+esc(g.id)+'">'+esc(g.name)+'</option>').join('')+'</select></label>'+
   '<label>Number with country code<input id="wa-number" inputmode="tel" autocomplete="off" maxlength="20" placeholder="919876543210"></label><p class="muted">One message, text only, to people who expect it.</p>'+
   '<div class="post-preview"><div class="post-text">'+esc(x.text)+'</div></div>'+sendButtons('wa-send',planId,accountId,'Review and send'),'post');
 }
@@ -42,6 +45,7 @@ async function confirmSend(b){
  const body={action:'send',confirm:true,plan:b.dataset.id,account:b.dataset.account,version:studioVersion};
  if(whatsapp){
   const group=$('wa-group').value;body.to=group||$('wa-number').value.trim();
+  const waAccountId=$('wa-account-from')?.value||'';if(waAccountId)body.waAccountId=waAccountId;
   if(!body.to){$('dialog-error').textContent='Choose a group or enter a number.';return}
   const name=group?$('wa-group').selectedOptions[0].textContent:body.to;
   if(b.dataset.confirm!==body.to){b.dataset.confirm=body.to;b.textContent='Confirm: send to '+name;return}
@@ -70,13 +74,18 @@ function postizCard(){
  return intro+rows+'<div class="row"><button type="button" data-act="postiz-refresh">Refresh channels and status</button><button type="button" class="flat" data-act="postiz-disconnect">Disconnect</button></div>'+(recent?'<h3>Sent to Postiz</h3><ul class="targets">'+recent+'</ul>':'');
 }
 function waCard(){
- const title='<h2>WhatsApp</h2><p class="muted"><strong>Risk:</strong> this uses an unofficial connection (Baileys), not made or approved by WhatsApp. WhatsApp can restrict or ban the linked number. Use a number you can afford to lose. No bulk messages: automatic replies go only to people who write first.</p>';
- if(window.cosStore)return '<h2>WhatsApp</h2><p class="muted">Not part of the Microsoft Store version, because the connection is unofficial. The free download outside the Store has it.</p>';
+ const title='<h2>WhatsApp</h2><p class="muted">Manage multiple client WhatsApp numbers using either <strong>Baileys</strong> (unofficial QR linking — carries restriction/ban risk) or the <strong>official Meta WhatsApp Cloud API</strong>. Use WhatsApp → Dashboard, Chat, Automation, or Link for full multi-account controls.</p>';
+ if(window.cosStore)return '<h2>WhatsApp</h2><p class="muted">Not part of the Microsoft Store version, because Baileys is unofficial. The free download outside the Store has it.</p>';
  if(!waInfo.available)return title+'<p class="muted">Off. It needs the full start (start.cmd or start.sh), which runs the WhatsApp service on this computer.</p>';
- if(waInfo.status==='open')return title+'<p>Linked to <strong>'+esc(waInfo.me)+'</strong>.</p><label class="choice"><input type="checkbox" data-wa-reminders '+(waInfo.reminders?'checked':'')+'>Remind my own number about approvals and due posts</label><div class="row"><button type="button" data-act="wa-unlink">Unlink</button></div>';
+ const list=Array.isArray(waInfo.accounts)?waInfo.accounts:[];
+ if(list.length){
+  const openCount=list.filter(a=>a.status==='open').length;
+  return title+'<p><strong>'+openCount+' / '+list.length+'</strong> WhatsApp account'+(list.length===1?'':'s')+' connected.</p><label class="choice"><input type="checkbox" data-wa-reminders '+(waInfo.reminders?'checked':'')+'>Remind my default number about approvals and due posts</label><div class="row"><button type="button" class="primary" data-page="WhatsApp">Open WhatsApp Dashboard</button></div>';
+ }
+ if(waInfo.status==='open')return title+'<p>Linked to <strong>'+esc(waInfo.me)+'</strong>.</p><label class="choice"><input type="checkbox" data-wa-reminders '+(waInfo.reminders?'checked':'')+'>Remind my own number about approvals and due posts</label><div class="row"><button type="button" data-act="wa-unlink">Unlink</button><button type="button" class="primary" data-page="WhatsApp">Open WhatsApp</button></div>';
  if(waInfo.qr)return title+'<p>In WhatsApp: Settings, Linked devices, Link a device. Scan this code.</p><img alt="WhatsApp linking code" width="256" height="256" src="'+esc(waInfo.qr)+'">';
  if(waInfo.status==='connecting'||waInfo.status==='reconnecting')return title+'<p role="status">Connecting…</p>';
- return title+'<p>Not linked.</p><label class="choice"><input type="checkbox" id="wa-accept">I understand the number can be banned</label><div class="row"><button type="button" data-act="wa-link">Link WhatsApp</button></div>';
+ return title+'<p>No account connected yet.</p><label class="choice"><input type="checkbox" id="wa-accept">I understand unofficial Baileys numbers can be banned</label><div class="row"><button type="button" data-act="wa-link">Quick link (Baileys)</button><button type="button" class="primary" data-page="WhatsApp">Add account in WhatsApp</button></div>';
 }
 const drawCard=(id,html)=>{const card=$(id);if(card)card.innerHTML=html()};
 let waPoll=0;
@@ -94,7 +103,7 @@ const settingsBeforeConnect=settings;
 settings=()=>settingsBeforeConnect()+(window.cosLocal?'<section class="card stack" id="postiz-card" style="margin-top:16px">'+postizCard()+'</section>'+'<section class="card stack" id="whatsapp-card" style="margin-top:16px">'+waCard()+'</section>':'');
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button'),act=b?.dataset.act;
- if(!b||b.disabled||!/^(postiz|wa)-/.test(act||''))return;
+ if(!b||b.disabled||!/^(postiz-|wa-(open|send|link|unlink)$)/.test(act||''))return;
  e.preventDefault();e.stopImmediatePropagation();
  if(act==='postiz-open')return openPostizSend(b.dataset.id,b.dataset.account);
  if(act==='wa-open')return openWhatsAppSend(b.dataset.id,b.dataset.account);

@@ -90,8 +90,9 @@ export function entryOf(m,phoneOf=()=>''){
  return {chat:digits(jid)||digits(m.key.remoteJidAlt)||phoneOf(lid)||lid,...(lid.endsWith('@lid')&&{lid}),id:m.key.id,me:Boolean(m.key.fromMe),text,at:Number(m.messageTimestamp)*1000||Date.now(),name:m.key.fromMe?'':String(m.pushName||'').slice(0,80),...(media&&{media})};
 }
 
-export function createInbox({read=()=>null,write=()=>{},send,download=async()=>fail('Not available here.'),fetcher=fetch,now=Date.now,pause=ms=>new Promise(done=>setTimeout(done,ms))}){
- const data={auto:false,flows:[],replies:[],chats:{},names:{},phones:{},...read()};
+export function createInbox({read=()=>null,write=()=>{},send,download=async()=>fail('Not available here.'),fetcher=fetch,now=Date.now,pause=ms=>new Promise(done=>setTimeout(done,ms)),onMessage=null,onAutomationEvent=null}){
+ const data={auto:false,flows:[],replies:[],chats:{},names:{},phones:{},executions:[],...read()};
+ if(!Array.isArray(data.executions))data.executions=[];
  // A conversation cut off in the middle of a reply by a closed app cannot go on; the next message starts afresh.
  for(const c of Object.values(data.chats))if(c.run&&!c.run.asking&&!c.run.until)c.run=null;
  const busy=new Set(),leaving=new Map();let timer=null;
@@ -101,6 +102,15 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
  const phoneOf=lid=>data.phones[lid]??'';
  const chatOf=id=>Object.hasOwn(data.chats,id)?data.chats[id]:fail('This chat is no longer here.',404);
  const nameOf=chat=>data.names[chat.id]||chat.name||(/^\d+$/.test(chat.id)?'+'+chat.id:'Unknown number');
+ function trackExecution(run,chat,status,detail=''){
+  if(!run?.execId)return;
+  const ts=now();
+  const entry={id:run.execId,flowId:run.flow,flowName:run.name,chatId:chat.id,triggerKind:run.triggerKind||'',status,detail:String(detail||'').slice(0,300),messagesSent:Number(run.messagesSent||0),creditsUsed:Number(run.creditsUsed||0),startedAt:run.startedAt||ts,finishedAt:status==='running'?null:ts};
+  const idx=data.executions.findIndex(e=>e.id===entry.id);
+  if(idx>=0)data.executions[idx]=entry;else data.executions.unshift(entry);
+  if(data.executions.length>150)data.executions.splice(150);
+  try{onAutomationEvent?.(entry)}catch{}
+ }
  function open(id){
   if(!Object.hasOwn(data.chats,id)){
    data.chats[id]={id,name:'',messages:[],unread:0,at:now(),details:{},ran:{},autoAt:[]};
@@ -114,30 +124,42 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
   chat.messages.push(entry);chat.messages.sort((a,b)=>a.at-b.at);chat.messages.splice(0,chat.messages.length-KEEP);
   chat.at=Math.max(chat.messages.at(-1).at,entry.at);return true;
  }
- const hand=(chat,why)=>{chat.run=null;chat.needs=why;chat.pausedUntil=now()+12*HOUR;save()};
+ const hand=(chat,why,execStatus='handoff')=>{
+  const prev=chat.run;chat.run=null;chat.needs=why;chat.pausedUntil=now()+12*HOUR;
+  if(prev)trackExecution(prev,chat,execStatus,why);
+  save();
+ };
 
- // One message out. The chat shows it only when WhatsApp took it.
+ // One message out. The chat shows it only when the provider took it.
  async function post(chat,text,auto,key=randomUUID(),file){
   const shown=file?('['+({image:'Photo',video:'Video'}[file.kind]??'Document')+'] '+(text||(file.kind==='document'?file.name:''))).trim():text;
   const out=leaving.get(chat.id)??new Set();leaving.set(chat.id,out);out.add(shown);
   try{
-   const {body}=await send({to:chat.id,text,key,...(file&&{file})});
-   if(body.state==='accepted'&&!body.duplicate){{const media=file&&mediaOf(body.message);add(chat,{id:body.messageId,me:true,text:shown,at:now(),...(auto&&{auto:true}),...(media&&{media})})}save()}
+   const {body}=await send({to:chat.id,text,key,auto:Boolean(auto),...(file&&{file})});
+   if(body.state==='accepted'&&!body.duplicate){
+    const media=file&&(mediaOf(body.message)||(body.media?{kind:body.media.kind||file.kind,mediaId:body.media.mediaId,mime:body.media.mime||file.mime,name:body.media.name||file.name,size:Number(body.media.size||file.bytes?.length||0)}:null));
+    add(chat,{id:body.messageId,me:true,text:shown,at:now(),status:'sent',...(auto&&{auto:true}),...(media&&{media})});
+    try{onMessage?.({direction:'out',chatId:chat.id,messageId:body.messageId,at:now(),auto:Boolean(auto),hasMedia:Boolean(file),mediaKind:file?.kind||'',creditsCharged:Number(body.creditsCharged||0)})}catch{}
+    save();
+   }
    return body;
   }finally{out.delete(shown)}
  }
  async function say(chat,text){
   chat.autoAt=chat.autoAt.filter(at=>at>now()-600000);
   // Two machines answering each other would never stop.
-  if(chat.autoAt.length>=12){hand(chat,'Automation stopped: too many replies in ten minutes.');return false}
+  if(chat.autoAt.length>=12){hand(chat,'Automation stopped: too many replies in ten minutes.','stopped');return false}
   chat.autoAt.push(now());
   const run=chat.run;
   await pause(900);
   // Only this conversation's own run may speak: the user may have answered meanwhile.
   if(run&&chat.run!==run)return false;
   const result=await post(chat,text.replace(/\{([\p{L}\p{N} _-]{1,30})\}/gu,(all,k)=>k==='name'?(chat.name||'there'):chat.details[k]??all),true);
-  if(result.state==='accepted')return !run||chat.run===run;
-  hand(chat,'An automatic reply was not sent. '+result.detail);return false;
+  if(result.state==='accepted'){
+   if(run){run.messagesSent=(run.messagesSent||0)+1;run.creditsUsed=(run.creditsUsed||0)+Number(result.creditsCharged||0);trackExecution(run,chat,'running')}
+   return !run||chat.run===run;
+  }
+  hand(chat,'An automatic reply was not sent. '+result.detail,'failed');return false;
  }
  const question=s=>s.text+(s.options.length?'\n\n'+s.options.map((o,i)=>(i+1)+'. '+o.label).join('\n'):'');
  async function advance(chat){
@@ -146,11 +168,11 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
    while(chat.run&&!chat.run.asking){
     const run=chat.run,s=run.steps[run.i];
     // What came in meanwhile is answered together, by a new run.
-    if(!s){chat.run=null;if(run.more)start(chat,run.more.join('\n').slice(0,4000),false);continue}
+    if(!s){trackExecution(run,chat,'completed');chat.run=null;if(run.more)start(chat,run.more.join('\n').slice(0,4000),false);continue}
     if(s.type==='say'){if(!await say(chat,s.text))break}
     else if(s.type==='ask'){if(await say(chat,question(s))){run.asking=now();run.tries=0}break}
     else if(s.type==='wait'){run.until??=now()+s.minutes*60000;if(now()<run.until)break;delete run.until}
-    else if(s.type==='person'){hand(chat,'Asked for a person.');break}
+    else if(s.type==='person'){hand(chat,'Asked for a person.','handoff');break}
     else{
      let answer=null;
      try{
@@ -158,7 +180,7 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
       if(r.ok)answer=[await r.json().catch(()=>({}))].flat()[0]??{};
      }catch{}
      if(chat.run!==run)break;
-     if(!answer){hand(chat,'n8n did not answer.');break}
+     if(!answer){hand(chat,'n8n did not answer.','failed');break}
      const text=answer.reply??answer.output;
      if(typeof text==='string'&&text.trim()&&!await say(chat,text.trim().slice(0,3000)))break;
     }
@@ -172,22 +194,24 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
   const plain=text.trim().toLowerCase();
   const pick=s.options.length?s.options[Number(plain.replace(/\D+$/,''))-1]??s.options.find(o=>o.label.toLowerCase()===plain)??s.options.find(o=>said(text,o.label)):null;
   if(s.options.length&&!pick){
-   if(++run.tries>2)return hand(chat,'Did not choose an answer.');
+   if(++run.tries>2)return hand(chat,'Did not choose an answer.','handoff');
    if(await say(chat,'Please reply with a number from 1 to '+s.options.length+'.'))run.asking=asked;
    return;
   }
   if(s.save)chat.details[s.save]=(pick?.label??text).slice(0,300);
   if(pick?.reply&&!await say(chat,pick.reply))return;
   if(chat.run!==run)return;
-  if(pick?.then==='person')return hand(chat,'Asked for a person.');
-  if(pick?.then==='stop'){chat.run=null;return}
+  if(pick?.then==='person')return hand(chat,'Asked for a person.','handoff');
+  if(pick?.then==='stop'){trackExecution(run,chat,'stopped','Ended by option.');chat.run=null;return}
   run.i++;await advance(chat);
  }
  function start(chat,text,fresh){
   const on=data.flows.filter(f=>f.on),of=kind=>on.filter(f=>f.trigger.kind===kind);
   const flow=of('words').find(f=>f.trigger.words.some(w=>said(text,w)))??of('away').find(f=>isAway(f.trigger,now())&&!(chat.ran[f.id]>now()-12*HOUR))??(fresh?of('new')[0]:null)??of('any').find(f=>!(chat.ran[f.id]>now()-DAY))??of('every')[0];
   if(!flow)return;
-  chat.ran[flow.id]=now();chat.run={flow:flow.id,name:flow.name,steps:structuredClone(flow.steps),i:0,text};
+  const ts=now();
+  chat.ran[flow.id]=ts;chat.run={execId:randomUUID(),flow:flow.id,name:flow.name,triggerKind:flow.trigger.kind,startedAt:ts,messagesSent:0,creditsUsed:0,steps:structuredClone(flow.steps),i:0,text};
+  trackExecution(chat.run,chat,'running');
  }
  // live is false for messages from before this moment: those are never answered. fresh ones, written while
  // the app was closed, still count as unread and can still say stop; the first sync is only shown.
@@ -206,10 +230,14 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
   save();
   if(!fresh)return;
   live&&=entry.at>=now()-300000;
-  if(entry.me){chat.run=null;chat.needs='';chat.unread=0;chat.pausedUntil=Math.max(chat.pausedUntil??0,entry.at+12*HOUR);return}
+  if(entry.me){
+   if(chat.run)trackExecution(chat.run,chat,'stopped','Paused by manual reply.');
+   chat.run=null;chat.needs='';chat.unread=0;chat.pausedUntil=Math.max(chat.pausedUntil??0,entry.at+12*HOUR);return;
+  }
+  try{onMessage?.({direction:'in',chatId:entry.chat,messageId:entry.id,at:entry.at,hasMedia:Boolean(entry.media),mediaKind:entry.media?.kind||''})}catch{}
   chat.unread++;
   if(stopWords.test(entry.text)){
-   const had=chat.run||chat.autoAt.length;chat.run=null;chat.stopped=true;
+   const had=chat.run||chat.autoAt.length;if(chat.run)trackExecution(chat.run,chat,'stopped','Contact sent STOP.');chat.run=null;chat.stopped=true;
    if(had&&data.auto&&live)await post(chat,'You will not get automatic messages here any more. Send START to turn them on again.',true);
    return;
   }
@@ -240,12 +268,13 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
  }
  const wrote=id=>Boolean(data.chats[id]?.messages.some(m=>!m.me&&m.at>now()-DAY));
  const summary=c=>({id:c.id,name:nameOf(c),at:c.at,unread:c.unread,last:c.messages.at(-1)?.text.slice(0,120)??'',me:c.messages.at(-1)?.me??false,needs:c.needs||'',stopped:Boolean(c.stopped),paused:c.pausedUntil>now(),running:c.run?.name??'',details:c.details});
- const view=()=>({auto:data.auto,flows:data.flows,replies:data.replies,chats:Object.values(data.chats).sort((a,b)=>b.at-a.at).map(summary)});
- // The keys that open a file stay here.
+ const view=()=>({auto:data.auto,flows:data.flows,replies:data.replies,chats:Object.values(data.chats).sort((a,b)=>b.at-a.at).map(summary),executions:data.executions.slice(0,50)});
+ // The keys that open a file (mediaKey, mediaId) stay inside the service.
  const whole=c=>({...summary(c),messages:c.messages.map(({media,...m})=>media?{...m,media:{kind:media.kind,mime:media.mime,name:media.name}}:m)});
  const flowOf=id=>data.flows.find(f=>f.id===id)??fail('This automation no longer exists.',404);
  const actions={
   view:()=>view(),
+  executions:()=>({executions:data.executions}),
   chat({id}){const c=chatOf(id);if(c.unread){c.unread=0;save()}return {chat:whole(c)}},
   contacts:()=>({contacts:Object.entries(data.names).map(([id,name])=>({id,name})).sort((a,b)=>a.name.localeCompare(b.name)).slice(0,2000)}),
   async media({id,message}){
@@ -265,12 +294,13 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
    if(!/^([1-9]\d{6,14}|\d{5,20}@lid)$/.test(to))fail('Enter the number with its country code, such as 91 98765 43210.');
    file=file?fileOf(file):undefined;text=file&&!String(text??'').trim()?'':words(text,3000,'The message');
    const had=Object.hasOwn(data.chats,to),c=open(to),r=await post(c,text,false,key,file);
-   if(r.state!=='accepted'){if(!had)delete data.chats[to];fail(r.detail,409)}
+   if(r.state!=='accepted'){if(!had)delete data.chats[to];fail(r.detail,r.code==='INSUFFICIENT_WALLET_CREDITS'||r.code==='ACCOUNT_ALLOCATION_EXCEEDED'||r.code==='ACCOUNT_MESSAGE_LIMIT_EXCEEDED'?402:409)}
    // Answering by hand takes the chat over from the automation.
+   if(c.run)trackExecution(c.run,c,'stopped','Taken over by manual reply.');
    c.run=null;c.needs='';c.unread=0;c.pausedUntil=now()+12*HOUR;save();return {chat:whole(c)};
   },
   resume({id}){const c=chatOf(id);c.pausedUntil=0;c.needs='';save();return {chat:whole(c)}},
-  pause({id}){const c=chatOf(id);c.run=null;c.pausedUntil=now()+12*HOUR;save();return {chat:whole(c)}},
+  pause({id}){const c=chatOf(id);if(c.run)trackExecution(c.run,c,'stopped','Paused manually.');c.run=null;c.pausedUntil=now()+12*HOUR;save();return {chat:whole(c)}},
   auto({on}){if(typeof on!=='boolean')fail('Invalid setting.');data.auto=on;if(!on)for(const c of Object.values(data.chats))c.run=null;flush();return view()},
   'save-flow'({id,flow}){
    const clean=validateFlow(flow);
@@ -282,7 +312,22 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
   'delete-flow'({id}){flowOf(id);data.flows=data.flows.filter(f=>f.id!==id);for(const c of Object.values(data.chats))if(c.run?.flow===id)c.run=null;flush();return view()},
   try:({flow,messages})=>tryFlow(flow,messages)
  };
- return {receive,learn,tick,wrote,phoneOf,view,flush,
+ function updateStatus(messageId,status,error=''){
+  if(!messageId||!status)return false;
+  for(const c of Object.values(data.chats)){
+   const m=c.messages.find(msg=>msg.id===messageId);
+   if(m){m.status=String(status);if(error)m.statusError=String(error).slice(0,200);else delete m.statusError;save();return true}
+  }
+  return false;
+ }
+ return {receive,learn,tick,wrote,phoneOf,view,flush,updateStatus,
+  recordExternalMessage(entry){
+   if(!entry?.chat||!entry?.id)return false;
+   const c=open(entry.chat);
+   const added=add(c,{id:entry.id,me:Boolean(entry.me),text:entry.text,at:entry.at||now(),status:entry.status||'sent',...(entry.media&&{media:entry.media})});
+   if(added)save();
+   return added;
+  },
   // Unlinking forgets the conversations; the automations stay.
   forget(){Object.assign(data,{auto:false,chats:{},names:{},phones:{}});flush()},
   async handle(body){if(!Object.hasOwn(actions,body?.action))fail('Unknown action.');return actions[body.action](body)}};

@@ -153,54 +153,115 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
   store(ws,latest);return view(brand);
  }
 
- // WhatsApp: the worker holds the linked session; the app only asks it.
+ // WhatsApp: the worker holds the linked sessions, inboxes, wallet, and Meta Cloud API; the app proxies requests to it.
  const settingsOf=()=>readJson(waFile,{reminders:false,reminded:{}});
  async function worker(route,body,headers={},wait=20000){
   if(!waUrl||!waToken)fail('WhatsApp needs the full start (start.cmd or start.sh).',409);
   let r,data;
   try{
-   r=await fetcher(waUrl+route,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(wait),headers:{authorization:'Bearer '+waToken,...(body&&{'content-type':'application/json'}),...headers},...(body&&{body:JSON.stringify(body)})});
+   r=await fetcher(waUrl+route,{method:body!==undefined?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(wait),headers:{authorization:'Bearer '+waToken,...(body!==undefined&&{'content-type':'application/json'}),...headers},...(body!==undefined&&{body:JSON.stringify(body)})});
    data=await r.json();
   }catch{fail('The WhatsApp service could not be reached.',502)}
+  if(!r.ok&&route!=='/send'&&data?.detail){
+   fail(data.detail,[400,402,403,404,409,502,503].includes(r.status)?r.status:400);
+  }
   return data;
  }
  async function whatsapp(){
   const {reminders,chatLink=null}=settingsOf();
-  if(!waUrl||!waToken)return {available:false,status:'unavailable',reminders,chatLink};
+  if(!waUrl||!waToken)return {available:false,status:'unavailable',reminders,chatLink,accounts:[],defaultAccountId:null};
   const s=await worker('/status').catch(()=>null);
-  return {available:!!s,status:s?.status??'unreachable',qr:s?.qr??'',me:s?.me??'',reminders,chatLink};
+  return {
+   available:!!s,
+   status:s?.status??'unreachable',
+   qr:s?.qr??'',
+   me:s?.me??'',
+   reminders,
+   chatLink,
+   ...(Array.isArray(s?.accounts)&&{accounts:s.accounts}),
+   ...(s?.defaultAccountId!==undefined&&{defaultAccountId:s.defaultAccountId})
+  };
  }
- async function link(accept){
+ async function link(accept,accountId){
   if(accept!==true)fail('Accept the warning first.');
-  await worker('/link',{});return whatsapp();
+  await worker('/link',accountId?{accountId}:{});return whatsapp();
  }
- async function unlink(){await worker('/unlink',{});writeJson(waFile,{...settingsOf(),reminders:false},0o600);return whatsapp()}
+ async function unlink(accountId){await worker('/unlink',accountId?{accountId}:{});writeJson(waFile,{...settingsOf(),reminders:false},0o600);return whatsapp()}
  async function setReminders(on){
   if(typeof on!=='boolean')fail('Invalid setting.');
   writeJson(waFile,{...settingsOf(),reminders:on},0o600);return whatsapp();
  }
  // The number and first words of the "chat with us" link that goes on posts.
- async function setChatLink(number,text){
+ async function setChatLink(number,text,accountId){
   number=String(number??'').replace(/[ ()+-]/g,'');
   if(!/^[1-9]\d{6,14}$/.test(number))fail('Enter your number with its country code, such as 91 98765 43210.');
   if(typeof text!=='string'||text.length>300)fail('The first message can have up to 300 characters.');
-  writeJson(waFile,{...settingsOf(),chatLink:{number,text:text.trim()}},0o600);return whatsapp();
+  writeJson(waFile,{...settingsOf(),chatLink:{number,text:text.trim()}},0o600);
+  if(accountId&&waUrl&&waToken){
+   await worker('/accounts/update',{accountId,chatLink:{number,text:text.trim()}}).catch(()=>{});
+  }
+  return whatsapp();
  }
  async function inbox(body){
   const r=await worker('/inbox',body,{},body.file||body.action==='media'?150000:20000);
-  if(r.state==='blocked')fail(r.detail,409);
+  if(r.state==='blocked'){
+   const code=r.code==='INSUFFICIENT_WALLET_CREDITS'||r.code==='ACCOUNT_ALLOCATION_EXCEEDED'||r.code==='ACCOUNT_MESSAGE_LIMIT_EXCEEDED'?402:r.code==='ACCOUNT_DISCONNECTED'?503:409;
+   fail(r.detail,code);
+  }
   return r;
  }
- const groups=async()=>({groups:(await worker('/groups')).groups??[]});
+ const groups=async accountId=>({groups:(await worker('/groups'+(accountId?'?accountId='+encodeURIComponent(accountId):''))).groups??[]});
  // One post to one chat, after a confirmation that showed both.
- async function sendWhatsApp(brand,{plan:planId,account:accountId,to}){
+ async function sendWhatsApp(brand,{plan:planId,account:accountId,to,waAccountId}){
   const ws=open(brand),{target,account,content}=ready(ws,planId,accountId);
   const chat=String(to??'').trim().replace(/^\+/,'').replace(/(?<=\d)[ ()-]+(?=\d)/g,'');
   if(!/^([1-9]\d{6,14}|\d{5,30}(-\d+)?@g\.us)$/.test(chat))fail('Choose a group, or enter a number with its country code.');
   const text=composeText(content,account.platform);
   if(!text.trim())fail('This post has no text to send.');
-  const r=await worker('/send',{to:chat,text},{'idempotency-key':sha([planId,accountId,target.revision,chat].join('|'))});
+  const body={to:chat,text,...(waAccountId&&{accountId:waAccountId})};
+  const r=await worker('/send',body,{'idempotency-key':sha([planId,accountId,target.revision,chat,waAccountId||''].filter(Boolean).join('|'))});
   return {result:{state:r.state,detail:r.detail}};
+ }
+ // Agency multi-account, Meta Cloud API, shared wallet & activity proxy methods
+ const agencyOverview=accountId=>worker('/agency/overview'+(accountId?'?accountId='+encodeURIComponent(accountId):''));
+ const listAccounts=()=>worker('/accounts');
+ const createAccount=data=>worker('/accounts',data??{});
+ const updateAccount=data=>worker('/accounts/update',data??{});
+ const deleteAccount=data=>worker('/accounts/delete',data??{});
+ const connectAccount=data=>worker('/accounts/connect',data??{});
+ const disconnectAccount=data=>worker('/accounts/disconnect',data??{});
+ const configureMeta=data=>worker('/accounts/meta/configure',data??{});
+ const verifyMeta=data=>worker('/accounts/meta/verify',data??{});
+ const completeMetaEmbeddedSignup=data=>worker('/accounts/meta/embedded-signup',data??{});
+ const metaConfig=()=>worker('/accounts/meta/config');
+ const sendTemplate=data=>worker('/accounts/send-template',data??{}, {}, 60000);
+ const walletView=()=>worker('/wallet');
+ const walletTopUp=data=>worker('/wallet/topup',data??{});
+ const walletBasis=data=>worker('/wallet/basis',data??{});
+ const walletAllocation=data=>worker('/wallet/allocation',data??{});
+ const walletReallocate=data=>worker('/wallet/reallocate',data??{});
+ const walletPricing=data=>worker('/wallet/pricing',data??{});
+ const activity=({accountId='all',eventType='all',limit=60}={})=>{
+  const qs=new URLSearchParams({accountId,eventType,limit:String(limit)}).toString();
+  return worker('/activity?'+qs);
+ };
+ async function forwardMetaWebhook({method,pathname,search='',rawBody,headers={}}){
+  if(!waUrl)return {status:503,contentType:'text/plain',body:'WhatsApp worker unavailable.'};
+  const fwdHeaders={};
+  if(headers['x-hub-signature-256'])fwdHeaders['x-hub-signature-256']=headers['x-hub-signature-256'];
+  if(headers['content-type'])fwdHeaders['content-type']=headers['content-type'];
+  try{
+   const r=await fetcher(waUrl+pathname+search,{
+    method,
+    redirect:'error',
+    signal:AbortSignal.timeout(20000),
+    headers:fwdHeaders,
+    ...(method==='POST'&&rawBody&&{body:rawBody})
+   });
+   return {status:r.status,contentType:r.headers.get('content-type')||'application/json',body:await r.text()};
+  }catch{
+   return {status:502,contentType:'text/plain',body:'WhatsApp webhook worker unreachable.'};
+  }
  }
  // Fixed wording: reminders never carry post text.
  async function remind(){
@@ -254,5 +315,8 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
    const latest=settingsOf();latest.reminded[key]=now();writeJson(waFile,latest,0o600);
   }
  }
- return {protect,view,connect,signIn,disconnect,map,send,refresh,whatsapp,link,unlink,setReminders,setChatLink,inbox,groups,sendWhatsApp,remind,runSchedules,sendSteps};
+ return {protect,view,connect,signIn,disconnect,map,send,refresh,whatsapp,link,unlink,setReminders,setChatLink,inbox,groups,sendWhatsApp,remind,runSchedules,sendSteps,
+  agencyOverview,listAccounts,createAccount,updateAccount,deleteAccount,connectAccount,disconnectAccount,
+  configureMeta,verifyMeta,completeMetaEmbeddedSignup,metaConfig,sendTemplate,
+  walletView,walletTopUp,walletBasis,walletAllocation,walletReallocate,walletPricing,activity,forwardMetaWebhook};
 }

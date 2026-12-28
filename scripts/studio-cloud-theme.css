@@ -557,12 +557,16 @@ i.posted{background:var(--accent)}i.open{background:color-mix(in srgb,var(--acce
 #nav-tip{position:fixed;left:0;top:0;z-index:25;padding:.35rem .7rem;border:1px solid var(--glass-line);border-radius:10px;background:var(--glass-strong);backdrop-filter:var(--blur);box-shadow:var(--lift-high);font-size:.8125rem;font-weight:600;pointer-events:none;opacity:0}
 @media(min-width:1051px){
  html[data-side=small] .shell{grid-template-columns:5.75rem minmax(0,1fr)}
- html[data-side=small] .shell>aside{padding-inline:.75rem}
- html[data-side=small] .brand{flex-direction:column;gap:var(--space-2);padding:0 0 var(--space-3)}html[data-side=small] #side-toggle{margin:0}
- html[data-side=small] :is(.brand b,.nav em,.bottom,.nav-group:first-child){display:none}
- html[data-side=small] .nav-group{height:1px;margin:.6rem .9rem;padding:0;overflow:hidden;background:var(--line);color:transparent}
- html[data-side=small] .nav{justify-content:center;padding-inline:0}
- html[data-side=small] .nav-count{position:absolute;right:.35rem;top:.2rem;min-width:1.1rem;padding:0 .25rem;font-size:.6875rem;line-height:1.1rem}
+ html[data-side=small] .shell>aside{width:4.75rem;padding-inline:.75rem;z-index:16;transition:width 220ms var(--ease-out),padding 220ms var(--ease-out),box-shadow 220ms ease}
+ html[data-side=small] .shell>aside:not(.expanded) .brand{flex-direction:column;gap:var(--space-2);padding:0 0 var(--space-3)}
+ html[data-side=small] .shell>aside:not(.expanded) #side-toggle{margin:0}
+ html[data-side=small] .shell>aside:not(.expanded) :is(.brand b,.nav em,.bottom,.nav-group:first-child,.nav-sub-group){display:none}
+ html[data-side=small] .shell>aside:not(.expanded) .nav-group{height:1px;margin:.6rem .9rem;padding:0;overflow:hidden;background:var(--line);color:transparent}
+ html[data-side=small] .shell>aside:not(.expanded) .nav{justify-content:center;padding-inline:0}
+ html[data-side=small] .shell>aside:not(.expanded) .nav-count{position:absolute;right:.35rem;top:.2rem;min-width:1.1rem;padding:0 .25rem;font-size:.6875rem;line-height:1.1rem}
+ html[data-side=small] .shell>aside.expanded{width:17rem;padding-inline:var(--space-4);box-shadow:var(--glass-shine),0 22px 54px -16px #0b1f1745}
+ html[data-side=small] .shell>aside.expanded #nav-tip{display:none}
+ html[data-side-pinned=true] #side-toggle{color:var(--accent);background:var(--action-soft)}
 }
 @media(max-width:1050px){#side-toggle,.side-next{display:none}.brand{justify-content:center}}
 @media(min-width:681px) and (max-width:1050px){.shell{grid-template-columns:7.75rem minmax(0,1fr)}.nav-count{position:absolute;right:.6rem;top:.3rem}}
@@ -723,3 +727,102 @@ a.chat-out{display:inline-flex;align-items:center;min-height:2.75rem;padding:0 .
 }
 @keyframes chat-in{from{opacity:0;transform:translateY(8px) scale(.98)}}
 #dialog-content>.stack>form>.row:has(>button.primary){margin-inline:0;padding-inline:0;border:0;background:none;backdrop-filter:none}
+
+/* WhatsApp Sidebar Submenu & Multi-Account Agency UI */
+.nav-sub-group{display:grid;gap:2px;margin:2px 0 6px 22px;padding-left:10px;border-left:1px solid var(--glass-line)}
+.nav-sub{display:flex;align-items:center;min-height:2rem;padding:.28rem .65rem;border:0;border-radius:9px;background:transparent;color:var(--muted);font-size:.875rem;text-align:left;cursor:pointer;white-space:nowrap}
+.nav-sub:hover{background:var(--action-soft);color:var(--text)}
+.nav-sub.active{background:var(--action-soft-hover);color:var(--accent);font-weight:600}
+@media(max-width:1050px){.nav-sub-group{display:none}}
+#side-toggle svg{transition:rotate 220ms var(--ease-out)}
+html[data-side-pinned=true] #side-toggle svg{rotate:0deg}
+html[data-side-pinned=false] #side-toggle svg{rotate:42deg}
+
+.wa-header-card{margin-bottom:var(--panel-gap)}
+.wa-header-row,.wa-identity-row{gap:var(--space-3);align-items:center}
+.wa-header-actions,.wa-identity-meta{gap:var(--space-2);align-items:center}
+.wa-identity{margin-bottom:var(--panel-gap);padding:var(--space-4) var(--space-5)}
+.wa-warn-banner{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);flex-wrap:wrap;margin-top:var(--space-3)!important}
+.wa-sending-note{margin-top:-6px}
+.wa-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:6px;flex:none}
+.wa-provider.meta{background:color-mix(in srgb,#1d6fb8 16%,transparent);color:#1d6fb8}
+.wa-provider.baileys{background:color-mix(in srgb,#8a481e 16%,transparent);color:var(--status-warning-text)}
+@media(prefers-color-scheme:dark){.wa-provider.meta{color:#86c2ff}}
+
+/* Searchable Account Selector */
+.wa-picker{position:relative;min-width:min(100%,18rem);max-width:100%}
+.wa-picker-btn{width:100%;display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-height:2.75rem;padding:.45rem .8rem;text-align:left}
+.wa-picker-summary{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;min-width:0}
+.wa-sep{color:var(--muted);opacity:.5}
+.wa-caret{flex:none;color:var(--muted)}
+.wa-picker-menu{position:absolute;top:calc(100% + 6px);left:0;right:0;min-width:min(92vw,24rem);z-index:30;padding:var(--space-3);border:1px solid var(--glass-line);border-radius:16px;background:var(--glass-strong);backdrop-filter:blur(26px) saturate(170%);box-shadow:var(--glass-shine),var(--shadow-dialog);display:grid;gap:var(--space-2)}
+.wa-picker-list{display:grid;gap:4px;max-height:16rem;overflow-y:auto}
+.wa-picker-item{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);width:100%;padding:.55rem .65rem;border:1px solid transparent;border-radius:10px;background:transparent;text-align:left}
+.wa-picker-item:hover,.wa-picker-item.active{background:var(--action-soft);border-color:var(--selected-border)}
+.wa-picker-info{display:grid;min-width:0}
+.wa-picker-info strong,.wa-picker-info small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wa-picker-tags{display:flex;align-items:center;gap:4px;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.wa-picker-foot{padding-top:var(--space-2);border-top:1px solid var(--line)}
+.wa-picker-foot button{width:100%}
+.wa-picker-empty{padding:var(--space-3);text-align:center}
+
+/* Dashboard KPIs, Wallet Strip, Account Table & Real Analytics Charts */
+.wa-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11.5rem),1fr));gap:var(--space-3);margin-bottom:var(--panel-gap)}
+.wa-kpi{padding:var(--space-4)}
+.wa-kpi .kpi{font-size:1.7rem;margin:4px 0}
+.wa-kpi.good .kpi{color:var(--status-positive-text)}
+.wa-kpi.warn .kpi{color:var(--status-warning-text)}
+.wa-wallet-strip{margin-bottom:var(--panel-gap)}
+.wa-table{font-size:.875rem}
+.wa-table th,.wa-table td{padding:.65rem .7rem;vertical-align:middle}
+.wa-row-actions{display:flex;gap:4px;flex-wrap:wrap}
+.wa-row-actions button{min-height:2rem;padding:.2rem .5rem;font-size:.8125rem}
+.wa-analytics-grid{margin-top:var(--panel-gap)}
+.wa-chart-bars{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(1.4rem,1fr);gap:6px;height:11rem;padding-top:.6rem;overflow-x:auto}
+.wa-bar-col{display:grid;grid-template-rows:minmax(0,1fr) 1.5rem;align-items:end;justify-items:center;border-radius:8px;padding:2px}
+.wa-bar-col:hover,.wa-bar-col:focus-visible{background:var(--action-soft)}
+.wa-bar-pair{display:flex;align-items:flex-end;gap:2px;height:100%;width:100%;justify-content:center}
+.wa-bar-pair i{display:block;width:min(10px,42%);min-height:0;border-radius:4px 4px 0 0}
+.wa-bar-pair i.sent,.wa-lg-sent,.wa-meter-track i.sent,.wa-split-bar i.sent{background:var(--accent)}
+.wa-bar-pair i.recv,.wa-lg-recv,.wa-split-bar i.recv{background:color-mix(in srgb,var(--accent) 36%,var(--text))}
+.wa-meter-track{height:8px;border-radius:99px;background:var(--surface-subtle);overflow:hidden}
+.wa-meter-track.subtle{height:5px;margin-top:3px}
+.wa-meter-track i{display:block;height:100%;border-radius:99px}
+.wa-meter-track i.credits{background:var(--status-warning-text)}
+.wa-breakdown{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-3)}
+.wa-split-bar{display:flex;height:18px;border-radius:99px;overflow:hidden;background:var(--surface-subtle);gap:2px}
+.wa-split-bar i{display:block;height:100%}
+.wa-act-tabs{margin:0;flex-wrap:wrap}
+.wa-act-tabs button{min-height:2rem;padding:.2rem .6rem;font-size:.8125rem}
+.wa-activity{list-style:none;margin:0;padding:0;display:grid;gap:0}
+.wa-activity li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--space-3);padding:.6rem 0;border-top:1px solid var(--line)}
+.wa-activity li:first-child{border-top:0}
+.wa-act-text{display:grid;min-width:0}
+.wa-act-text strong{font-weight:500;overflow-wrap:anywhere}
+.wa-act-time{white-space:nowrap}
+
+/* Link Accounts, Provider Cards, Modals & Ticks */
+.wa-acc-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:var(--panel-gap)}
+.wa-acc-card{margin:0!important}
+.wa-acc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2);padding:var(--space-3);border-radius:12px;background:var(--surface-subtle)}
+.wa-acc-grid small{display:block}
+.wa-qr-box{display:grid;justify-items:center;gap:var(--space-2);padding:var(--space-3);border:1px dashed var(--control-border);border-radius:12px;text-align:center}
+.wa-meta-box{display:grid;gap:var(--space-2);padding:var(--space-3);border:1px solid var(--glass-line);border-radius:12px;background:var(--surface-subtle)}
+.wa-acc-actions{gap:var(--space-2)}
+.wa-choice-grid{display:grid;gap:var(--space-3);margin-top:var(--space-3)}
+.wa-provider-card{display:grid;gap:6px;justify-items:start;text-align:left;padding:var(--space-4);border-radius:14px}
+.wa-provider-card strong{font-size:1rem}
+.wa-alloc-extra{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-3)}
+.wa-price-row{padding:.45rem 0;border-top:1px solid var(--line);flex-wrap:nowrap}
+.wa-price-row:first-child{border-top:0}
+.wa-danger{color:var(--status-error-text)!important}
+.wa-btn-danger{background:var(--status-error-text)!important;border-color:var(--status-error-text)!important;color:#fff!important}
+.wa-tick{font-weight:600}
+.wa-tick.read{color:var(--accent)}
+.wa-tick.fail{color:var(--status-error-text)}
+@media(max-width:680px){
+ .wa-acc-grid{grid-template-columns:1fr}
+ .wa-activity li{grid-template-columns:auto minmax(0,1fr)}
+ .wa-act-time{grid-column:2}
+ .wa-picker-menu{left:0;right:auto;min-width:min(90vw,22rem)}
+}

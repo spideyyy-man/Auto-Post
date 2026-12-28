@@ -23,33 +23,75 @@ window.addEventListener('pointermove',e=>{
 },{passive:true});
 document.documentElement?.addEventListener?.('pointerleave',()=>{lamp.style.opacity='0'});
 
-/* The menu panel: narrow or wide, a highlight that follows the pointer, and names beside a narrow menu. */
+/* The menu panel: collapsed by default, expands smoothly on hover/focus, and supports pin/unpin. */
 const side=document.querySelector('.shell>aside');
+const sidePinned=()=>document.documentElement.dataset.sidePinned==='true';
 const sideSmall=()=>document.documentElement.dataset.side==='small';
+let sideCollapseTimer=0;
+function updateSideToggle(){
+ const b=$('side-toggle');if(!b)return;
+ const pinned=sidePinned(),expanded=pinned||!!side?.classList.contains('expanded');
+ b.setAttribute('aria-pressed',String(pinned));
+ b.setAttribute('aria-expanded',String(expanded));
+ b.setAttribute('aria-label',pinned?'Unpin sidebar':'Pin sidebar open');
+ b.title=pinned?'Unpin sidebar (return to hover expand)':'Pin sidebar open (Ctrl+B)';
+}
+function setSideExpanded(on){
+ if(!side)return;
+ clearTimeout(sideCollapseTimer);sideCollapseTimer=0;
+ const should=!!on&&!sidePinned()&&innerWidth>1050;
+ if(side.classList.contains('expanded')===should)return;
+ side.classList.toggle('expanded',should);
+ if(should){const tip=$('nav-tip');if(tip)tip.style.opacity='0'}
+ updateSideToggle();
+ glide();
+}
 function setSide(small){
- document.documentElement.dataset.side=small?'small':'wide';
- try{localStorage.setItem('cos-side',small?'small':'wide')}catch{}
- const b=$('side-toggle');b?.setAttribute('aria-expanded',String(!small));b?.setAttribute('aria-label',small?'Make the menu wide':'Make the menu narrow');
+ // Backward-compatible helper: small=true -> unpinned/collapsed; small=false -> pinned/expanded.
+ const pinned=!small;
+ document.documentElement.dataset.sidePinned=pinned?'true':'false';
+ document.documentElement.dataset.side=pinned?'wide':'small';
+ if(pinned)side?.classList.remove('expanded');
+ try{localStorage.setItem('cos-side-pin',pinned?'1':'0');localStorage.setItem('cos-side',pinned?'wide':'small')}catch{}
+ updateSideToggle();
+ glide();
 }
 if(side?.querySelector?.('.brand')){
- side.querySelector('.brand').insertAdjacentHTML('beforeend','<button type="button" id="side-toggle"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m13 7-5 5 5 5M18 7l-5 5 5 5"/></svg></button>');
- let small=false;try{small=localStorage.getItem('cos-side')==='small'}catch{}
- setSide(small);
- $('side-toggle').addEventListener('click',()=>setSide(!sideSmall()));
+ side.querySelector('.brand').insertAdjacentHTML('beforeend','<button type="button" id="side-toggle"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></button>');
+ // Default state is collapsed (unpinned) unless user explicitly pinned it.
+ let pinned=false;try{pinned=localStorage.getItem('cos-side-pin')==='1'}catch{}
+ setSide(!pinned);
+ $('side-toggle').addEventListener('click',()=>setSide(sidePinned()));
  new ResizeObserver(()=>glide()).observe(side);
  const hover=document.createElement('span');hover.id='nav-hover';hover.setAttribute('aria-hidden','true');side.appendChild(hover);
  const tip=document.createElement('div');tip.id='nav-tip';tip.setAttribute('aria-hidden','true');document.body.appendChild(tip);
  const leave=()=>{hover.style.opacity=tip.style.opacity='0'};
+ side.addEventListener('pointerenter',e=>{
+  if(e.pointerType==='touch'||sidePinned()||innerWidth<=1050)return;
+  clearTimeout(sideCollapseTimer);sideCollapseTimer=0;
+  setSideExpanded(true);
+ });
+ side.addEventListener('pointerleave',e=>{
+  leave();
+  if(e.pointerType==='touch'||sidePinned()||innerWidth<=1050)return;
+  clearTimeout(sideCollapseTimer);
+  // Short grace delay prevents accidental collapse when moving across submenu gaps.
+  sideCollapseTimer=setTimeout(()=>{if(!side.matches(':hover')&&!side.contains(document.activeElement))setSideExpanded(false)},180);
+ });
+ side.addEventListener('focusin',()=>{if(!sidePinned()&&innerWidth>1050)setSideExpanded(true)});
+ side.addEventListener('focusout',e=>{if(!sidePinned()&&innerWidth>1050&&!side.contains(e.relatedTarget)){clearTimeout(sideCollapseTimer);sideCollapseTimer=setTimeout(()=>{if(!side.contains(document.activeElement)&&!side.matches(':hover'))setSideExpanded(false)},100)}});
  side.addEventListener('pointerover',e=>{
-  const item=e.target.closest('.nav');if(!item||e.pointerType!=='mouse')return leave();
+  const item=e.target.closest('.nav,.nav-sub');if(!item||e.pointerType!=='mouse')return leave();
   // The first item appears in place; after that the highlight slides.
   if(hover.style.opacity!=='1')hover.style.transition='opacity 160ms ease';else hover.style.transition='';
   Object.assign(hover.style,{transform:'translate('+item.offsetLeft+'px,'+item.offsetTop+'px)',width:item.offsetWidth+'px',height:item.offsetHeight+'px',opacity:'1'});
-  if(!sideSmall()||innerWidth<=1050)return;
-  const r=item.getBoundingClientRect();tip.textContent=item.getAttribute('aria-label');
+  if(!sideSmall()||side.classList.contains('expanded')||innerWidth<=1050)return;
+  const r=item.getBoundingClientRect();tip.textContent=item.getAttribute('aria-label')||item.textContent.trim();
   tip.style.transform='translate('+(r.right+14)+'px,'+(r.top+r.height/2-16)+'px)';tip.style.opacity='1';
  });
- side.addEventListener('pointerleave',leave);side.addEventListener('click',leave);
+ side.addEventListener('click',e=>{leave();if(e.target.closest('.nav,.nav-sub')&&!sidePinned()&&innerWidth>1050)setSideExpanded(false)});
+ document.addEventListener('pointerdown',e=>{if(!sidePinned()&&side.classList.contains('expanded')&&!side.contains(e.target))setSideExpanded(false)});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!sidePinned()&&side.classList.contains('expanded')&&!document.querySelector('dialog[open]'))setSideExpanded(false)});
 }
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'&&innerWidth>1050&&!document.querySelector('dialog[open]')){e.preventDefault();setSide(!sideSmall())}});
 

@@ -69,23 +69,42 @@ export function createSender({sock,allowlist,store=new Map(),known=()=>false,lim
 }
 
 // routes: extra 'METHOD /path' handlers, behind the same token.
-export function createHandler({token,send,routes={}}){
+// publicRoutes: [{ method, pattern, maxBytes, handler }] evaluated before Bearer auth (e.g. Meta webhooks).
+export function createHandler({token,send,routes={},publicRoutes=[]}){
  if(typeof token!=='string'||token.length<32)throw Error('WA_TOKEN must be at least 32 characters.');
  const expected=digest('Bearer '+token);
  return async function handle(req,res){
   let out;
   try{
+   const parsedUrl=new URL(req.url||'/' ,'http://localhost'),pathname=parsedUrl.pathname;
+   const pub=publicRoutes.find(r=>r.method===req.method&&(typeof r.pattern==='string'?r.pattern===pathname:r.pattern.test(pathname)));
+   if(pub){
+    const max=pub.maxBytes??1048576;let size=0;const chunks=[];
+    for await(const chunk of req){size+=chunk.length;if(size>max)break;chunks.push(chunk);}
+    if(size>max)out={status:413,body:{state:'blocked',detail:'Request body too large.'}};
+    else{
+     const rawBody=Buffer.concat(chunks);
+     const match=typeof pub.pattern==='string'?null:pub.pattern.exec(pathname);
+     const params=match?.groups??{};
+     try{out=await pub.handler({req,res,url:parsedUrl,rawBody,params});}
+     catch(e){if(!e.code||typeof e.code!=='number')throw e;out=reply(e.code,'blocked',e.message);}
+    }
+    const contentType=out.contentType||'application/json';
+    res.writeHead(out.status,{'content-type':contentType});
+    res.end(contentType==='application/json'?JSON.stringify(out.body):String(out.body??''));
+    return;
+   }
    // Equal-length digests keep the comparison constant-time for any header.
    if(!crypto.timingSafeEqual(digest(String(req.headers.authorization||'')),expected))out=reply(401,'blocked','Unauthorized.');
    else{
-    const route=Object.hasOwn(routes,req.method+' '+req.url)&&routes[req.method+' '+req.url];
-    // Only the inbox takes files.
-    const max=route&&req.url==='/inbox'?23000000:131072;let size=0,body;const chunks=[];
+    const route=(Object.hasOwn(routes,req.method+' '+pathname)&&routes[req.method+' '+pathname])||(Object.hasOwn(routes,req.method+' '+req.url)&&routes[req.method+' '+req.url]);
+    // Only the inbox and media/template sends take larger payloads.
+    const max=route&&(pathname==='/inbox'||pathname==='/accounts/send-template')?23000000:131072;let size=0,body;const chunks=[];
     for await(const chunk of req){size+=chunk.length;if(size>max)break;chunks.push(chunk);}
     try{body=size<=max?JSON.parse(Buffer.concat(chunks).toString('utf8')):null;}catch{}
-    if(route)try{out={status:200,body:await route(body)}}catch(e){if(!e.code||typeof e.code!=='number')throw e;out=reply(e.code,'blocked',e.message)}
-    else if(req.method!=='POST'||req.url!=='/send')out=reply(404,'blocked','Not found.');
-    else out=body&&typeof body==='object'?await send({to:body.to,text:body.text,key:req.headers['idempotency-key']}):reply(400,'blocked','Invalid or oversized JSON.');
+    if(route)try{out={status:200,body:await route(body,{req,url:parsedUrl,headers:req.headers})}}catch(e){if(!e.code||typeof e.code!=='number')throw e;out=reply(e.code,'blocked',e.message)}
+    else if(req.method!=='POST'||pathname!=='/send')out=reply(404,'blocked','Not found.');
+    else out=body&&typeof body==='object'?await send({to:body.to,text:body.text,key:req.headers['idempotency-key'],accountId:body.accountId}):reply(400,'blocked','Invalid or oversized JSON.');
    }
   }catch{out=reply(500,'uncertain','Internal error.');}
   res.writeHead(out.status,{'content-type':'application/json'});

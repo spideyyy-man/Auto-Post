@@ -10,7 +10,7 @@ const copy=(dir,wanted)=>{
  for(const name of fs.readdirSync(path.join(root,dir)))if(wanted.test(name))fs.copyFileSync(path.join(root,dir,name),path.join(out,dir,name));
 };
 copy('scripts',/^(studio-.*\.(mjs|js|css|html)|content-os-.*\.html|mcp-.*\.mjs|start-local\.mjs)$/);
-copy('workers/whatsapp',/^(server|core|inbox)\.mjs$/);
+copy('workers/whatsapp',/\.mjs$/);
 
 // With these set, everyone who installs the app signs in to YouTube with one press. Google treats a desktop client as public.
 const {COS_GOOGLE_CLIENT_ID:clientId,COS_GOOGLE_CLIENT_SECRET:clientSecret}=process.env;

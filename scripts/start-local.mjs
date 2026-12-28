@@ -51,12 +51,23 @@ function serve(id){
 const escapeHtml=text=>text.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const signInPage=(ok,message,pick='')=>'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Content OS</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1411;color:#e8efe9;font:1.05rem/1.6 system-ui,sans-serif}main{max-width:26rem;margin:1.5rem;padding:2rem;border:1px solid #2f3b33;border-radius:20px;background:#171e1a;text-align:center}b{display:block;font-size:2.5rem;color:'+(ok?'#8fd0bb':'#f0b27f')+'}a{display:block;margin-top:.6rem;padding:.8rem 1rem;border:1px solid #4a5c50;border-radius:12px;color:inherit;text-decoration:none;overflow-wrap:anywhere}a:hover,a:focus-visible{border-color:#8fd0bb;background:#1f2923}</style><main><b>'+(pick?'?':ok?'✓':'!')+'</b><p>'+escapeHtml(message)+'</p>'+pick+'</main>';
 const hosts=['127.0.0.1:'+port,'localhost:'+port];
+const webhookHosts=String(process.env.COS_WEBHOOK_HOST||'').split(',').map(s=>s.trim()).filter(Boolean);
 
 http.createServer(async(req,res)=>{
  try{
+  const rawUrl=String(req.url||'/');
+  const isMetaWebhook=/^\/webhooks\/meta(?:\/[\w-]+)?(?:\?|$)/.test(rawUrl);
   // Refuses other host names, so a web page cannot reach this through DNS rebinding.
-  if(!hosts.includes(req.headers.host)){res.writeHead(403);return res.end()}
-  const url=new URL(req.url,'http://'+req.headers.host),route=url.pathname;
+  // Optional COS_WEBHOOK_HOST allows an explicit reverse-proxy/tunnel host for Meta webhooks only.
+  if(!hosts.includes(req.headers.host)&&!(isMetaWebhook&&webhookHosts.includes(req.headers.host))){res.writeHead(403);return res.end()}
+  const url=new URL(rawUrl,'http://'+req.headers.host),route=url.pathname;
+  if(isMetaWebhook&&(req.method==='GET'||req.method==='POST')){
+   const whChunks=[];let whSize=0;
+   for await(const c of req){if((whSize+=c.length)>2097152){res.writeHead(413);return res.end()}whChunks.push(c)}
+   const out=await connections.forwardMetaWebhook({method:req.method,pathname:route,search:url.search,rawBody:whChunks.length?Buffer.concat(whChunks):undefined,headers:req.headers});
+   res.writeHead(out.status,{'Content-Type':out.contentType,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+   return res.end(out.body);
+  }
   const json=(status,body,headers={})=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers});res.end(JSON.stringify(body))};
   const brand=String(req.headers['x-brand']||url.searchParams.get('brand')||'main'),current=serve(brand);
   if(!current)return json(404,{error:'This brand does not exist. Open the app again.'});
@@ -113,7 +124,7 @@ http.createServer(async(req,res)=>{
   if(route==='/api/inbox'){
    if(!own())return json(403,{error:'Refused.'});
    try{return json(200,await connections.inbox(body()))}
-   catch(e){const known=[400,404,409,502].includes(e.code);return json(known?e.code:400,{error:known?e.message:'Request failed.'})}
+   catch(e){const known=[400,402,403,404,409,502,503].includes(e.code);return json(known?e.code:400,{error:known?e.message:'Request failed.'})}
   }
   if(route==='/api/postiz'||route==='/api/whatsapp'){
    const whatsapp=route==='/api/whatsapp';
@@ -124,12 +135,38 @@ http.createServer(async(req,res)=>{
     if(sends&&b.confirm!==true)return json(400,{error:'Confirm the send first.'});
     // The version proves the confirmation showed the current post.
     if(sends&&b.version!==ws.row.version)return json(409,{error:'Workspace changed. Check the post and try again.'});
-    const actions=whatsapp?{link:()=>connections.link(b.accept),unlink:connections.unlink,reminders:()=>connections.setReminders(b.on),'chat-link':()=>connections.setChatLink(b.number,b.text),groups:connections.groups,send:()=>connections.sendWhatsApp(brand,b)}
+    const actions=whatsapp?{
+      link:()=>connections.link(b.accept,b.accountId),
+      unlink:()=>connections.unlink(b.accountId),
+      reminders:()=>connections.setReminders(b.on),
+      'chat-link':()=>connections.setChatLink(b.number,b.text,b.accountId),
+      groups:()=>connections.groups(b.accountId),
+      send:()=>connections.sendWhatsApp(brand,b),
+      overview:()=>connections.agencyOverview(b.accountId),
+      accounts:()=>connections.listAccounts(),
+      'create-account':()=>connections.createAccount(b),
+      'update-account':()=>connections.updateAccount(b),
+      'delete-account':()=>connections.deleteAccount(b),
+      'connect-account':()=>connections.connectAccount(b),
+      'disconnect-account':()=>connections.disconnectAccount(b),
+      'meta-config':()=>connections.metaConfig(),
+      'meta-configure':()=>connections.configureMeta(b),
+      'meta-verify':()=>connections.verifyMeta(b),
+      'meta-embedded-signup':()=>connections.completeMetaEmbeddedSignup(b),
+      'send-template':()=>connections.sendTemplate(b),
+      wallet:()=>connections.walletView(),
+      'wallet-topup':()=>connections.walletTopUp(b),
+      'wallet-basis':()=>connections.walletBasis(b),
+      'wallet-allocation':()=>connections.walletAllocation(b),
+      'wallet-reallocate':()=>connections.walletReallocate(b),
+      'wallet-pricing':()=>connections.walletPricing(b),
+      activity:()=>connections.activity(b)
+     }
      :{connect:()=>connections.connect(brand,b.key,b.server),signin:()=>connections.signIn(brand,b.integration),disconnect:()=>connections.disconnect(brand),map:()=>connections.map(brand,b.account,b.channel),refresh:()=>connections.refresh(brand),
        send:async()=>({result:await connections.send(brand,b.plan,b.account),...connections.view(brand)})};
     if(!Object.hasOwn(actions,b.action))return json(400,{error:'Unknown action.'});
     return json(200,await actions[b.action]());
-   }catch(e){const known=[400,404,409,502].includes(e.code);return json(known?e.code:400,{error:known?e.message:'Request failed.'})}
+   }catch(e){const known=[400,402,403,404,409,502,503].includes(e.code);return json(known?e.code:400,{error:known?e.message:'Request failed.'})}
   }
   if(route==='/api/backup'&&req.method==='GET')return json(200,ws.row,{'Content-Disposition':'attachment; filename="content-os-backup'+(brand==='main'?'':'-'+brand)+'.json"'});
   if(route==='/api/copies'&&req.method==='GET')return json(200,{days:copyDays(ws)});
