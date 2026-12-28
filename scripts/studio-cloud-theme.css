@@ -722,6 +722,13 @@ a.chat-out{display:inline-flex;align-items:center;min-height:2.75rem;padding:0 .
 .chat-branch-step>.row strong{font-size:.8125rem}
 .chat-branch>select{width:100%}
 @media(max-width:600px){.chat-branches{grid-template-columns:1fr}}
+.chat-contact-tags{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.6rem}
+.chat-contact-tags .tag{display:inline-flex;align-items:center;gap:.35rem}
+.chat-contact-tags button{border:0;background:none;color:inherit;cursor:pointer;padding:0 .1rem;font:inherit}
+.chat-tag-form{display:flex;gap:.4rem;align-items:center;max-width:28rem;margin-top:.4rem}
+.chat-tag-form input{min-width:0;flex:1}
+.chat-filter{display:grid;gap:.3rem;margin:.6rem 0;font-size:.8rem;color:var(--muted)}
+.chat-filter select{width:100%}
 @media(min-width:1051px){.chat-try{position:sticky;top:6rem}}
 @media(max-width:900px){.card.chat{grid-template-columns:1fr;height:auto}.chat-people{border-right:0;border-bottom:1px solid var(--glass-line)}#chat-rows{max-height:16rem}#chat-log{height:50dvh;flex:none}}
 @media(prefers-reduced-motion:no-preference){

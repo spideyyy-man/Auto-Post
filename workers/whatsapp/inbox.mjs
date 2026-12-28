@@ -108,7 +108,8 @@ export function entryOf(m,phoneOf=()=>''){
 }
 
 export function createInbox({read=()=>null,write=()=>{},send,download=async()=>fail('Not available here.'),fetcher=fetch,now=Date.now,pause=ms=>new Promise(done=>setTimeout(done,ms))}){
- const data={auto:false,flows:[],replies:[],chats:{},names:{},phones:{},...read()};
+ const data={auto:false,flows:[],replies:[],chats:{},names:{},phones:{},tags:[],...read()};
+ for(const c of Object.values(data.chats)){c.tags=Array.isArray(c.tags)?[...new Set(c.tags.filter(t=>typeof t==='string').map(t=>t.trim()).filter(Boolean))].slice(0,20):[];}
  // A conversation cut off in the middle of a reply by a closed app cannot go on; the next message starts afresh.
  for(const c of Object.values(data.chats))if(c.run&&!c.run.asking&&!c.run.until)c.run=null;
  const busy=new Set(),leaving=new Map();let timer=null;
@@ -275,8 +276,9 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
   save();
  }
  const wrote=id=>Boolean(data.chats[id]?.messages.some(m=>!m.me&&m.at>now()-DAY));
- const summary=c=>({id:c.id,name:nameOf(c),at:c.at,unread:c.unread,last:c.messages.at(-1)?.text.slice(0,120)??'',me:c.messages.at(-1)?.me??false,needs:c.needs||'',stopped:Boolean(c.stopped),paused:c.pausedUntil>now(),running:c.run?.name??'',details:c.details});
- const view=()=>({auto:data.auto,flows:data.flows,replies:data.replies,chats:Object.values(data.chats).sort((a,b)=>b.at-a.at).map(summary)});
+ const summary=c=>({id:c.id,name:nameOf(c),at:c.at,unread:c.unread,last:c.messages.at(-1)?.text.slice(0,120)??'',me:c.messages.at(-1)?.me??false,needs:c.needs||'',stopped:Boolean(c.stopped),paused:c.pausedUntil>now(),running:c.run?.name??'',details:c.details,tags:c.tags??[]});
+ const tagSummary=()=>[...new Set(Object.values(data.chats).flatMap(c=>c.tags??[]))].sort((a,b)=>a.localeCompare(b)).map(name=>({name,count:Object.values(data.chats).filter(c=>(c.tags??[]).includes(name)).length}));
+ const view=()=>({auto:data.auto,flows:data.flows,replies:data.replies,tags:tagSummary(),chats:Object.values(data.chats).sort((a,b)=>b.at-a.at).map(summary)});
  // The keys that open a file stay here.
  const whole=c=>({...summary(c),messages:c.messages.map(({media,...m})=>media?{...m,media:{kind:media.kind,mime:media.mime,name:media.name}}:m)});
  const flowOf=id=>data.flows.find(f=>f.id===id)??fail('This automation no longer exists.',404);
@@ -284,6 +286,16 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
   view:()=>view(),
   chat({id}){const c=chatOf(id);if(c.unread){c.unread=0;save()}return {chat:whole(c)}},
   contacts:()=>({contacts:Object.entries(data.names).map(([id,name])=>({id,name})).sort((a,b)=>a.name.localeCompare(b.name)).slice(0,2000)}),
+  tags:()=>({tags:tagSummary()}),
+  'set-tags'({id,tags}){
+   const c=chatOf(id);
+   if(!Array.isArray(tags)||tags.length>20)fail('A contact can have up to 20 tags.');
+   const clean=[...new Set(tags.map(t=>words(t,30,'A tag').trim().replace(/\s+/g,' ')))];
+   if(clean.some(t=>!/[^\s]/u.test(t)))fail('A tag cannot be empty.');
+   const known=new Set(tagSummary().map(t=>t.name));let total=known.size;
+   for(const tag of clean)if(!known.has(tag)){if(total>=100)fail('Up to 100 different tags can be used.');known.add(tag);total++}
+   c.tags=clean;flush();return {chat:whole(c),...view()};
+  },
   async media({id,message}){
    const media=chatOf(id).messages.find(m=>m.id===message)?.media;if(!media)fail('This file is no longer here.',404);
    if(media.size>MAX)fail('This file is larger than 16 MB. Open it on your phone.');

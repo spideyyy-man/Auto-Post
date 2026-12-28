@@ -4,8 +4,8 @@ const chatSteps={say:'Send a message',ask:'Ask a question',wait:'Wait',webhook:'
 const chatStarts={words:'When a message has certain words',new:'When someone writes for the first time',any:'On any message, once a day for each person',every:'On every message',away:'When someone writes outside opening hours'};
 const chatDays=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const chatWhen=t=>t.words?': '+t.words.join(', '):t.from?' ('+t.days.map(d=>chatDays[d]).join(', ')+', '+t.from+' to '+t.to+')':'';
-let inboxInfo={auto:false,flows:[],replies:[],chats:[]},chatOnly=false,chatFile=null,chatFiles=new Map(),chatTab='chats',openChat=null,chatDrafts={},chatFind='',chatFlow=null,chatTry={sent:[],lines:[]},chatContacts=[];
-const inboxRequest=async body=>{const data=await connectRequest('/api/inbox',body);if(data.flows)inboxInfo={auto:data.auto,flows:data.flows,replies:data.replies||[],chats:data.chats};return data};
+let inboxInfo={auto:false,flows:[],replies:[],tags:[],chats:[]},chatOnly=false,chatTag='',chatFile=null,chatFiles=new Map(),chatTab='chats',openChat=null,chatDrafts={},chatFind='',chatFlow=null,chatTry={sent:[],lines:[]},chatContacts=[];
+const inboxRequest=async body=>{const data=await connectRequest('/api/inbox',body);if(data.flows)inboxInfo={auto:data.auto,flows:data.flows,replies:data.replies||[],tags:data.tags||[],chats:data.chats};if(data.chat&&openChat?.id===data.chat.id)openChat=data.chat;return data};
 const chatNumber=c=>/^\d+$/.test(c.id)?c.id:'';
 const chatAddress=(number,text)=>'https://wa.me/'+number+(text?'?text='+encodeURIComponent(text):'');
 const chatTime=at=>new Date(at).toDateString()===new Date().toDateString()?new Date(at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):fmt(at);
@@ -13,7 +13,7 @@ const chatState=c=>c.needs?'<span class="tag warn">Needs you</span>':c.running?'
 // They wrote last, or the automation handed the chat over.
 const chatWaits=c=>!c.stopped&&Boolean(c.needs||!c.me);
 function chatRows(){
- const find=chatFind.trim().toLowerCase(),rows=inboxInfo.chats.filter(c=>(!chatOnly||chatWaits(c))&&(!find||(c.name+' '+c.id+' '+c.last).toLowerCase().includes(find)));
+ const find=chatFind.trim().toLowerCase(),rows=inboxInfo.chats.filter(c=>(!chatOnly||chatWaits(c))&&(!chatTag||(c.tags||[]).includes(chatTag))&&(!find||(c.name+' '+c.id+' '+c.last+' '+(c.tags||[]).join(' ')).toLowerCase().includes(find)));
  return rows.map(c=>'<button type="button" class="chat-row'+(openChat?.id===c.id?' selected':'')+'" data-act="chat-open" data-id="'+esc(c.id)+'"'+(openChat?.id===c.id?' aria-current="true"':'')+'><span class="chat-face" aria-hidden="true">'+esc([...c.name.replace(/^\+/,'')][0]?.toUpperCase()||'?')+'</span><span class="chat-line"><strong>'+esc(c.name)+'</strong><small>'+(c.me?'You: ':'')+esc(c.last)+'</small></span><span class="chat-side"><small>'+esc(chatTime(c.at))+'</small>'+(c.unread?'<b class="nav-count" aria-label="'+c.unread+' unread">'+c.unread+'</b>':chatState(c))+'</span></button>').join('')
   ||empty(find?'No chat matches.':chatOnly?'Everyone has an answer.':'No chats yet. New messages show up here, or start one with New message.');
 }
@@ -36,6 +36,7 @@ function chatHead(c){
   (number?'<a class="chat-out" target="_blank" rel="noopener" href="'+chatAddress(number)+'">Open in WhatsApp</a>':'')+
   (!inboxInfo.auto||c.stopped?'':c.paused?button('chat-resume',c.id,'Let automation answer','flat'):button('chat-pause',c.id,'Pause automation','flat'))+'</div></div>'+
   (c.needs?'<p class="chat-note"><strong>Needs you.</strong> '+esc(c.needs)+'</p>':c.stopped?'<p class="chat-note">Asked to stop automatic messages. You can still answer by hand.</p>':'')+
+  '<div class="chat-contact-tags">'+(c.tags||[]).map(tag=>'<span class="tag">'+esc(tag)+' <button type="button" data-act="chat-tag-remove" data-tag="'+esc(tag)+'" aria-label="Remove tag '+esc(tag)+'">×</button></span>').join('')+'</div><form class="chat-tag-form" data-chat-tag><input name="tag" maxlength="30" placeholder="Add a customer tag" aria-label="Add a customer tag" list="chat-tag-options"><datalist id="chat-tag-options">'+inboxInfo.tags.map(t=>'<option value="'+esc(t.name)+'">').join('')+'</datalist><button type="submit" class="flat">＋ Tag</button></form>'+
   (details.length?'<dl class="chat-details">'+details.map(([k,v])=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl>':'');
 }
 function chatPane(){
@@ -49,7 +50,7 @@ function chatTools(){
 }
 function chatsTab(){
  if(waInfo.status!=='open')return '<div class="two"><section class="card stack" id="whatsapp-card">'+waCard()+'</section><section class="card stack"><h2>Message someone now</h2><p class="muted">Works without linking: WhatsApp opens with your message ready, and you press send there.</p>'+button('chat-new','','New message','primary')+(window.cosStore?'':'<h3>What linking adds</h3><ul class="chat-list"><li>Read and answer chats here</li><li>Automatic replies, questions and lead collection</li><li>Reminders on your own number</li></ul>')+'</section></div>';
- return '<section class="card chat"><div class="chat-people"><div class="row between"><h2>Chats</h2>'+button('chat-new','','＋ New message','primary')+'</div><input type="search" id="chat-find" aria-label="Search chats" placeholder="Search chats" value="'+esc(chatFind)+'"><div class="seg" role="group" aria-label="Which chats">'+[['','All'],['1','Not answered']].map(([k,n])=>button('chat-only',k,n,Boolean(k)===chatOnly?'selected':'','aria-pressed="'+(Boolean(k)===chatOnly)+'"')).join('')+'</div><div id="chat-rows">'+chatRows()+'</div></div><div class="chat-pane" id="chat-pane">'+chatPane()+'</div></section>';
+ return '<section class="card chat"><div class="chat-people"><div class="row between"><h2>Chats</h2>'+button('chat-new','','＋ New message','primary')+'</div><input type="search" id="chat-find" aria-label="Search chats" placeholder="Search chats" value="'+esc(chatFind)+'"><div class="seg" role="group" aria-label="Which chats">'+[['','All'],['1','Not answered']].map(([k,n])=>button('chat-only',k,n,Boolean(k)===chatOnly?'selected':'','aria-pressed="'+(Boolean(k)===chatOnly)+'"')).join('')+'</div><label class="chat-filter">Filter by customer tag<select id="chat-tag-filter"><option value="">All customer tags</option>'+inboxInfo.tags.map(t=>'<option value="'+esc(t.name)+'" '+(chatTag===t.name?'selected':'')+'>'+esc(t.name)+' ('+t.count+')</option>').join('')+'</select></label><div id="chat-rows">'+chatRows()+'</div></div><div class="chat-pane" id="chat-pane">'+chatPane()+'</div></section>';
 }
 
 /* Automations */
@@ -187,6 +188,7 @@ document.addEventListener('click',async e=>{
   if(act==='chat-reply-save'){const text=(chatDrafts[openChat.id]||'').trim();if(!text)throw Error('Write the reply in the message box first.');await inboxRequest({action:'save-reply',text});drawTools(true);return notify('Reply saved.')}
   if(act==='chat-reply-off'){await inboxRequest({action:'delete-reply',id});return drawTools(true)}
   if(act==='chat-open')return await openOne(id);
+  if(act==='chat-tag-remove'){const tags=(openChat?.tags||[]).filter(t=>t!==b.dataset.tag);const {chat}=await inboxRequest({action:'set-tags',id:openChat.id,tags});drawChat(chat);return}
   if(act==='chat-go'){chatTab='chats';chatOnly=false;goto('WhatsApp');return await openOne(id)}
   if(act==='chat-resume'||act==='chat-pause')return drawChat((await inboxRequest({action:act.slice(5),id})).chat);
   if(act==='chat-flow-new')return editFlow({name:'',trigger:{kind:'words',words:[]},steps:[chatNew('say')]});
@@ -208,6 +210,7 @@ document.addEventListener('click',async e=>{
 document.addEventListener('input',e=>{
  const t=e.target,d=t.dataset||{};
  if(t.id==='chat-find'){chatFind=t.value;$('chat-rows').innerHTML=chatRows();return}
+ if(t.id==='chat-tag-filter'){chatTag=t.value;$('chat-rows').innerHTML=chatRows();return}
  if(t.form?.matches('[data-chat-write]')){chatDrafts[openChat.id]=t.value;return}
  if(!chatFlow)return;
  if('flowName' in d)chatFlow.name=t.value;
@@ -216,6 +219,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',async e=>{
  const t=e.target,d=t.dataset||{};
+ if(t.id==='chat-tag-filter'){chatTag=t.value;$('chat-rows').innerHTML=chatRows();return}
  if('flowStart' in d){chatFlow.trigger={...chatFlow.trigger,kind:t.value,...(t.value==='away'&&!chatFlow.trigger.from&&{from:'09:00',to:'18:00',days:[1,2,3,4,5]})};return render()}
  if(d.chatAdd){if(t.value){chatFlow.steps.splice(Number(d.chatAdd),0,chatNew(t.value));render()}return}
  if(d.branchAdd){if(t.value){chatFlow.steps[Number(d.step)][d.branchAdd].push(chatNew(t.value));render()}return}
@@ -235,9 +239,10 @@ document.addEventListener('change',async e=>{
 },true);
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.target.matches?.('[data-chat-write] textarea')){e.preventDefault();e.target.form.requestSubmit()}});
 document.addEventListener('submit',async e=>{
- const form=e.target,d=form.dataset||{},kind=['chatWrite','chatTry','chatNew','chatLink'].find(k=>k in d);if(!kind)return;
+ const form=e.target,d=form.dataset||{},kind=['chatWrite','chatTry','chatNew','chatLink','chatTag'].find(k=>k in d);if(!kind)return;
  e.preventDefault();e.stopImmediatePropagation();
- const text=form.elements.text.value.trim(),b=e.submitter||form.querySelector('[type=submit]'),alert=form.querySelector('[role=alert]')||$('chat-error');
+ const text=form.elements.text?.value?.trim()||'',b=e.submitter||form.querySelector('[type=submit]'),alert=form.querySelector('[role=alert]')||$('chat-error');
+ if('chatTag' in d){e.preventDefault();e.stopImmediatePropagation();const tag=form.elements.tag.value.trim();if(!tag)return;try{const tags=[...new Set([...(openChat.tags||[]),tag])];const {chat}=await inboxRequest({action:'set-tags',id:openChat.id,tags});drawChat(chat)}catch(err){notify(err.message)}return}
  const file=kind==='chatWrite'&&chatFile?.chat===openChat.id?chatFile:null;
  if(b.disabled||!text&&!file&&kind!=='chatLink')return;
  if(alert)alert.textContent='';b.disabled=true;if(file)b.textContent='Sending…';

@@ -132,6 +132,28 @@ test('condition validation bounds branch size, nesting and operators',()=>{
   {...base,steps:[{...base.steps[0],yes:[{type:'condition',field:'x',operator:'exists',yes:[{type:'condition',field:'x',operator:'exists',yes:[],no:[]}],no:[]}]}]}
  ])assert.throws(()=>validateFlow(bad));
 });
+test('customer tags can be assigned, filtered from summaries, removed and persisted',async()=>{
+ const s=setup();await s.say('Hello');
+ const first=await s.box.handle({action:'set-tags',id:A,tags:['Lead','Interested','Lead']});
+ assert.deepEqual(first.chat.tags,['Lead','Interested']);
+ assert.deepEqual(first.tags,[{name:'Interested',count:1},{name:'Lead',count:1}]);
+ s.reopen();
+ assert.deepEqual((await s.chat()).tags,['Lead','Interested']);
+ const updated=await s.box.handle({action:'set-tags',id:A,tags:['Customer']});
+ assert.deepEqual(updated.chat.tags,['Customer']);
+ assert.deepEqual(updated.tags,[{name:'Customer',count:1}]);
+ await s.box.handle({action:'set-tags',id:A,tags:[]});
+ assert.deepEqual((await s.chat()).tags,[]);
+ assert.deepEqual((await s.box.handle({action:'view'})).tags,[]);
+});
+test('customer tags enforce per-contact and global limits and reject invalid names',async()=>{
+ const s=setup();await s.say('Hello');
+ await assert.rejects(s.box.handle({action:'set-tags',id:A,tags:Array.from({length:21},(_,i)=>'Tag '+i)}),/20 tags/);
+ await assert.rejects(s.box.handle({action:'set-tags',id:A,tags:['']}),/tag/i);
+ const many=Array.from({length:20},(_,i)=>'Tag '+i);
+ await s.box.handle({action:'set-tags',id:A,tags:many});
+ await assert.rejects(s.box.handle({action:'set-tags',id:A,tags:[...many,'One more']}),/20 tags/);
+});
 const HOUR=()=>3600000;
 test('two machines cannot answer each other for ever, and a refused reply is shown',async()=>{
  const s=setup();await s.flow({name:'Loop',trigger:{kind:'words',words:['hi']},steps:[{type:'say',text:'hi'}]});
