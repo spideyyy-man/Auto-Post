@@ -351,6 +351,14 @@ export function createCreditManager({ db, tx, logActivity, now = Date.now }) {
     const outcome = tx(() => {
       const prior = db.prepare('SELECT * FROM credit_transactions WHERE idempotency_key = ?').get(key);
       if (prior) {
+        const refunded = db.prepare('SELECT 1 FROM credit_transactions WHERE idempotency_key = ?').get('refund:' + key.slice(0, 150));
+        if (refunded) {
+          rejection = {
+            code: 'IDEMPOTENCY_KEY_REFUNDED',
+            detail: 'This idempotency key was refunded after an earlier failure; retry with a new key.'
+          };
+          return null;
+        }
         return {
           ok: true,
           duplicate: true,
@@ -502,8 +510,23 @@ export function createCreditManager({ db, tx, logActivity, now = Date.now }) {
         summary: `Refunded ${restoreCredits} credit(s): ${String(reason).slice(0, 160)}`,
         metadata: { originalKey, credits: restoreCredits, balanceAfter: newBalance }
       });
-      return { refunded: true, creditsRefunded: restoreCredits, balanceAfter: newBalance };
+      return {
+        refunded: true,
+        creditsRefunded: restoreCredits,
+        balanceAfter: newBalance,
+        accountId: accountId || debit.account_id,
+        category: debit.message_category
+      };
     });
+  }
+
+  function isKeyPaid(idempotencyKey) {
+    if (!idempotencyKey) return false;
+    const key = String(idempotencyKey).slice(0, 160);
+    const debit = db.prepare(`SELECT 1 FROM credit_transactions WHERE idempotency_key = ? AND kind = 'debit'`).get(key);
+    if (!debit) return false;
+    const refunded = db.prepare(`SELECT 1 FROM credit_transactions WHERE idempotency_key = ? AND kind = 'refund'`).get('refund:' + key.slice(0, 150));
+    return !refunded;
   }
 
   return {
@@ -517,6 +540,7 @@ export function createCreditManager({ db, tx, logActivity, now = Date.now }) {
     setAccountAllocation,
     reallocateUnused,
     charge,
-    refund
+    refund,
+    isKeyPaid
   };
 }

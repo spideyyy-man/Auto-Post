@@ -163,7 +163,7 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
    data=await r.json();
   }catch{fail('The WhatsApp service could not be reached.',502)}
   if(!r.ok&&route!=='/send'&&data?.detail){
-   fail(data.detail,[400,402,403,404,409,502,503].includes(r.status)?r.status:400);
+   fail(data.detail,[400,402,403,404,409,429,502,503].includes(r.status)?r.status:400);
   }
   return data;
  }
@@ -245,6 +245,19 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
   const qs=new URLSearchParams({accountId,eventType,limit:String(limit)}).toString();
   return worker('/activity?'+qs);
  };
+ const accountTags=accountId=>worker('/accounts/tags?accountId='+encodeURIComponent(accountId||''));
+ const createTag=data=>worker('/accounts/tags/create',data??{});
+ const updateTag=data=>worker('/accounts/tags/update',data??{});
+ const deleteTag=data=>worker('/accounts/tags/delete',data??{});
+ const accountFollowups=({accountId='',status='all',chatId='',flowId='',limit=60}={})=>{
+  const qs=new URLSearchParams({accountId,status,chatId,flowId,limit:String(limit)}).toString();
+  return worker('/accounts/followups?'+qs);
+ };
+ const cancelFollowup=data=>worker('/accounts/followups/cancel',data??{});
+ const accountExecutions=({accountId='',flowId='',status='all',limit=50}={})=>{
+  const qs=new URLSearchParams({accountId,flowId,status,limit:String(limit)}).toString();
+  return worker('/accounts/executions?'+qs);
+ };
  async function forwardMetaWebhook({method,pathname,search='',rawBody,headers={}}){
   if(!waUrl)return {status:503,contentType:'text/plain',body:'WhatsApp worker unavailable.'};
   const fwdHeaders={};
@@ -318,5 +331,6 @@ export function createConnections({brands,posting,waFile,env=process.env,fetcher
  return {protect,view,connect,signIn,disconnect,map,send,refresh,whatsapp,link,unlink,setReminders,setChatLink,inbox,groups,sendWhatsApp,remind,runSchedules,sendSteps,
   agencyOverview,listAccounts,createAccount,updateAccount,deleteAccount,connectAccount,disconnectAccount,
   configureMeta,verifyMeta,completeMetaEmbeddedSignup,metaConfig,sendTemplate,
-  walletView,walletTopUp,walletBasis,walletAllocation,walletReallocate,walletPricing,activity,forwardMetaWebhook};
+  walletView,walletTopUp,walletBasis,walletAllocation,walletReallocate,walletPricing,activity,
+  accountTags,createTag,updateTag,deleteTag,accountFollowups,cancelFollowup,accountExecutions,forwardMetaWebhook};
 }

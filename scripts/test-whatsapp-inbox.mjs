@@ -93,6 +93,82 @@ test('an away message goes out only outside opening hours, and saved replies are
  await s.box.handle({action:'save-reply',text:'On my way'});const {replies}=await s.box.handle({action:'save-reply',text:' On my way '});assert.equal(replies.length,1);
  s.reopen();s.box.forget();assert.equal(s.box.view().replies.length,1);assert.equal((await s.box.handle({action:'delete-reply',id:replies[0].id})).replies.length,0);
 });
+test('conditions branch on saved customer answers and continue the selected path',async()=>{
+ const s=setup();
+ const flow={name:'Qualified routing',trigger:{kind:'words',words:['help']},steps:[
+  {type:'ask',text:'What do you need?',save:'Topic',options:[{label:'Pricing'},{label:'Support'}]},
+  {type:'condition',field:'Topic',operator:'equals',value:'Support',
+   yes:[{type:'say',text:'I will route you to support.'}],
+   no:[{type:'say',text:'Here are our prices.'}]},
+  {type:'say',text:'Thanks for the details.'}
+ ]};
+ await s.flow(flow);
+ await s.say('help');
+ await s.say('Support');
+ assert.deepEqual(s.texts(),['What do you need?\n\n1. Pricing\n2. Support','I will route you to support.','Thanks for the details.']);
+ const t=setup();await t.flow(flow);await t.say('help');await t.say('Pricing');
+ assert.deepEqual(t.texts(),['What do you need?\n\n1. Pricing\n2. Support','Here are our prices.','Thanks for the details.']);
+});
+test('conditions support existence, contains and numeric comparisons',async()=>{
+ const s=setup();
+ const flow={name:'Budget routing',trigger:{kind:'words',words:['quote']},steps:[
+  {type:'ask',text:'What is your budget?',save:'Budget'},
+  {type:'condition',field:'Budget',operator:'greater-than',value:'5000',
+   yes:[{type:'say',text:'Premium options.'}],no:[{type:'say',text:'Starter options.'}]},
+  {type:'condition',field:'Budget',operator:'contains',value:'00',
+   yes:[{type:'say',text:'I saved a round-number budget.'}],no:[]}
+ ]};
+ await s.flow(flow);await s.say('quote');await s.say('7500');
+ assert.deepEqual(s.texts(),['What is your budget?','Premium options.','I saved a round-number budget.']);
+ const t=setup();await t.flow({...flow,name:'Exists',steps:[{type:'condition',field:'Email',operator:'exists',yes:[{type:'say',text:'Email saved.'}],no:[{type:'say',text:'Email missing.'}]}]});
+ await t.say('quote');assert.deepEqual(t.texts(),['Email missing.']);
+});
+test('condition validation bounds branch size, nesting and operators',()=>{
+ const base={name:'Conditions',trigger:{kind:'new'},steps:[{type:'condition',field:'Budget',operator:'greater-than',value:'10',yes:[{type:'say',text:'yes'}],no:[]}]};
+ assert.equal(validateFlow(base).steps[0].yes[0].text,'yes');
+ for(const bad of [
+  {...base,steps:[{...base.steps[0],operator:'execute'}]},
+  {...base,steps:[{...base.steps[0],value:''}]},
+  {...base,steps:[{...base.steps[0],yes:[{type:'condition',field:'x',operator:'exists',yes:[{type:'condition',field:'x',operator:'exists',yes:[],no:[]}],no:[]}]}]}
+ ])assert.throws(()=>validateFlow(bad));
+});
+test('customer tags can be assigned, filtered from summaries, removed and persisted',async()=>{
+ const s=setup();await s.say('Hello');
+ const first=await s.box.handle({action:'set-tags',id:A,tags:['Lead','Interested','Lead']});
+ assert.deepEqual(first.chat.tags,['Lead','Interested']);
+ assert.deepEqual(first.tags,[{name:'Interested',count:1},{name:'Lead',count:1}]);
+ s.reopen();
+ assert.deepEqual((await s.chat()).tags,['Lead','Interested']);
+ const updated=await s.box.handle({action:'set-tags',id:A,tags:['Customer']});
+ assert.deepEqual(updated.chat.tags,['Customer']);
+ assert.deepEqual(updated.tags,[{name:'Customer',count:1}]);
+ await s.box.handle({action:'set-tags',id:A,tags:[]});
+ assert.deepEqual((await s.chat()).tags,[]);
+ assert.deepEqual((await s.box.handle({action:'view'})).tags,[]);
+});
+test('customer tags enforce per-contact and global limits and reject invalid names',async()=>{
+ const s=setup();await s.say('Hello');
+ await assert.rejects(s.box.handle({action:'set-tags',id:A,tags:Array.from({length:21},(_,i)=>'Tag '+i)}),/20 tags/);
+ await assert.rejects(s.box.handle({action:'set-tags',id:A,tags:['']}),/tag/i);
+ const many=Array.from({length:20},(_,i)=>'Tag '+i);
+ await s.box.handle({action:'set-tags',id:A,tags:many});
+ await assert.rejects(s.box.handle({action:'set-tags',id:A,tags:[...many,'One more']}),/20 tags/);
+});
+test('inactivity follow-ups validate their delay and survive restart without firing early',async()=>{
+ const s=setup();await s.flow({name:'Quiet lead',trigger:{kind:'inactive',minutes:10},steps:[{type:'say',text:'Still interested?'}]});
+ await s.say('Hello');s.clock(9*60000);await s.box.tick();assert.equal(s.sent.length,0);
+ s.clock(2*60000);s.reopen();await s.box.tick();assert.deepEqual(s.texts(),['Still interested?']);
+ const bad={name:'Too soon',trigger:{kind:'inactive',minutes:4},steps:[{type:'say',text:'Hi'}]};assert.throws(()=>validateFlow(bad),/5 minutes/);
+});
+test('a new customer reply resets inactivity and STOP or manual takeover cancels follow-ups',async()=>{
+ const s=setup();await s.flow({name:'Quiet lead',trigger:{kind:'inactive',minutes:10},steps:[{type:'say',text:'Checking in.'}]});
+ await s.say('Hello');s.clock(8*60000);await s.say('One more question');s.clock(9*60000);await s.box.tick();assert.equal(s.sent.length,0);
+ s.clock(2*60000);await s.box.tick();assert.deepEqual(s.texts(),['Checking in.']);
+ const stopped=setup();await stopped.flow({name:'Quiet lead',trigger:{kind:'inactive',minutes:10},steps:[{type:'say',text:'Checking in.'}]});
+ await stopped.say('Hello');await stopped.say('STOP');stopped.clock(11*60000);await stopped.box.tick();assert.equal(stopped.sent.length,0);
+ const handed=setup();await handed.flow({name:'Quiet lead',trigger:{kind:'inactive',minutes:10},steps:[{type:'say',text:'Checking in.'}]});
+ await handed.say('Hello');await handed.box.handle({action:'send',id:A,text:'I will take it from here'});handed.clock(11*60000);await handed.box.tick();assert.equal(handed.sent.length,1);
+});
 const HOUR=()=>3600000;
 test('two machines cannot answer each other for ever, and a refused reply is shown',async()=>{
  const s=setup();await s.flow({name:'Loop',trigger:{kind:'words',words:['hi']},steps:[{type:'say',text:'hi'}]});

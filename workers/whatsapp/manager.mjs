@@ -91,15 +91,37 @@ export function createWhatsAppManager({
     return row || null;
   }
 
-  function readInboxFile(inboxFile) {
+  function readInboxFile(inboxFile, accountId = null) {
     if (!fs.existsSync(inboxFile)) return null;
-    const saved = JSON.parse(fs.readFileSync(inboxFile, 'utf8'));
+    let saved;
+    try {
+      saved = JSON.parse(fs.readFileSync(inboxFile, 'utf8'));
+    } catch {
+      try { fs.copyFileSync(inboxFile, inboxFile + '.corrupt.' + now()); } catch {}
+      logActivity({
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        accountId,
+        eventType: 'storage_recovery',
+        actor: 'recovery',
+        summary: 'Recovered from unreadable inbox file; backup copy preserved.',
+        metadata: { file: path.basename(inboxFile) }
+      });
+      return null;
+    }
     if (typeof saved?.sealed !== 'string') return saved;
     const cosVault = globalThis.cosVault;
     try {
       return JSON.parse(cosVault.open(saved.sealed));
     } catch {
-      fs.copyFileSync(inboxFile, inboxFile + '.unreadable');
+      try { fs.copyFileSync(inboxFile, inboxFile + '.unreadable'); } catch {}
+      logActivity({
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        accountId,
+        eventType: 'storage_recovery',
+        actor: 'recovery',
+        summary: 'Sealed inbox could not be decrypted; backup copy preserved.',
+        metadata: { file: path.basename(inboxFile) }
+      });
       return null;
     }
   }
@@ -149,10 +171,20 @@ export function createWhatsAppManager({
     const dir = accountDir(accountRow);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const inboxFile = path.join(dir, 'inbox.json');
+    const followupsStore = {
+      schedule: opts => agency.scheduleInactivityFollowups({ workspaceId: accountRow.workspace_id, accountId: accountRow.id, ...opts }),
+      cancel: opts => agency.cancelInactivityFollowups({ workspaceId: accountRow.workspace_id, accountId: accountRow.id, ...opts }),
+      claimDue: (ts, limit) => agency.claimDueInactivityFollowups(accountRow.workspace_id, accountRow.id, ts, limit),
+      complete: (id, patch) => agency.completeInactivityFollowup(id, patch),
+      list: opts => agency.listInactivityFollowups(accountRow.workspace_id, accountRow.id, opts),
+      stats: () => agency.getFollowupStats(accountRow.workspace_id, accountRow.id)
+    };
     box = createInbox({
-      read: () => readInboxFile(inboxFile),
+      read: () => readInboxFile(inboxFile, accountRow.id),
       write: data => writeInboxFile(inboxFile, data),
       now,
+      provider: accountRow.provider,
+      followupsStore,
       ...(pause && { pause }),
       download: async media => {
         const latest = getAccountRow(accountRow.id);
@@ -172,9 +204,34 @@ export function createWhatsAppManager({
           text: message.text,
           key: message.key,
           file: message.file,
+          template: message.template,
           auto: Boolean(message.auto),
           fromInbox: true
         });
+      },
+      onChatTagsChange: ({ chatId, tags }) => {
+        const latest = getAccountRow(accountRow.id);
+        if (!latest) return;
+        try {
+          agency.setChatTags(latest.workspace_id, latest.id, chatId, tags);
+          box.syncTagCatalog(agency.listTags(latest.workspace_id, latest.id));
+        } catch {}
+      },
+      onTagCatalogChange: ({ action, tag, previousName }) => {
+        const latest = getAccountRow(accountRow.id);
+        if (!latest) return;
+        try {
+          if (action === 'create') {
+            agency.createTag(latest.workspace_id, latest.id, { name: tag.name, color: tag.color, description: tag.description });
+          } else if (action === 'update') {
+            const match = agency.listTags(latest.workspace_id, latest.id).find(t => t.id === tag.id || t.name.toLowerCase() === String(previousName || tag.name).toLowerCase());
+            if (match) agency.updateTag(latest.workspace_id, latest.id, { tagId: match.id, name: tag.name, color: tag.color, description: tag.description });
+          } else if (action === 'delete') {
+            const match = agency.listTags(latest.workspace_id, latest.id).find(t => t.id === tag.id || t.name.toLowerCase() === String(tag.name).toLowerCase());
+            if (match) agency.deleteTag(latest.workspace_id, latest.id, { tagId: match.id });
+          }
+          box.syncTagCatalog(agency.listTags(latest.workspace_id, latest.id));
+        } catch {}
       },
       onMessage: evt => {
         const latest = getAccountRow(accountRow.id);
@@ -218,7 +275,10 @@ export function createWhatsAppManager({
           messagesSent: entry.messagesSent,
           creditsUsed: entry.creditsUsed,
           startedAt: entry.startedAt,
-          finishedAt: entry.finishedAt
+          finishedAt: entry.finishedAt,
+          traceJson: entry.trace ?? [],
+          retryCount: entry.retryCount ?? 0,
+          stepIndex: entry.stepIndex ?? 0
         });
         if (entry.status !== 'running') {
           logActivity({
@@ -227,7 +287,7 @@ export function createWhatsAppManager({
             eventType: entry.status === 'failed' ? 'automation_failed' : 'automation_executed',
             actor: 'automation',
             summary: `Automation "${entry.flowName}" ${entry.status} on ${latest.display_name}${entry.detail ? ': ' + entry.detail : '.'}`,
-            metadata: { flowId: entry.flowId, chatId: entry.chatId, status: entry.status, messagesSent: entry.messagesSent }
+            metadata: { flowId: entry.flowId, chatId: entry.chatId, status: entry.status, messagesSent: entry.messagesSent, retryCount: entry.retryCount ?? 0 }
           });
           if (entry.status === 'failed') {
             recordUsage({ workspaceId: latest.workspace_id, accountId: latest.id, failures: 1 });
@@ -235,6 +295,16 @@ export function createWhatsAppManager({
         }
       }
     });
+    // One-time idempotent backfill of existing inbox.json chat tags into SQLite.
+    try {
+      const existingSqlTags = agency.listTags(accountRow.workspace_id, accountRow.id);
+      if (!existingSqlTags.length) {
+        for (const item of box.getAllChatsTags()) {
+          agency.setChatTags(accountRow.workspace_id, accountRow.id, item.chatId, item.tags);
+        }
+      }
+      box.syncTagCatalog(agency.listTags(accountRow.workspace_id, accountRow.id));
+    } catch {}
     inboxes.set(accountRow.id, box);
     return box;
   }
@@ -746,25 +816,47 @@ export function createWhatsAppManager({
     }
 
     let result;
-    if (row.provider === 'baileys') {
-      const box = inboxFor(row);
-      result = await baileys.send(row.id, { to, text, key, file, known: box.wrote });
-    } else {
-      const creds = decryptMetaCreds(row);
-      result = await meta.sendMessage({
-        phoneNumberId: row.meta_phone_number_id,
-        accessToken: creds.accessToken,
-        to,
-        text,
-        file,
-        template,
-        key,
-        store: getMetaStore(row)
+    try {
+      if (row.provider === 'baileys') {
+        const box = inboxFor(row);
+        result = await baileys.send(row.id, { to, text, key, file, known: box.wrote });
+      } else {
+        const creds = decryptMetaCreds(row);
+        result = await meta.sendMessage({
+          phoneNumberId: row.meta_phone_number_id,
+          accessToken: creds.accessToken,
+          to,
+          text,
+          file,
+          template,
+          key,
+          store: getMetaStore(row)
+        });
+      }
+    } catch (err) {
+      if (!charged.duplicate) {
+        credits.refund(workspaceId, row.id, { originalKey: chargeKey, reason: 'Provider error before delivery: ' + String(err?.message || 'unexpected failure').slice(0, 120) });
+      }
+      recordUsage({ workspaceId, accountId: row.id, failures: 1 });
+      logActivity({
+        workspaceId,
+        accountId: row.id,
+        eventType: 'message_failed',
+        actor: row.provider,
+        summary: `Send exception on ${row.display_name}; credits refunded.`,
+        metadata: { to, category }
       });
+      return {
+        status: 502,
+        body: { state: 'blocked', retryable: true, detail: 'Provider error before delivery; credits refunded.' }
+      };
     }
 
-    if (result.body.state === 'blocked' && !charged.duplicate) {
-      credits.refund(workspaceId, row.id, { originalKey: chargeKey, reason: result.body.detail });
+    if (result.body.state === 'blocked') {
+      result.body.retryable = result.status === 429 || result.status === 503;
+      if (!charged.duplicate) {
+        credits.refund(workspaceId, row.id, { originalKey: chargeKey, reason: result.body.detail });
+      }
       recordUsage({ workspaceId, accountId: row.id, failures: 1 });
       logActivity({
         workspaceId,
@@ -797,6 +889,7 @@ export function createWhatsAppManager({
         auto,
         status: 'sent',
         creditsCharged: charged.creditsCharged,
+        chargeKey,
         at: ts
       });
       logActivity({
@@ -970,6 +1063,16 @@ export function createWhatsAppManager({
         updateMessageLogStatus({ accountId: account.id, providerMessageId: st.messageId, status: st.status, error: st.error, at: st.at });
         if (st.status === 'failed') {
           recordUsage({ workspaceId: account.workspace_id, accountId: account.id, at: st.at, failures: 1 });
+          const logged = agency.findMessageLogForRefund(account.id, st.messageId);
+          if (logged && logged.chargeKey && !logged.refunded && Number(logged.creditsCharged) > 0) {
+            const ref = credits.refund(account.workspace_id, account.id, {
+              originalKey: logged.chargeKey,
+              reason: 'Meta delivery failed: ' + (st.error || 'undeliverable')
+            });
+            if (ref.refunded || ref.duplicate) {
+              agency.markMessageLogRefunded(account.id, st.messageId);
+            }
+          }
           logActivity({
             workspaceId: account.workspace_id,
             accountId: account.id,
@@ -1076,6 +1179,7 @@ export function createWhatsAppManager({
     const disconnectedAccounts = scopedAccounts.length - connectedAccounts;
 
     const workspace = db.prepare('SELECT id, name, created_at AS createdAt FROM workspaces WHERE id = ?').get(workspaceId);
+    const autoMetrics = agency.getAutomationMetrics(workspaceId, scopedId);
     return {
       workspace,
       wallet,
@@ -1103,7 +1207,10 @@ export function createWhatsAppManager({
           received: a.stats.messagesReceived,
           credits: a.stats.creditsConsumed
         })),
-        totals: { sent: totalSent, received: totalReceived, credits: totalCreditsUsed }
+        totals: { sent: totalSent, received: totalReceived, credits: totalCreditsUsed },
+        automation: autoMetrics,
+        followups: autoMetrics.followups,
+        topTags: autoMetrics.topTags
       },
       recentActivity: getActivity(workspaceId, { accountId: scopedId, limit: 40 }),
       pricing: wallet.pricing,
@@ -1126,7 +1233,72 @@ export function createWhatsAppManager({
     };
   }
 
+  // Account-scoped Tags, Follow-ups, and Executions
+  function listAccountTags(workspaceId = DEFAULT_WORKSPACE_ID, accountId) {
+    const row = requireAccount(workspaceId, accountId);
+    return { accountId: row.id, tags: agency.listTags(workspaceId, row.id) };
+  }
+  function createAccountTag(workspaceId = DEFAULT_WORKSPACE_ID, input = {}) {
+    const row = requireAccount(workspaceId, input.accountId);
+    const tag = agency.createTag(workspaceId, row.id, { name: input.name, color: input.color, description: input.description });
+    const tags = agency.listTags(workspaceId, row.id);
+    inboxFor(row).syncTagCatalog(tags);
+    logActivity({ workspaceId, accountId: row.id, eventType: 'tag_created', actor: 'admin', summary: `Created tag "${tag.name}" on ${row.display_name}.`, metadata: { tagId: tag.id, color: tag.color } });
+    return { accountId: row.id, tag, tags };
+  }
+  function updateAccountTag(workspaceId = DEFAULT_WORKSPACE_ID, input = {}) {
+    const row = requireAccount(workspaceId, input.accountId);
+    const { tag, previousName } = agency.updateTag(workspaceId, row.id, { tagId: input.tagId || input.id, name: input.name, color: input.color, description: input.description });
+    const box = inboxFor(row);
+    box.renameTagInChats(previousName, tag.name);
+    const tags = agency.listTags(workspaceId, row.id);
+    box.syncTagCatalog(tags);
+    logActivity({ workspaceId, accountId: row.id, eventType: 'tag_updated', actor: 'admin', summary: `Updated tag "${tag.name}" on ${row.display_name}.`, metadata: { tagId: tag.id, previousName } });
+    return { accountId: row.id, tag, tags };
+  }
+  function deleteAccountTag(workspaceId = DEFAULT_WORKSPACE_ID, input = {}) {
+    const row = requireAccount(workspaceId, input.accountId);
+    const removed = agency.deleteTag(workspaceId, row.id, { tagId: input.tagId || input.id });
+    const box = inboxFor(row);
+    box.removeTagFromChats(removed.name);
+    const tags = agency.listTags(workspaceId, row.id);
+    box.syncTagCatalog(tags);
+    logActivity({ workspaceId, accountId: row.id, eventType: 'tag_deleted', actor: 'admin', summary: `Deleted tag "${removed.name}" from ${row.display_name}.`, metadata: { tagId: removed.tagId } });
+    return { accountId: row.id, deleted: true, tagId: removed.tagId, name: removed.name, tags };
+  }
+  function listAccountFollowups(workspaceId = DEFAULT_WORKSPACE_ID, accountId, opts = {}) {
+    const row = requireAccount(workspaceId, accountId);
+    return {
+      accountId: row.id,
+      followups: agency.listInactivityFollowups(workspaceId, row.id, opts),
+      stats: agency.getFollowupStats(workspaceId, row.id)
+    };
+  }
+  function cancelAccountFollowup(workspaceId = DEFAULT_WORKSPACE_ID, input = {}) {
+    const row = requireAccount(workspaceId, input.accountId);
+    if (!input.id) fail('Follow-up ID is required.');
+    const cancelled = agency.cancelInactivityFollowups({
+      workspaceId,
+      accountId: row.id,
+      id: input.id,
+      reason: input.reason || 'Cancelled by admin'
+    });
+    return {
+      accountId: row.id,
+      cancelled,
+      followups: agency.listInactivityFollowups(workspaceId, row.id),
+      stats: agency.getFollowupStats(workspaceId, row.id)
+    };
+  }
+  function listAccountExecutions(workspaceId = DEFAULT_WORKSPACE_ID, accountId, opts = {}) {
+    const row = requireAccount(workspaceId, accountId);
+    return { accountId: row.id, executions: agency.listAutomationExecutions(workspaceId, row.id, opts) };
+  }
+
+  let tickInFlight = null;
+
   async function start() {
+    agency.recoverStuckFollowups(now());
     const rows = db.prepare(`SELECT * FROM whatsapp_accounts WHERE provider = 'baileys'`).all();
     for (const row of rows) {
       const box = inboxFor(row);
@@ -1135,8 +1307,12 @@ export function createWhatsAppManager({
   }
 
   async function tick() {
-    const rows = db.prepare('SELECT * FROM whatsapp_accounts').all();
-    await Promise.all(rows.map(r => Promise.resolve().then(() => inboxFor(r).tick()).catch(() => {})));
+    if (tickInFlight) return tickInFlight;
+    tickInFlight = (async () => {
+      const rows = db.prepare('SELECT * FROM whatsapp_accounts').all();
+      await Promise.all(rows.map(r => Promise.resolve().then(() => inboxFor(r).tick()).catch(() => {})));
+    })().finally(() => { tickInFlight = null; });
+    return tickInFlight;
   }
 
   function flushAll() {
@@ -1153,6 +1329,7 @@ export function createWhatsAppManager({
 
   return {
     db: agency.db,
+    checkIntegrity: agency.checkIntegrity,
     vault,
     credits,
     meta,
@@ -1170,6 +1347,13 @@ export function createWhatsAppManager({
     completeMetaEmbeddedSignup,
     sendForAccount,
     inboxFor,
+    listAccountTags,
+    createAccountTag,
+    updateAccountTag,
+    deleteAccountTag,
+    listAccountFollowups,
+    cancelAccountFollowup,
+    listAccountExecutions,
     getOverview,
     getActivity,
     legacyStatus,
@@ -1222,11 +1406,27 @@ export function createManagerHttpHandlers(manager, workspaceId = DEFAULT_WORKSPA
     // Multi-account agency routes
     'GET /agency/overview': (_body, ctx) => manager.getOverview(workspaceId, { accountId: ctx?.url?.searchParams?.get('accountId') || 'all' }),
     'GET /accounts': () => ({ accounts: manager.listAccounts(workspaceId) }),
-    'POST /accounts': body => manager.createAccount(workspaceId, body),
-    'POST /accounts/update': body => manager.updateAccount(workspaceId, body),
-    'POST /accounts/delete': body => manager.deleteAccount(workspaceId, body),
-    'POST /accounts/connect': body => manager.connectAccount(workspaceId, body),
-    'POST /accounts/disconnect': body => manager.disconnectAccount(workspaceId, body),
+    'POST /accounts': body => manager.createAccount(workspaceId, body ?? {}),
+    'POST /accounts/update': body => manager.updateAccount(workspaceId, body ?? {}),
+    'POST /accounts/delete': body => manager.deleteAccount(workspaceId, body ?? {}),
+    'POST /accounts/connect': body => manager.connectAccount(workspaceId, body ?? {}),
+    'POST /accounts/disconnect': body => manager.disconnectAccount(workspaceId, body ?? {}),
+    'GET /accounts/tags': (_body, ctx) => manager.listAccountTags(workspaceId, ctx?.url?.searchParams?.get('accountId')),
+    'POST /accounts/tags/create': body => manager.createAccountTag(workspaceId, body ?? {}),
+    'POST /accounts/tags/update': body => manager.updateAccountTag(workspaceId, body ?? {}),
+    'POST /accounts/tags/delete': body => manager.deleteAccountTag(workspaceId, body ?? {}),
+    'GET /accounts/followups': (_body, ctx) => manager.listAccountFollowups(workspaceId, ctx?.url?.searchParams?.get('accountId'), {
+      status: ctx?.url?.searchParams?.get('status') || 'all',
+      chatId: ctx?.url?.searchParams?.get('chatId') || '',
+      flowId: ctx?.url?.searchParams?.get('flowId') || '',
+      limit: Number(ctx?.url?.searchParams?.get('limit') || 60)
+    }),
+    'POST /accounts/followups/cancel': body => manager.cancelAccountFollowup(workspaceId, body ?? {}),
+    'GET /accounts/executions': (_body, ctx) => manager.listAccountExecutions(workspaceId, ctx?.url?.searchParams?.get('accountId'), {
+      flowId: ctx?.url?.searchParams?.get('flowId') || '',
+      status: ctx?.url?.searchParams?.get('status') || 'all',
+      limit: Number(ctx?.url?.searchParams?.get('limit') || 50)
+    }),
     'GET /accounts/meta/config': () => manager.meta.getOnboardingConfig(),
     'POST /accounts/meta/configure': body => manager.configureMetaAccount(workspaceId, body),
     'POST /accounts/meta/verify': body => manager.verifyMetaAccount(workspaceId, body),

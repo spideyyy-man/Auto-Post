@@ -1,6 +1,13 @@
 // Pure UI renderers for Content OS WhatsApp Multi-Account Agency platform.
 // Loaded right before studio-cloud-whatsapp.js. Uses existing Content OS design tokens & escaping helpers.
 
+const WA_TAG_COLORS = ['teal', 'blue', 'amber', 'rose', 'purple', 'slate', 'green'];
+const waTagPill = (name, color = 'teal', removable = false) => {
+  const safeColor = WA_TAG_COLORS.includes(color) ? color : 'teal';
+  return '<span class="tag wa-tag-' + safeColor + '">' + esc(name) +
+    (removable ? ' <button type="button" data-act="chat-tag-remove" data-tag="' + esc(name) + '" aria-label="Remove tag ' + esc(name) + '">×</button>' : '') +
+    '</span>';
+};
 const waProviderLabel = p => p === 'meta_cloud' ? 'Meta Cloud API' : 'Baileys';
 const waProviderShort = p => p === 'meta_cloud' ? 'Meta Cloud' : 'Baileys';
 const waStatusMeta = s => ({
@@ -46,7 +53,11 @@ const waEventMeta = t => ({
   pricing_updated: { label: 'Pricing', tone: 'neutral' },
   webhook_verified: { label: 'Webhook OK', tone: 'good' },
   webhook_failed: { label: 'Webhook error', tone: 'error' },
-  security_rejected: { label: 'Security', tone: 'error' }
+  security_rejected: { label: 'Security', tone: 'error' },
+  tag_created: { label: 'Tag created', tone: 'neutral' },
+  tag_updated: { label: 'Tag updated', tone: 'neutral' },
+  tag_deleted: { label: 'Tag deleted', tone: 'warn' },
+  storage_recovery: { label: 'Recovery', tone: 'warn' }
 }[t] || { label: t || 'Event', tone: 'neutral' });
 
 function waAccountSelectorHtml({ accounts, selectedId, allowAll, searchQuery, open }) {
@@ -192,6 +203,22 @@ function waDashboardView({ overview, selectorHtml, activityFilter, loading, erro
       '<div class="row between"><span><strong>Outgoing:</strong> ' + waNum(analytics.totals.sent) + ' (' + sentPct + '%)</span><span><strong>Incoming:</strong> ' + waNum(analytics.totals.received) + ' (' + recvPct + '%)</span></div>' +
       '<small>Total credits consumed in this scope: <strong>' + waNum(analytics.totals.credits) + ' cr</strong></small>'
       : empty('No incoming or outgoing traffic recorded yet.')) + '</section></div>' +
+    (() => {
+      const am = analytics.automation || {};
+      const fu = analytics.followups || am.followups || {};
+      const topTags = analytics.topTags || am.topTags || [];
+      return '<section class="card stack wa-analytics-grid"><div class="row between"><h3>Automation & Follow-up Performance</h3><small>Follow-ups: <strong>' + waNum(fu.failed) + '</strong> failed · <strong>' + waNum(fu.cancelled) + '</strong> cancelled</small></div>' +
+        '<div class="wa-auto-metrics">' +
+        '<div class="wa-auto-metric"><small>Total runs</small><strong>' + waNum(am.totalRuns) + '</strong></div>' +
+        '<div class="wa-auto-metric"><small>Success rate</small><strong>' + waNum(am.successRate) + '%</strong></div>' +
+        '<div class="wa-auto-metric"><small>Handoffs</small><strong>' + waNum(am.handoff) + '</strong></div>' +
+        '<div class="wa-auto-metric"><small>Failed runs</small><strong>' + waNum(am.failed) + '</strong></div>' +
+        '<div class="wa-auto-metric"><small>Queued follow-ups</small><strong>' + waNum(fu.scheduled) + '</strong></div>' +
+        '<div class="wa-auto-metric"><small>Sent follow-ups</small><strong>' + waNum(fu.sent) + '</strong></div>' +
+        '</div>' +
+        (topTags.length ? '<div><small>Top customer segments</small><div class="wa-tag-cloud" style="margin-top:6px">' + topTags.map(t => waTagPill(t.name + ' (' + waNum(t.count) + ')', t.color)).join('') + '</div></div>' : '<small class="muted">No customer tags assigned yet.</small>') +
+        '</section>';
+    })() +
     '<section class="card stack"><div class="row between"><h3>Recent Activity</h3><div class="seg wa-act-tabs" role="group" aria-label="Filter activity">' +
     [['all', 'All'], ['messages', 'Messages'], ['connections', 'Connections'], ['automations', 'Automations'], ['credits', 'Credits'], ['webhooks', 'Webhooks']].map(([k, n]) => button('wa-act-filter', k, n, activityFilter === k ? 'selected' : '', 'aria-pressed="' + (activityFilter === k) + '"')).join('') +
     '</div></div>' +
@@ -262,11 +289,55 @@ function waLinkView({ accounts, metaConfig, selectorHtml, selectedAccount }) {
       '</ul>' : empty('Make a chat link first. It appears here and in the post editor.')) + '</section></div>';
 }
 
-function waExecutionsHtml(executions) {
-  const rows = Array.isArray(executions) ? executions : [];
-  if (!rows.length) return empty('No automation runs recorded for this account yet.');
+function waTraceHtml(trace) {
+  const items = Array.isArray(trace) ? trace : [];
+  if (!items.length) return '<small class="muted">—</small>';
+  const lineOf = t => {
+    if (t.kind === 'condition') {
+      const rules = (t.rules || []).map(r => esc(r.field || r.source) + ' ' + esc(r.operator) + (r.expected ? ' "' + esc(r.expected) + '"' : '') + ' (got "' + esc(r.actual) + '") → ' + (r.passed ? 'PASS' : 'FAIL')).join('; ');
+      return '<strong>⑂ Condition (' + esc(t.combinator === 'any' ? 'OR' : 'AND') + ') → ' + esc(t.branch === 'yes' ? 'TRUE' : 'FALSE') + '</strong>' + (rules ? '<small>' + rules + '</small>' : '');
+    }
+    if (t.kind === 'tag') return '<strong>🏷 Tag ' + esc(t.mode) + ':</strong> ' + esc(t.tag);
+    if (t.kind === 'followup') return '<strong>⏱ Follow-up stage ' + esc(t.stage || 1) + '/' + esc(t.totalStages || 1) + '</strong>' + (t.credits ? ' (' + waNum(t.credits) + ' cr)' : '');
+    if (t.kind === 'retry') return '<strong>↻ Retry #' + esc(t.attempt || 1) + ' (' + esc(t.step || 'step') + ')</strong><small>' + esc(t.detail || t.status || '') + '</small>';
+    if (t.kind === 'error') return '<strong>! Error (' + esc(t.step || 'run') + ')</strong><small>' + esc(t.detail || t.status || '') + '</small>';
+    if (t.kind === 'say') return '<strong>💬 Sent message</strong>' + (t.credits ? ' (' + waNum(t.credits) + ' cr)' : '');
+    return '<strong>' + esc(t.kind || 'step') + '</strong>' + (t.detail ? '<small>' + esc(t.detail) + '</small>' : '');
+  };
+  return '<details class="wa-trace-details"><summary>Trace (' + items.length + ')</summary><ul class="wa-trace-list">' +
+    items.map(t => '<li>' + lineOf(t) + '</li>').join('') + '</ul></details>';
+}
+
+function waExecutionsHtml(executions, statusFilter = 'all') {
+  const allRows = Array.isArray(executions) ? executions : [];
+  const rows = statusFilter === 'all' ? allRows : allRows.filter(e => e.status === statusFilter);
+  const filters = '<div class="seg wa-act-tabs" role="group" aria-label="Filter execution logs">' +
+    [['all', 'All'], ['completed', 'Completed'], ['handoff', 'Handoff'], ['failed', 'Failed'], ['stopped', 'Stopped'], ['running', 'Running']].map(([k, n]) => button('wa-exec-filter', k, n, statusFilter === k ? 'selected' : '', 'aria-pressed="' + (statusFilter === k) + '"')).join('') +
+    '</div>';
+  if (!rows.length) return filters + empty(allRows.length ? 'No executions match this status.' : 'No automation runs recorded for this account yet.');
   const toneOf = s => s === 'completed' ? 'good' : s === 'failed' ? 'error' : s === 'handoff' || s === 'stopped' ? 'warn' : 'neutral';
-  return '<div class="tablewrap" tabindex="0" role="region" aria-label="Automation execution history"><table class="wa-table"><thead><tr><th>Workflow</th><th>Chat</th><th>Trigger</th><th>Status</th><th>Sent</th><th>Credits</th><th>Detail</th><th>Time</th></tr></thead><tbody>' +
-    rows.slice(0, 30).map(e => '<tr><td><strong>' + esc(e.flowName) + '</strong></td><td>' + esc(e.chatId) + '</td><td>' + esc(e.triggerKind || '-') + '</td><td><span class="tag ' + toneOf(e.status) + '">' + esc(e.status) + '</span></td><td>' + waNum(e.messagesSent) + '</td><td>' + waNum(e.creditsUsed) + ' cr</td><td>' + esc(e.detail || '—') + '</td><td>' + esc(chatTime(e.startedAt)) + '</td></tr>').join('') +
+  return filters + '<div class="tablewrap" tabindex="0" role="region" aria-label="Automation execution history"><table class="wa-table"><thead><tr><th>Workflow</th><th>Chat</th><th>Trigger</th><th>Status</th><th>Sent</th><th>Retries</th><th>Credits</th><th>Detail & Trace</th><th>Time</th></tr></thead><tbody>' +
+    rows.slice(0, 40).map(e => '<tr><td><strong>' + esc(e.flowName) + '</strong></td><td>' + esc(e.chatId) + '</td><td>' + esc(e.triggerKind || '-') + '</td><td><span class="tag ' + toneOf(e.status) + '">' + esc(e.status) + '</span></td><td>' + waNum(e.messagesSent) + '</td><td>' + waNum(e.retryCount) + '</td><td>' + waNum(e.creditsUsed) + ' cr</td><td>' + (e.detail ? '<div>' + esc(e.detail) + '</div>' : '') + waTraceHtml(e.trace) + '</td><td>' + esc(chatTime(e.startedAt)) + '</td></tr>').join('') +
+    '</tbody></table></div>';
+}
+
+function waFollowupsHtml(followups, stats = {}, filter = 'all') {
+  const allRows = Array.isArray(followups) ? followups : [];
+  const rows = filter === 'all' ? allRows : allRows.filter(j => j.status === filter);
+  const strip = '<div class="wa-fu-stats">' +
+    '<span class="tag warn">Scheduled: ' + waNum(stats.scheduled) + '</span>' +
+    '<span class="tag good">Sent: ' + waNum(stats.sent) + '</span>' +
+    '<span class="tag error">Failed: ' + waNum(stats.failed) + '</span>' +
+    '<span class="tag neutral">Cancelled: ' + waNum(stats.cancelled) + '</span>' +
+    '</div>';
+  const filters = '<div class="seg wa-act-tabs" role="group" aria-label="Filter inactivity follow-ups">' +
+    [['all', 'All'], ['scheduled', 'Scheduled'], ['sent', 'Sent'], ['failed', 'Failed'], ['cancelled', 'Cancelled']].map(([k, n]) => button('wa-fu-filter', k, n, filter === k ? 'selected' : '', 'aria-pressed="' + (filter === k) + '"')).join('') +
+    '</div>';
+  if (!rows.length) return strip + filters + empty(allRows.length ? 'No follow-ups match this filter.' : 'No inactivity follow-ups scheduled for this account yet.');
+  const toneOf = s => s === 'sent' ? 'good' : s === 'failed' ? 'error' : s === 'scheduled' || s === 'processing' ? 'warn' : 'neutral';
+  return strip + filters + '<div class="tablewrap" tabindex="0" role="region" aria-label="Inactivity follow-up queue"><table class="wa-table"><thead><tr><th>Workflow</th><th>Chat</th><th>Stage</th><th>Status</th><th>Scheduled for</th><th>Note / Reason</th><th>Action</th></tr></thead><tbody>' +
+    rows.slice(0, 40).map(j => '<tr><td><strong>' + esc(j.flowName) + '</strong></td><td>' + esc(j.chatId) + '</td><td>' + (Number(j.stageIndex || 0) + 1) + ' / ' + Number(j.totalStages || 1) + ' <small>(' + esc(j.delayMinutes) + 'm)</small></td><td><span class="tag ' + toneOf(j.status) + '">' + esc(j.status) + '</span></td><td>' + esc(chatTime(j.scheduledAt)) + '</td><td>' + esc(j.errorDetail || j.cancelReason || (j.executedAt ? 'Sent ' + chatTime(j.executedAt) : '—')) + '</td><td>' +
+      ((j.status === 'scheduled' || (j.status === 'failed' && j.nextRetryAt)) ? '<button type="button" class="flat" data-act="wa-followup-cancel" data-id="' + esc(j.id) + '">Cancel</button>' : '—') +
+      '</td></tr>').join('') +
     '</tbody></table></div>';
 }

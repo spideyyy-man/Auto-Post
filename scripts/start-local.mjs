@@ -124,7 +124,7 @@ http.createServer(async(req,res)=>{
   if(route==='/api/inbox'){
    if(!own())return json(403,{error:'Refused.'});
    try{return json(200,await connections.inbox(body()))}
-   catch(e){const known=[400,402,403,404,409,502,503].includes(e.code);return json(known?e.code:400,{error:known?e.message:'Request failed.'})}
+   catch(e){const known=[400,402,403,404,409,429,502,503].includes(e.code);return json(known?e.code:400,{error:known?e.message:'Request failed.'})}
   }
   if(route==='/api/postiz'||route==='/api/whatsapp'){
    const whatsapp=route==='/api/whatsapp';
@@ -160,13 +160,20 @@ http.createServer(async(req,res)=>{
       'wallet-allocation':()=>connections.walletAllocation(b),
       'wallet-reallocate':()=>connections.walletReallocate(b),
       'wallet-pricing':()=>connections.walletPricing(b),
-      activity:()=>connections.activity(b)
+      activity:()=>connections.activity(b),
+      tags:()=>connections.accountTags(b.accountId),
+      'create-tag':()=>connections.createTag(b),
+      'update-tag':()=>connections.updateTag(b),
+      'delete-tag':()=>connections.deleteTag(b),
+      followups:()=>connections.accountFollowups(b),
+      'cancel-followup':()=>connections.cancelFollowup(b),
+      executions:()=>connections.accountExecutions(b)
      }
      :{connect:()=>connections.connect(brand,b.key,b.server),signin:()=>connections.signIn(brand,b.integration),disconnect:()=>connections.disconnect(brand),map:()=>connections.map(brand,b.account,b.channel),refresh:()=>connections.refresh(brand),
        send:async()=>({result:await connections.send(brand,b.plan,b.account),...connections.view(brand)})};
     if(!Object.hasOwn(actions,b.action))return json(400,{error:'Unknown action.'});
     return json(200,await actions[b.action]());
-   }catch(e){const known=[400,402,403,404,409,502,503].includes(e.code);return json(known?e.code:400,{error:known?e.message:'Request failed.'})}
+   }catch(e){const known=[400,402,403,404,409,429,502,503].includes(e.code);return json(known?e.code:400,{error:known?e.message:'Request failed.'})}
   }
   if(route==='/api/backup'&&req.method==='GET')return json(200,ws.row,{'Content-Disposition':'attachment; filename="content-os-backup'+(brand==='main'?'':'-'+brand)+'.json"'});
   if(route==='/api/copies'&&req.method==='GET')return json(200,{days:copyDays(ws)});

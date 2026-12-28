@@ -99,12 +99,16 @@ export function createHandler({token,send,routes={},publicRoutes=[]}){
    else{
     const route=(Object.hasOwn(routes,req.method+' '+pathname)&&routes[req.method+' '+pathname])||(Object.hasOwn(routes,req.method+' '+req.url)&&routes[req.method+' '+req.url]);
     // Only the inbox and media/template sends take larger payloads.
-    const max=route&&(pathname==='/inbox'||pathname==='/accounts/send-template')?23000000:131072;let size=0,body;const chunks=[];
+    const max=route&&(pathname==='/inbox'||pathname==='/accounts/send-template')?23000000:131072;let size=0,body,badJson=false;const chunks=[];
     for await(const chunk of req){size+=chunk.length;if(size>max)break;chunks.push(chunk);}
-    try{body=size<=max?JSON.parse(Buffer.concat(chunks).toString('utf8')):null;}catch{}
-    if(route)try{out={status:200,body:await route(body,{req,url:parsedUrl,headers:req.headers})}}catch(e){if(!e.code||typeof e.code!=='number')throw e;out=reply(e.code,'blocked',e.message)}
-    else if(req.method!=='POST'||pathname!=='/send')out=reply(404,'blocked','Not found.');
-    else out=body&&typeof body==='object'?await send({to:body.to,text:body.text,key:req.headers['idempotency-key'],accountId:body.accountId}):reply(400,'blocked','Invalid or oversized JSON.');
+    if(size>max)out=reply(413,'blocked','Request body too large.');
+    else{
+     if(chunks.length){try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{badJson=true;}}
+     if(badJson&&req.method==='POST')out=reply(400,'blocked','Invalid JSON body.');
+     else if(route)try{out={status:200,body:await route(body,{req,url:parsedUrl,headers:req.headers})}}catch(e){if(!e.code||typeof e.code!=='number')throw e;out=reply(e.code,'blocked',e.message)}
+     else if(req.method!=='POST'||pathname!=='/send')out=reply(404,'blocked','Not found.');
+     else out=body&&typeof body==='object'?await send({to:body.to,text:body.text,key:req.headers['idempotency-key'],accountId:body.accountId}):reply(400,'blocked','Invalid or oversized JSON.');
+    }
    }
   }catch{out=reply(500,'uncertain','Internal error.');}
   res.writeHead(out.status,{'content-type':'application/json'});

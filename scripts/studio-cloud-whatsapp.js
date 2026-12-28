@@ -1,16 +1,33 @@
 // Loaded after studio-cloud-whatsapp-ui.js: Multi-account WhatsApp agency platform
 // (Dashboard, account-aware Chat, account-aware Automation, Link, Meta Cloud API, Shared Credit Wallet).
-const chatIcons={say:'💬',ask:'❓',wait:'⏱',webhook:'🔗',person:'🙋'};
-const chatSteps={say:'Send a message',ask:'Ask a question',wait:'Wait',webhook:'Send to n8n',person:'Hand over to me'};
-const chatStarts={words:'When a message has certain words',new:'When someone writes for the first time',any:'On any message, once a day for each person',every:'On every message',away:'When someone writes outside opening hours'};
+const chatIcons={say:'💬',ask:'❓',wait:'⏱',webhook:'🔗',person:'🙋',condition:'⑂',tag:'🏷'};
+const chatSteps={say:'Send a message',ask:'Ask a question',wait:'Wait',webhook:'Send to n8n',person:'Hand over to me',condition:'If / else condition',tag:'Update customer tag'};
+const chatStarts={words:'When a message has certain words',new:'When someone writes for the first time',any:'On any message, once a day for each person',every:'On every message',away:'When someone writes outside opening hours',inactive:'When a customer goes quiet',tag:'When a customer tag is added'};
+const chatCondOps=[['equals','equals'],['not-equals','does not equal'],['contains','contains'],['not-contains','does not contain'],['starts-with','starts with'],['ends-with','ends with'],['greater-than','is greater than'],['greater-or-equal','is at least'],['less-than','is less than'],['less-or-equal','is at most'],['exists','has a value'],['not-exists','is empty'],['has-tag','has tag'],['not-has-tag','does not have tag']];
+const chatCondSources=[['detail','Saved answer'],['attribute','Customer attribute'],['tag','Customer tag'],['message','Incoming message']];
 const chatDays=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-const chatWhen=t=>t.words?': '+t.words.join(', '):t.from?' ('+t.days.map(d=>chatDays[d]).join(', ')+', '+t.from+' to '+t.to+')':'';
+const chatWhen=t=>{
+ const base=t.words?': '+t.words.join(', '):t.kind==='tag'&&t.tags?.length?': '+t.tags.join(', '):t.kind==='inactive'?(Array.isArray(t.stages)&&t.stages.length?': '+t.stages.map(s=>s.minutes+'m').join(', '):': after '+(t.minutes||60)+' min without reply'):t.from?' ('+t.days.map(d=>chatDays[d]).join(', ')+', '+t.from+' to '+t.to+')':'';
+ const seg=[t.requireTags?.length?'only ['+t.requireTags.join(', ')+']':'',t.excludeTags?.length?'except ['+t.excludeTags.join(', ')+']':''].filter(Boolean).join(' · ');
+ return base+(seg?' ('+seg+')':'');
+};
 
 let waOverview=null,waOverviewLoading=false,waOverviewError='',waActivityFilter='all';
 let waAccounts=[],waSelectedId='all',waLastSingleId='',waPickerOpen=false,waPickerSearch='';
-let inboxInfo={auto:false,flows:[],replies:[],chats:[],executions:[]},chatOnly=false,chatFile=null,chatFiles=new Map();
+let inboxInfo={auto:false,flows:[],replies:[],tags:[],tagCatalog:[],chats:[],executions:[],followupStats:{}},chatOnly=false,chatTag='',chatFile=null,chatFiles=new Map();
+let waExecFilter='all',waFollowupFilter='all',waFollowups=[],waFollowupStats={scheduled:0,processing:0,sent:0,failed:0,cancelled:0};
 let chatTab='dashboard',openChat=null,chatDrafts={},chatFind='',chatFlow=null,chatTry={sent:[],lines:[]},chatContacts=[];
 let waSwitchSeq=0;
+const tagColorOf=name=>{
+ const k=String(name||'').toLowerCase();
+ return (inboxInfo.tagCatalog||[]).find(t=>t.name.toLowerCase()===k)?.color||'teal';
+};
+const syncInboxInfo=data=>{
+ if(!data?.flows)return;
+ inboxInfo={auto:data.auto,flows:data.flows,replies:data.replies||[],tags:data.tags||[],tagCatalog:data.tagCatalog||[],chats:data.chats||[],executions:data.executions||[],followupStats:data.followupStats||waFollowupStats};
+ if(data.followupStats)waFollowupStats=data.followupStats;
+ if(data.chat&&openChat?.id===data.chat.id)openChat=data.chat;
+};
 
 try{const saved=localStorage.getItem('cos-wa-account');if(saved){waSelectedId=saved;if(saved!=='all')waLastSingleId=saved}}catch{}
 const saveWaSelected=id=>{waSelectedId=id;if(id&&id!=='all')waLastSingleId=id;try{localStorage.setItem('cos-wa-account',id)}catch{}};
@@ -36,7 +53,7 @@ const inboxRequest=async(body,explicitAccountId)=>{
  const data=await connectRequest('/api/inbox',payload);
  // Discard stale responses if the user switched accounts while the request was in flight.
  if(data.flows&&(!explicitAccountId||explicitAccountId===activeInboxAccountId())){
-  inboxInfo={auto:data.auto,flows:data.flows,replies:data.replies||[],chats:data.chats||[],executions:data.executions||[]};
+  syncInboxInfo(data);
  }
  return data;
 };
@@ -63,12 +80,17 @@ async function loadWaOverview(forceRender=false){
 }
 async function loadSelectedInbox(forceRender=false){
  const accId=activeInboxAccountId();
- if(!accId){inboxInfo={auto:false,flows:[],replies:[],chats:[],executions:[]};openChat=null;if(forceRender&&page==='WhatsApp')render();return}
+ if(!accId){inboxInfo={auto:false,flows:[],replies:[],tags:[],tagCatalog:[],chats:[],executions:[],followupStats:{}};waFollowups=[];waFollowupStats={scheduled:0,processing:0,sent:0,failed:0,cancelled:0};openChat=null;if(forceRender&&page==='WhatsApp')render();return}
  const seq=++waSwitchSeq;
  try{
-  const data=await inboxRequest({action:'view'},accId);
+  const [data,fu]=await Promise.all([
+   inboxRequest({action:'view'},accId),
+   waRequest({action:'followups',accountId:accId}).catch(()=>null)
+  ]);
   if(seq!==waSwitchSeq||accId!==activeInboxAccountId())return;
-  inboxInfo={auto:data.auto,flows:data.flows,replies:data.replies||[],chats:data.chats||[],executions:data.executions||[]};
+  syncInboxInfo(data);
+  if(fu){waFollowups=fu.followups||[];waFollowupStats=fu.stats||waFollowupStats}
+  if(chatTag&&!inboxInfo.tags.some(t=>t.name.toLowerCase()===chatTag.toLowerCase()))chatTag='';
   if(openChat&&!inboxInfo.chats.some(c=>c.id===openChat.id))openChat=null;
   if(forceRender&&page==='WhatsApp')render();
  }catch{}
@@ -76,7 +98,7 @@ async function loadSelectedInbox(forceRender=false){
 async function selectWaAccount(id){
  waPickerOpen=false;waPickerSearch='';
  saveWaSelected(id);
- openChat=null;chatFlow=null;chatFile=null;chatFiles.clear();
+ openChat=null;chatFlow=null;chatFile=null;chatTag='';waExecFilter='all';waFollowupFilter='all';waFollowups=[];chatFiles.clear();
  if(chatTab==='dashboard'){await loadWaOverview(true);return}
  await loadSelectedInbox(true);
  render();
@@ -95,9 +117,10 @@ const msgTick=m=>{
  return ' · <span class="wa-tick" title="Sent">✓</span>';
 };
 function chatRows(){
- const find=chatFind.trim().toLowerCase(),rows=inboxInfo.chats.filter(c=>(!chatOnly||chatWaits(c))&&(!find||(c.name+' '+c.id+' '+c.last).toLowerCase().includes(find)));
- return rows.map(c=>'<button type="button" class="chat-row'+(openChat?.id===c.id?' selected':'')+'" data-act="chat-open" data-id="'+esc(c.id)+'"'+(openChat?.id===c.id?' aria-current="true"':'')+'><span class="chat-face" aria-hidden="true">'+esc([...c.name.replace(/^\+/,'')][0]?.toUpperCase()||'?')+'</span><span class="chat-line"><strong>'+esc(c.name)+'</strong><small>'+(c.me?'You: ':'')+esc(c.last)+'</small></span><span class="chat-side"><small>'+esc(chatTime(c.at))+'</small>'+(c.unread?'<b class="nav-count" aria-label="'+c.unread+' unread">'+c.unread+'</b>':chatState(c))+'</span></button>').join('')
-  ||empty(find?'No chat matches.':chatOnly?'Everyone has an answer.':'No chats yet on this account. Incoming messages appear here, or start one with New message.');
+ const find=chatFind.trim().toLowerCase(),tagFilter=chatTag.toLowerCase();
+ const rows=inboxInfo.chats.filter(c=>(!chatOnly||chatWaits(c))&&(!tagFilter||(c.tags||[]).some(t=>t.toLowerCase()===tagFilter))&&(!find||(c.name+' '+c.id+' '+c.last+' '+(c.tags||[]).join(' ')).toLowerCase().includes(find)));
+ return rows.map(c=>'<button type="button" class="chat-row'+(openChat?.id===c.id?' selected':'')+'" data-act="chat-open" data-id="'+esc(c.id)+'"'+(openChat?.id===c.id?' aria-current="true"':'')+'><span class="chat-face" aria-hidden="true">'+esc([...c.name.replace(/^\+/,'')][0]?.toUpperCase()||'?')+'</span><span class="chat-line"><strong>'+esc(c.name)+'</strong><small>'+(c.me?'You: ':'')+esc(c.last)+'</small>'+((c.tags||[]).length?'<span class="chat-row-tags">'+c.tags.slice(0,3).map(t=>waTagPill(t,tagColorOf(t))).join('')+'</span>':'')+'</span><span class="chat-side"><small>'+esc(chatTime(c.at))+'</small>'+(c.unread?'<b class="nav-count" aria-label="'+c.unread+' unread">'+c.unread+'</b>':chatState(c))+'</span></button>').join('')
+  ||empty(find||tagFilter?'No chat matches.':chatOnly?'Everyone has an answer.':'No chats yet on this account. Incoming messages appear here, or start one with New message.');
 }
 const fileWords={image:'Show photo',sticker:'Show sticker',video:'Play video',audio:'Play voice message',document:'Save document'};
 function chatMedia(m){
@@ -113,10 +136,13 @@ function chatMedia(m){
 const chatBubbles=list=>list.map(m=>'<div class="'+(m.me?'mine':'theirs')+'">'+(m.media?chatMedia(m):'')+'<span>'+esc(m.text)+'</span>'+(m.at?'<small>'+esc(chatTime(m.at))+(m.auto?' · automatic':'')+msgTick(m)+'</small>':'')+'</div>').join('');
 function chatHead(c){
  const number=chatNumber(c),details=Object.entries(c.details||{}),acc=waSelectedAccount(true);
+ const catalog=(inboxInfo.tagCatalog||[]).length?inboxInfo.tagCatalog:(inboxInfo.tags||[]);
  return '<div class="row between"><div><h2>'+esc(c.name)+'</h2><small>'+(number?'+'+esc(number):'WhatsApp hides this number')+(acc?' · via <strong>'+esc(acc.clientName+' · '+acc.displayName)+'</strong>':'')+'</small></div><div class="row">'+
   (number?'<a class="chat-out" target="_blank" rel="noopener" href="'+chatAddress(number)+'">Open in WhatsApp</a>':'')+
   (!inboxInfo.auto||c.stopped?'':c.paused?button('chat-resume',c.id,'Let automation answer','flat'):button('chat-pause',c.id,'Pause automation','flat'))+'</div></div>'+
   (c.needs?'<p class="chat-note"><strong>Needs you.</strong> '+esc(c.needs)+'</p>':c.stopped?'<p class="chat-note">Asked to stop automatic messages. You can still answer by hand.</p>':'')+
+  '<div class="chat-contact-tags">'+(c.tags||[]).map(t=>waTagPill(t,tagColorOf(t),true)).join('')+'</div>'+
+  '<form class="chat-tag-form" data-chat-tag><input name="tag" maxlength="30" placeholder="Add customer tag" aria-label="Add customer tag" list="chat-tag-options"><datalist id="chat-tag-options">'+catalog.map(t=>'<option value="'+esc(t.name)+'">').join('')+'</datalist><button type="submit" class="flat">＋ Tag</button></form>'+
   (details.length?'<dl class="chat-details">'+details.map(([k,v])=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl>':'');
 }
 function chatPane(){
@@ -144,7 +170,8 @@ function chatsTab(){
    '<div class="row"><button type="button" class="primary" data-act="wa-acc-connect" data-id="'+esc(acc.id)+'">'+(acc.provider==='meta_cloud'?'Verify Meta connection':'Reconnect / QR')+'</button><button type="button" data-act="chat-tab" data-id="link">Open Link</button></div></section>'+
    '<section class="card stack"><h2>Message someone now</h2><p class="muted">Works without linking: WhatsApp opens with your message ready, and you press send there.</p>'+button('chat-new','','New message','primary')+(hasHistory?'<small>'+inboxInfo.chats.length+' saved conversation(s) remain safely stored on this account.</small>':'')+'</section></div>';
  }
- return banner+'<section class="card chat"><div class="chat-people"><div class="row between"><h2>Chats</h2>'+button('chat-new','','＋ New message','primary')+'</div><input type="search" id="chat-find" aria-label="Search chats" placeholder="Search chats" value="'+esc(chatFind)+'"><div class="seg" role="group" aria-label="Which chats">'+[['','All'],['1','Not answered']].map(([k,n])=>button('chat-only',k,n,Boolean(k)===chatOnly?'selected':'','aria-pressed="'+(Boolean(k)===chatOnly)+'"')).join('')+'</div><div id="chat-rows">'+chatRows()+'</div></div><div class="chat-pane" id="chat-pane">'+chatPane()+'</div></section>';
+ const tagOpts=(inboxInfo.tags||[]).map(t=>'<option value="'+esc(t.name)+'" '+(chatTag.toLowerCase()===t.name.toLowerCase()?'selected':'')+'>'+esc(t.name)+' ('+t.count+')</option>').join('');
+ return banner+'<section class="card chat"><div class="chat-people"><div class="row between"><h2>Chats</h2>'+button('chat-new','','＋ New message','primary')+'</div><input type="search" id="chat-find" aria-label="Search chats" placeholder="Search chats or tags" value="'+esc(chatFind)+'"><div class="seg" role="group" aria-label="Which chats">'+[['','All'],['1','Not answered']].map(([k,n])=>button('chat-only',k,n,Boolean(k)===chatOnly?'selected':'','aria-pressed="'+(Boolean(k)===chatOnly)+'"')).join('')+'</div><div class="chat-filter-bar"><label class="chat-filter">Filter by tag<select id="chat-tag-filter"><option value="">All customer tags</option>'+tagOpts+'</select></label><button type="button" class="flat" data-act="wa-tag-mgr-open">Manage tags</button></div><div id="chat-rows">'+chatRows()+'</div></div><div class="chat-pane" id="chat-pane">'+chatPane()+'</div></section>';
 }
 
 /* Automations (preserved builder, strictly scoped per selected account) */
@@ -153,26 +180,92 @@ const chatStarter=[
  {name:'Price question',about:'Answers when a message mentions price or cost.',trigger:{kind:'words',words:['price','cost','how much']},steps:[{type:'say',text:'[Write your prices here]'},{type:'ask',text:'Do you want us to contact you?',save:'Wants contact',options:[{label:'Yes',reply:'Good. We will write to you here.',then:'person'},{label:'No',reply:'No problem. Write any time.',then:'stop'}]}]},
  {name:'Collect a lead',about:'Asks for a name and a need, keeps the answers, then calls you.',trigger:{kind:'words',words:['interested','book','demo']},steps:[{type:'ask',text:'Happy to help! What is your name?',save:'Name',options:[]},{type:'ask',text:'Thanks, {Name}. What do you need, and by when?',save:'Need',options:[]},{type:'say',text:'Got it. We will answer here soon.'},{type:'person'}]},
  {name:'Away message',about:'Answers outside your opening hours, so nobody waits without knowing.',trigger:{kind:'away',from:'09:00',to:'18:00',days:[1,2,3,4,5]},steps:[{type:'say',text:'Hi {name}, thanks for your message! We are closed right now and will answer when we open.'}]},
+ {name:'Qualify by budget',about:'Collects a budget, branches with conditions, and tags hot leads automatically.',trigger:{kind:'words',words:['quote','pricing']},steps:[{type:'ask',text:'What budget range are you considering?',save:'Budget',options:[]},{type:'condition',combinator:'all',rules:[{source:'detail',field:'Budget',operator:'greater-or-equal',value:'5000'}],yes:[{type:'tag',mode:'add',tag:'High Budget'},{type:'say',text:'Great — I can walk you through our premium plan.'},{type:'person'}],no:[{type:'tag',mode:'add',tag:'Starter Lead'},{type:'say',text:'I can share our starter options.'}]}]},
+ {name:'Multi-stage follow-up',about:'Follows up at 30 minutes and 24 hours if the customer stops replying.',trigger:{kind:'inactive',minutes:30,stages:[{minutes:30,text:'Hi {name}, just checking in — did you have any questions?'},{minutes:1440,text:'Still happy to help whenever you are ready.'}]},steps:[]},
+ {name:'VIP tag welcome',about:'Sends a personalized welcome whenever the VIP tag is added.',trigger:{kind:'tag',tags:['VIP']},steps:[{type:'say',text:'Welcome to VIP priority support, {name}!'}]},
  {name:'Answer with n8n',about:'Sends each message to your n8n workflow and replies with its answer.',trigger:{kind:'every'},steps:[{type:'webhook',url:''}]}];
-const chatNew=type=>({say:{type,text:''},ask:{type,text:'',save:'',options:[]},wait:{type,minutes:10},webhook:{type,url:''},person:{type}})[type];
-const chatField=(i,key,value,extra='')=>'<input data-step="'+i+'" data-key="'+key+'" value="'+esc(value??'')+'" '+extra+'>';
-const chatText=(i,label,value)=>'<label>'+label+'<textarea data-step="'+i+'" data-key="text" rows="3" maxlength="2000" placeholder="{name} becomes their name">'+esc(value)+'</textarea></label>';
-function chatStep(s,i){
- if(s.type==='say')return chatText(i,'Message',s.text);
- if(s.type==='wait')return '<label>Minutes'+chatField(i,'minutes',s.minutes,'type="number" min="1" max="1440"')+'</label>';
- if(s.type==='person')return '<p class="muted">Automation stops and the chat is marked "Needs you".</p>';
- if(s.type==='webhook')return '<label>Webhook address'+chatField(i,'url',s.url,'type="url" maxlength="500" placeholder="https://your-n8n.example/webhook/…"')+'</label><small>In n8n, add a Webhook node (POST) and copy its production address. It gets <code>from</code>, <code>name</code>, <code>message</code> and <code>answers</code>. If it returns <code>{"reply":"…"}</code>, that text is sent.</small>';
- return chatText(i,'Question',s.text)+(s.options.length?'<div class="chat-options">'+s.options.map((o,n)=>'<fieldset><legend>Answer '+(n+1)+'</legend><input aria-label="Answer '+(n+1)+'" data-step="'+i+'" data-option="'+n+'" data-key="label" maxlength="60" placeholder="They choose" value="'+esc(o.label)+'"><input aria-label="Reply to answer '+(n+1)+'" data-step="'+i+'" data-option="'+n+'" data-key="reply" maxlength="2000" placeholder="You reply (optional)" value="'+esc(o.reply||'')+'"><select aria-label="After answer '+(n+1)+'" data-step="'+i+'" data-option="'+n+'" data-key="then">'+cloudOptions([['next','Then go on'],['stop','Then end'],['person','Then hand over to me']],o.then||'next')+'</select><button type="button" class="flat" data-act="chat-option-off" data-id="'+i+'" data-option="'+n+'" aria-label="Remove answer '+(n+1)+'">✕</button></fieldset>').join('')+'</div>':'<p class="muted">They can type any answer.</p>')+
-  '<div class="row">'+(s.options.length<9?button('chat-option',i,s.options.length?'＋ Add an answer':'Give answers to choose from','flat'):'')+'</div><label>Keep the answer as (optional)'+chatField(i,'save',s.save,'maxlength="30" placeholder="Email"')+'</label>';
+const chatNew=type=>({say:{type,text:''},ask:{type,text:'',save:'',options:[]},wait:{type,minutes:10},webhook:{type,url:''},person:{type},tag:{type,mode:'add',tag:''},condition:{type,combinator:'all',rules:[{source:'detail',field:'Topic',operator:'equals',value:''}],yes:[{type:'say',text:''}],no:[{type:'say',text:''}]}})[type];
+const getStepRef=(rootSteps,pathStr)=>{
+ const parts=String(pathStr).split('.');let cur=rootSteps[Number(parts[0])];
+ for(let k=1;k<parts.length;k+=2)cur=cur?.[parts[k]]?.[Number(parts[k+1])];
+ return cur;
+};
+const getBranchArr=(rootSteps,pathStr)=>{
+ const parts=String(pathStr).split('.');let cur=rootSteps[Number(parts[0])];
+ for(let k=1;k<parts.length-1;k+=2)cur=cur?.[parts[k]]?.[Number(parts[k+1])];
+ const key=parts[parts.length-1];return cur?.[key];
+};
+const removeStepAtPath=(rootSteps,pathStr)=>{
+ const parts=String(pathStr).split('.');
+ if(parts.length===1){rootSteps.splice(Number(parts[0]),1);return}
+ const arr=getBranchArr(rootSteps,parts.slice(0,-1).join('.'));
+ if(Array.isArray(arr))arr.splice(Number(parts.at(-1)),1);
+};
+const collectStepTexts=list=>(Array.isArray(list)?list:[]).flatMap(s=>[s.text,...(s.options||[]).map(o=>o.reply),...(s.yes?collectStepTexts(s.yes):[]),...(s.no?collectStepTexts(s.no):[])]).filter(Boolean);
+const flowTagOptions=()=>(inboxInfo.tagCatalog?.length?inboxInfo.tagCatalog:(inboxInfo.tags||[])).map(t=>'<option value="'+esc(t.name)+'">').join('');
+const chatCondRulesOf=s=>Array.isArray(s.rules)&&s.rules.length?s.rules:[{source:s.source||'detail',field:s.field||'',operator:s.operator||'equals',value:s.value??''}];
+function chatConditionEditor(s,pathStr,depth){
+ const rules=chatCondRulesOf(s);
+ const branchBox=(branchKey,title)=>{
+  const list=Array.isArray(s[branchKey])?s[branchKey]:[];
+  const bPath=pathStr+'.'+branchKey;
+  const addTypes=Object.entries(chatSteps).filter(([t])=>depth<1||t!=='condition');
+  return '<section class="chat-branch '+branchKey+'"><div class="row between"><strong>'+title+'</strong><span class="tag">'+list.length+' step'+(list.length===1?'':'s')+'</span></div>'+
+   list.map((child,idx)=>{
+    const cPath=bPath+'.'+idx;
+    return '<div class="chat-branch-step"><div class="row between"><strong><span aria-hidden="true">'+chatIcons[child.type]+'</span> '+chatSteps[child.type]+'</strong><button type="button" class="flat" data-act="chat-branch-step-off" data-path="'+esc(cPath)+'" aria-label="Remove branch step">✕</button></div>'+chatStepBody(child,cPath,depth+1)+'</div>';
+   }).join('')+
+   '<select data-branch-add="'+esc(bPath)+'" aria-label="Add a step to '+title+'"><option value="">＋ Add a step</option>'+addTypes.map(([t,l])=>'<option value="'+t+'">'+l+'</option>').join('')+'</select></section>';
+ };
+ return '<div class="chat-condition"><div class="chat-cond-head"><label>Match<select data-path="'+esc(pathStr)+'" data-key="combinator">'+cloudOptions([['all','ALL rules (AND)'],['any','ANY rule (OR)']],s.combinator||'all')+'</select></label><button type="button" class="flat" data-act="chat-cond-rule-add" data-path="'+esc(pathStr)+'">＋ Add rule</button></div>'+
+  '<div class="chat-cond-rules">'+rules.map((r,ri)=>'<div class="chat-cond-rule">'+
+   '<select aria-label="Source" data-path="'+esc(pathStr)+'" data-rule="'+ri+'" data-key="source">'+cloudOptions(chatCondSources,r.source||'detail')+'</select>'+
+   '<input aria-label="Field" data-path="'+esc(pathStr)+'" data-rule="'+ri+'" data-key="field" maxlength="30" value="'+esc(r.field||'')+'" placeholder="'+(r.source==='tag'?'tags':r.source==='message'?'message':'Budget / name / unread')+'">'+
+   '<select aria-label="Operator" data-path="'+esc(pathStr)+'" data-rule="'+ri+'" data-key="operator">'+cloudOptions(chatCondOps,r.operator||'equals')+'</select>'+
+   '<input aria-label="Value" data-path="'+esc(pathStr)+'" data-rule="'+ri+'" data-key="value" maxlength="200" value="'+esc(r.value??'')+'" placeholder="Ignored for empty / exists">'+
+   (rules.length>1?'<button type="button" class="flat" data-act="chat-cond-rule-off" data-path="'+esc(pathStr)+'" data-rule="'+ri+'" aria-label="Remove rule">✕</button>':'<span></span>')+
+   '</div>').join('')+'</div>'+
+  '<div class="chat-branches">'+branchBox('yes','If true')+branchBox('no','If false')+'</div>'+
+  '<small>Evaluates saved answers, customer attributes (name, phone, unread, tag_count), customer tags, or incoming message text. Max 2 nesting levels.</small></div>';
 }
+function chatStepBody(s,pathStr,depth=0){
+ const attrs='data-path="'+esc(pathStr)+'"';
+ if(s.type==='condition')return chatConditionEditor(s,pathStr,depth);
+ if(s.type==='tag')return '<div class="row"><label>Action<select '+attrs+' data-key="mode">'+cloudOptions([['add','Add tag'],['remove','Remove tag']],s.mode||'add')+'</select></label><label style="flex:1">Tag name<input '+attrs+' data-key="tag" maxlength="30" list="flow-tag-list" value="'+esc(s.tag||'')+'" placeholder="Qualified Lead"></label></div>';
+ if(s.type==='say')return '<label>Message<textarea '+attrs+' data-key="text" rows="3" maxlength="2000" placeholder="{name} becomes their name">'+esc(s.text||'')+'</textarea></label>';
+ if(s.type==='wait')return '<label>Minutes<input '+attrs+' data-key="minutes" type="number" min="1" max="1440" value="'+esc(s.minutes||10)+'"></label>';
+ if(s.type==='person')return '<p class="muted">Automation stops and the chat is marked "Needs you".</p>';
+ if(s.type==='webhook')return '<label>Webhook address<input '+attrs+' data-key="url" type="url" maxlength="500" value="'+esc(s.url||'')+'" placeholder="https://your-n8n.example/webhook/…"></label><small>In n8n, add a Webhook node (POST) and copy its production address. Receives <code>from</code>, <code>name</code>, <code>tags</code>, <code>message</code>, and <code>answers</code>. Retries transient 429/5xx errors automatically.</small>';
+ return '<label>Question<textarea '+attrs+' data-key="text" rows="3" maxlength="2000" placeholder="{name} becomes their name">'+esc(s.text||'')+'</textarea></label>'+((s.options||[]).length?'<div class="chat-options">'+s.options.map((o,n)=>'<fieldset><legend>Answer '+(n+1)+'</legend><input aria-label="Answer '+(n+1)+'" '+attrs+' data-option="'+n+'" data-key="label" maxlength="60" placeholder="They choose" value="'+esc(o.label)+'"><input aria-label="Reply to answer '+(n+1)+'" '+attrs+' data-option="'+n+'" data-key="reply" maxlength="2000" placeholder="You reply (optional)" value="'+esc(o.reply||'')+'"><select aria-label="After answer '+(n+1)+'" '+attrs+' data-option="'+n+'" data-key="then">'+cloudOptions([['next','Then go on'],['stop','Then end'],['person','Then hand over to me']],o.then||'next')+'</select><button type="button" class="flat" data-act="chat-option-off" data-path="'+esc(pathStr)+'" data-option="'+n+'" aria-label="Remove answer '+(n+1)+'">✕</button></fieldset>').join('')+'</div>':'<p class="muted">They can type any answer.</p>')+
+  '<div class="row">'+((s.options||[]).length<9?button('chat-option',pathStr,(s.options||[]).length?'＋ Add an answer':'Give answers to choose from','flat','data-path="'+esc(pathStr)+'"'):'')+'</div><label>Keep the answer as (optional)<input '+attrs+' data-key="save" maxlength="30" value="'+esc(s.save||'')+'" placeholder="Email"></label>';
+}
+const chatStepSummary=s=>{
+ if(s.type==='condition'){const r=chatCondRulesOf(s);return 'If '+r.length+' rule'+(r.length===1?'':'s')+' ('+(s.combinator==='any'?'OR':'AND')+') → '+(s.yes?.length||0)+' true / '+(s.no?.length||0)+' false'}
+ if(s.type==='tag')return (s.mode==='remove'?'remove ':'add ')+(s.tag||'');
+ return s.text?': '+s.text.slice(0,70):s.minutes?': '+s.minutes+' min':'';
+};
 const chatAdd=i=>'<div class="chat-add" role="listitem"><select data-chat-add="'+i+'" aria-label="Add a step here">'+cloudOptions([['','＋ Add a step'],...Object.entries(chatSteps)],'')+'</select></div>';
 function chatEditor(){
  const f=chatFlow,{kind,words}=f.trigger;
- return '<div class="two chat-build"><section class="card stack"><div class="row between"><h2>'+(f.id?'Edit automation':'New automation')+'</h2>'+button('chat-flow-back','','Back','flat')+'</div><label>Name<input data-flow-name maxlength="60" value="'+esc(f.name)+'"></label>'+
-  '<div class="chat-canvas" role="list"><div class="chat-node start" role="listitem"><h3><span aria-hidden="true">⚡</span>Start</h3><label>When<select data-flow-start>'+cloudOptions(Object.entries(chatStarts),kind)+'</select></label>'+(kind==='words'?'<label>Words, separated by commas<input data-flow-words maxlength="600" value="'+esc((words||[]).join(', '))+'" placeholder="price, cost"></label>':kind==='away'?'<div class="row"><label>Open from<input type="time" data-flow-hour="from" value="'+esc(f.trigger.from)+'"></label><label>until<input type="time" data-flow-hour="to" value="'+esc(f.trigger.to)+'"></label></div><fieldset class="chat-days"><legend>Open on</legend>'+chatDays.map((d,i)=>'<label class="choice"><input type="checkbox" data-flow-day="'+i+'" '+(f.trigger.days.includes(i)?'checked':'')+'>'+d+'</label>').join('')+'</fieldset><small>In the time of this computer. Each person gets it once in 12 hours. The trial beside this always counts as closed.</small>':'')+'</div>'+chatAdd(0)+
-  f.steps.map((s,i)=>'<div class="chat-node" role="listitem"><div class="row between"><h3><span aria-hidden="true">'+chatIcons[s.type]+'</span>'+chatSteps[s.type]+'</h3><span class="row">'+(i?button('chat-step-up',i,'↑','flat','aria-label="Move step '+(i+1)+' up"'):'')+(i<f.steps.length-1?button('chat-step-down',i,'↓','flat','aria-label="Move step '+(i+1)+' down"'):'')+button('chat-step-off',i,'✕','flat','aria-label="Remove step '+(i+1)+'"')+'</span></div>'+chatStep(s,i)+'</div>'+chatAdd(i+1)).join('')+
+ const stages=Array.isArray(f.trigger.stages)&&f.trigger.stages.length?f.trigger.stages:[{minutes:f.trigger.minutes??60,text:''}];
+ const triggerExtra=kind==='words'
+  ? '<label>Words, separated by commas<input data-flow-words maxlength="600" value="'+esc((words||[]).join(', '))+'" placeholder="price, cost"></label>'
+  : kind==='tag'
+    ? '<label>Trigger tags, separated by commas<input data-flow-tags maxlength="350" list="flow-tag-list" value="'+esc((f.trigger.tags||[]).join(', '))+'" placeholder="VIP, Warm Lead"></label>'
+    : kind==='inactive'
+      ? '<div class="chat-stages"><small>Follow-up stages (strictly increasing delays, 5 min to 7 days). Customer replies, STOP, and manual takeover cancel pending stages automatically.</small>'+
+        stages.map((st,si)=>'<div class="chat-stage-row"><div class="chat-stage-grid"><label>Delay (min)<input type="number" min="5" max="10080" data-stage="'+si+'" data-key="minutes" value="'+esc(st.minutes||30)+'"></label><label>Message (optional — else uses steps below)<input data-stage="'+si+'" data-key="text" maxlength="2000" value="'+esc(st.text||'')+'" placeholder="Hi {name}, still interested?"></label><label>Meta template (opt)<input data-stage="'+si+'" data-key="templateName" maxlength="100" value="'+esc(st.template?.name||'')+'" placeholder="followup_tpl"></label>'+(stages.length>1?'<button type="button" class="flat" data-act="chat-stage-off" data-id="'+si+'" aria-label="Remove stage">✕</button>':'<span></span>')+'</div></div>').join('')+
+        (stages.length<5?'<div><button type="button" class="flat" data-act="chat-stage-add">＋ Add follow-up stage</button></div>':'')+
+        '</div>'
+      : kind==='away'
+        ? '<div class="row"><label>Open from<input type="time" data-flow-hour="from" value="'+esc(f.trigger.from)+'"></label><label>until<input type="time" data-flow-hour="to" value="'+esc(f.trigger.to)+'"></label></div><fieldset class="chat-days"><legend>Open on</legend>'+chatDays.map((d,i)=>'<label class="choice"><input type="checkbox" data-flow-day="'+i+'" '+(f.trigger.days.includes(i)?'checked':'')+'>'+d+'</label>').join('')+'</fieldset><small>In the time of this computer. Each person gets it once in 12 hours. The trial beside this always counts as closed.</small>'
+        : '';
+ return '<datalist id="flow-tag-list">'+flowTagOptions()+'</datalist><div class="two chat-build"><section class="card stack"><div class="row between"><h2>'+(f.id?'Edit automation':'New automation')+'</h2>'+button('chat-flow-back','','Back','flat')+'</div><label>Name<input data-flow-name maxlength="60" value="'+esc(f.name)+'"></label>'+
+  '<div class="chat-canvas" role="list"><div class="chat-node start" role="listitem"><h3><span aria-hidden="true">⚡</span>Start</h3><label>When<select data-flow-start>'+cloudOptions(Object.entries(chatStarts),kind)+'</select></label>'+triggerExtra+
+  '<div class="chat-seg-filters"><label>Only with tags (optional)<input data-flow-req-tags maxlength="300" list="flow-tag-list" value="'+esc((f.trigger.requireTags||[]).join(', '))+'" placeholder="VIP, Lead"></label><label>Exclude tags (optional)<input data-flow-exc-tags maxlength="300" list="flow-tag-list" value="'+esc((f.trigger.excludeTags||[]).join(', '))+'" placeholder="Do Not Contact"></label></div></div>'+chatAdd(0)+
+  f.steps.map((s,i)=>'<div class="chat-node" role="listitem"><div class="row between"><h3><span aria-hidden="true">'+chatIcons[s.type]+'</span>'+chatSteps[s.type]+'</h3><span class="row">'+(i?button('chat-step-up',i,'↑','flat','aria-label="Move step '+(i+1)+' up"'):'')+(i<f.steps.length-1?button('chat-step-down',i,'↓','flat','aria-label="Move step '+(i+1)+' down"'):'')+button('chat-step-off',i,'✕','flat','aria-label="Remove step '+(i+1)+'"')+'</span></div>'+chatStepBody(s,String(i),0)+'</div>'+chatAdd(i+1)).join('')+
   '</div><p id="chat-error" role="alert"></p><div class="row">'+button('chat-flow-save','','Save automation','primary')+'</div></section>'+
-  '<section class="card stack chat-try"><h2>Try it</h2><p class="muted">Write as a customer. Nothing is sent, and waits pass at once.</p><div id="chat-try-log" role="log" aria-label="Trial conversation" tabindex="0">'+chatTrial()+'</div><form class="chat-write" data-chat-try><input name="text" maxlength="1000" aria-label="Trial message" placeholder="'+esc(kind==='words'?(words||[])[0]||'price':'Hello')+'" autocomplete="off"><button type="submit">Send</button></form><div class="row">'+button('chat-try-clear','','Start again','flat')+'</div></section></div>';
+  '<section class="card stack chat-try"><h2>Try it</h2><p class="muted">Write as a customer. Nothing is sent, and waits/follow-up delays pass at once.</p><div id="chat-try-log" role="log" aria-label="Trial conversation" tabindex="0">'+chatTrial()+'</div><form class="chat-write" data-chat-try><input name="text" maxlength="1000" aria-label="Trial message" placeholder="'+esc(kind==='words'?(words||[])[0]||'price':'Hello')+'" autocomplete="off"><button type="submit">Send</button></form><div class="row">'+button('chat-try-clear','','Start again','flat')+'</div></section></div>';
 }
 const chatTrial=()=>chatBubbles(chatTry.lines)+(chatTry.note?'<div class="chat-note">'+esc(chatTry.note)+'</div>':chatTry.lines.length&&!chatTry.lines.some(l=>l.me)?'<div class="chat-note">This message does not start the automation.</div>':'');
 function flowsTab(){
@@ -184,12 +277,13 @@ function flowsTab(){
  const execs=inboxInfo.executions||[];
  const rows=inboxInfo.flows.map(f=>{
   const fExecs=execs.filter(x=>x.flowId===f.id),fails=fExecs.filter(x=>x.status==='failed').length;
-  return '<div class="chat-flow"><div class="row between"><h3>'+esc(f.name)+(fExecs.length?' <span class="tag">'+fExecs.length+' run'+(fExecs.length===1?'':'s')+'</span>':'')+(fails?' <span class="tag error">'+fails+' failed</span>':'')+'</h3><label class="choice"><input type="checkbox" data-flow-on="'+esc(f.id)+'" '+(f.on?'checked':'')+'>On</label></div><ol class="flow-path"><li><span class="icon" aria-hidden="true">⚡</span>'+esc(chatStarts[f.trigger.kind]+chatWhen(f.trigger))+'</li>'+f.steps.map(s=>'<li><span class="icon" aria-hidden="true">'+chatIcons[s.type]+'</span><span>'+chatSteps[s.type]+(s.text?': '+esc(s.text.slice(0,70)):s.minutes?': '+s.minutes+' min':'')+'</span></li>').join('')+'</ol><div class="row">'+button('chat-flow-edit',f.id,'Edit and try')+button('chat-flow-delete',f.id,'Delete','flat')+'</div></div>';
+  return '<div class="chat-flow"><div class="row between"><h3>'+esc(f.name)+(fExecs.length?' <span class="tag">'+fExecs.length+' run'+(fExecs.length===1?'':'s')+'</span>':'')+(fails?' <span class="tag error">'+fails+' failed</span>':'')+'</h3><label class="choice"><input type="checkbox" data-flow-on="'+esc(f.id)+'" '+(f.on?'checked':'')+'>On</label></div><ol class="flow-path"><li><span class="icon" aria-hidden="true">⚡</span>'+esc(chatStarts[f.trigger.kind]+chatWhen(f.trigger))+'</li>'+f.steps.map(s=>'<li><span class="icon" aria-hidden="true">'+chatIcons[s.type]+'</span><span>'+chatSteps[s.type]+esc(chatStepSummary(s))+'</span></li>').join('')+'</ol><div class="row">'+button('chat-flow-edit',f.id,'Edit and try')+button('chat-flow-delete',f.id,'Delete','flat')+'</div></div>';
  }).join('');
  return banner+'<section class="card stack"><div class="row between"><div><h2>Automatic replies · '+esc(acc.displayName)+'</h2><p class="muted">Runs strictly on <strong>'+esc(acc.clientName+' ('+waPhoneFmt(acc.phoneNumber)+')')+'</strong> via '+esc(waProviderShort(acc.provider))+'. Never uses another account\'s session.</p></div><label class="choice"><input type="checkbox" data-chat-auto '+(inboxInfo.auto?'checked':'')+'>Answer automatically</label></div>'+(rows||'<p>No automations yet on this account. Start with a template below.</p>')+
   '<small>Groups are never answered. Anyone who writes STOP is left alone, and answering a chat yourself pauses automation there for 12 hours.</small></section>'+
   '<section class="card stack" style="margin-top:16px"><div class="row between"><h2>Start from a template</h2>'+button('chat-flow-new','','＋ Blank automation')+'</div><div class="templates">'+chatStarter.map((t,i)=>'<button type="button" class="template" data-act="chat-flow-use" data-id="'+i+'"><strong>'+t.name+'</strong><small>'+t.about+'</small></button>').join('')+'</div></section>'+
-  '<section class="card stack" style="margin-top:16px"><div class="row between"><h2>Execution History · '+esc(acc.displayName)+'</h2><small>'+execs.length+' recent run(s)</small></div>'+waExecutionsHtml(execs)+'</section>';
+  '<section class="card stack" style="margin-top:16px"><div class="row between"><h2>Inactivity Follow-up Queue · '+esc(acc.displayName)+'</h2><small>Persistent across restarts</small></div>'+waFollowupsHtml(waFollowups,waFollowupStats,waFollowupFilter)+'</section>'+
+  '<section class="card stack" style="margin-top:16px"><div class="row between"><h2>Execution History & Trace Debugger · '+esc(acc.displayName)+'</h2><small>'+execs.length+' recent run(s)</small></div>'+waExecutionsHtml(execs,waExecFilter)+'</section>';
 }
 
 function linkTab(){
@@ -315,6 +409,15 @@ function openTemplateDialog(id){
   '<label>Summary text shown in chat log (optional)<input name="caption" maxlength="300"></label>'+
   '<p role="alert"></p><div class="row between"><button type="button" data-dialog-close>Cancel</button><button type="submit" class="primary">Send template</button></div></form>','wa-template');
 }
+function openTagManagerDialog(){
+ const acc=waSelectedAccount(true);if(!acc)return notify('Select a WhatsApp account first.');
+ const tags=inboxInfo.tagCatalog||[];
+ openDialog(closeHead('Customer Tags · '+esc(acc.displayName))+
+  '<p class="muted">Tags are strictly isolated to <strong>'+esc(acc.clientName+' · '+acc.displayName)+'</strong>. Use them to filter chats, segment triggers, and branch automations.</p>'+
+  '<form class="stack" data-wa-form="create-tag"><div class="row"><label style="flex:1">New tag name<input name="name" required maxlength="30" placeholder="VIP"></label><label>Color<select name="color">'+WA_TAG_COLORS.map(c=>'<option value="'+c+'">'+c+'</option>').join('')+'</select></label></div><label>Description (optional)<input name="description" maxlength="120" placeholder="High-priority customers"></label><p role="alert"></p><div class="row"><button type="submit" class="primary">＋ Create tag</button></div></form>'+
+  '<div class="divider"></div>'+
+  (tags.length?'<div class="stack">'+tags.map(t=>'<form class="wa-tag-mgr-row" data-wa-form="update-tag" data-id="'+esc(t.id)+'"><input name="name" required maxlength="30" aria-label="Tag name" value="'+esc(t.name)+'"><select name="color" aria-label="Tag color">'+WA_TAG_COLORS.map(c=>'<option value="'+c+'" '+(t.color===c?'selected':'')+'>'+c+'</option>').join('')+'</select><input name="description" maxlength="120" aria-label="Tag description" value="'+esc(t.description||'')+'" placeholder="Description"><button type="submit">Save</button>'+(t.id?'<button type="button" class="flat wa-danger" data-act="wa-tag-delete" data-id="'+esc(t.id)+'">Delete</button>':'')+'</form>').join('')+'</div>':empty('No tags created on this account yet.')),'wa-tags');
+}
 function confirmDestructive(title,message,act,id){
  openDialog(closeHead(title)+'<p>'+esc(message)+'</p><div class="row between"><button type="button" data-dialog-close>Cancel</button><button type="button" class="primary wa-btn-danger" data-act="'+esc(act)+'" data-id="'+esc(id)+'" data-confirmed="1">Confirm</button></div>','wa-confirm');
 }
@@ -438,6 +541,27 @@ document.addEventListener('click',async e=>{
   if(act==='wa-pick')return await selectWaAccount(id);
   if(act==='wa-refresh-overview')return await loadWaOverview(true);
   if(act==='wa-act-filter'){waActivityFilter=id;return render()}
+  if(act==='wa-exec-filter'){waExecFilter=id;return render()}
+  if(act==='wa-fu-filter'){waFollowupFilter=id;return render()}
+  if(act==='wa-tag-mgr-open'){
+   const accId=activeInboxAccountId();
+   if(accId){const res=await waRequest({action:'tags',accountId:accId}).catch(()=>null);if(res?.tags)inboxInfo.tagCatalog=res.tags}
+   return openTagManagerDialog();
+  }
+  if(act==='wa-tag-delete'){
+   if(!b.dataset.confirm){b.dataset.confirm='1';b.textContent='Confirm';return}
+   const accId=activeInboxAccountId();
+   const res=await waRequest({action:'delete-tag',accountId:accId,tagId:id});
+   inboxInfo.tagCatalog=res.tags||[];
+   await loadSelectedInbox(true);
+   return openTagManagerDialog();
+  }
+  if(act==='wa-followup-cancel'){
+   const accId=activeInboxAccountId();
+   const res=await waRequest({action:'cancel-followup',accountId:accId,id,reason:'Cancelled from UI'});
+   waFollowups=res.followups||[];waFollowupStats=res.stats||waFollowupStats;
+   render();return notify('Follow-up cancelled.');
+  }
   if(act==='wa-add-open'){waPickerOpen=false;return openAddAccountDialog()}
   if(act==='wa-add-baileys')return openAddBaileysDialog();
   if(act==='wa-add-meta')return openAddMetaDialog();
@@ -485,6 +609,11 @@ document.addEventListener('click',async e=>{
   if(act==='chat-reply-save'){const text=(chatDrafts[activeInboxAccountId()+'::'+openChat.id]||'').trim();if(!text)throw Error('Write the reply in the message box first.');await inboxRequest({action:'save-reply',text});drawTools(true);return notify('Reply saved.')}
   if(act==='chat-reply-off'){await inboxRequest({action:'delete-reply',id});return drawTools(true)}
   if(act==='chat-open')return await openOne(id);
+  if(act==='chat-tag-remove'){
+   const tags=(openChat?.tags||[]).filter(t=>t!==b.dataset.tag);
+   const {chat}=await inboxRequest({action:'set-tags',id:openChat.id,tags});
+   drawChat(chat);if($('chat-rows'))$('chat-rows').innerHTML=chatRows();return;
+  }
   if(act==='chat-go')return await switchWaTab('chats',activeInboxAccountId()).then(()=>openOne(id));
   if(act==='chat-resume'||act==='chat-pause')return drawChat((await inboxRequest({action:act.slice(5),id})).chat);
   if(act==='chat-flow-new')return editFlow({name:'',trigger:{kind:'words',words:[]},steps:[chatNew('say')]});
@@ -497,11 +626,26 @@ document.addEventListener('click',async e=>{
    await inboxRequest({action:'delete-flow',id});$('workspace-dialog').close();return render();
   }
   if(act==='chat-try-clear'){chatTry={sent:[],lines:[]};$('chat-try-log').innerHTML='';return}
+  if(act==='chat-branch-step-off'){removeStepAtPath(s,b.dataset.path);render();return}
+  if(act==='chat-cond-rule-add'){const target=getStepRef(s,b.dataset.path);if(target){target.rules=chatCondRulesOf(target);if(target.rules.length<10)target.rules.push({source:'detail',field:'',operator:'equals',value:''})}render();return}
+  if(act==='chat-cond-rule-off'){const target=getStepRef(s,b.dataset.path);if(target?.rules?.length>1)target.rules.splice(Number(b.dataset.rule),1);render();return}
+  if(act==='chat-stage-add'){
+   const tr=chatFlow.trigger;
+   if(!Array.isArray(tr.stages)||!tr.stages.length)tr.stages=[{minutes:tr.minutes||30,text:''}];
+   const nextMin=Math.min(10080,(Number(tr.stages.at(-1)?.minutes)||30)*2);
+   if(tr.stages.length<5)tr.stages.push({minutes:nextMin,text:''});
+   render();return;
+  }
+  if(act==='chat-stage-off'){
+   const tr=chatFlow.trigger;
+   if(Array.isArray(tr.stages)&&tr.stages.length>1){tr.stages.splice(Number(id),1);tr.minutes=tr.stages[0].minutes}
+   render();return;
+  }
   if(act==='chat-step-off')s.splice(i,1);
   if(act==='chat-step-up')s.splice(i-1,2,s[i],s[i-1]);
   if(act==='chat-step-down')s.splice(i,2,s[i+1],s[i]);
-  if(act==='chat-option')for(let n=s[i].options.length?1:2;n--;)s[i].options.push({label:'',reply:'',then:'next'});
-  if(act==='chat-option-off'){s[i].options.splice(Number(b.dataset.option),1);if(s[i].options.length<2)s[i].options=[]}
+  if(act==='chat-option'){const target=getStepRef(s,b.dataset.path||id);if(target){target.options??=[];for(let n=target.options.length?1:2;n--;)target.options.push({label:'',reply:'',then:'next'})}}
+  if(act==='chat-option-off'){const target=getStepRef(s,b.dataset.path||id);if(target?.options){target.options.splice(Number(b.dataset.option),1);if(target.options.length<2)target.options=[]}}
   render();
  }catch(err){const box=$('chat-error');if(box)box.textContent=err.message;else notify(err.message)}
 },true);
@@ -515,16 +659,58 @@ document.addEventListener('input',e=>{
   return;
  }
  if(t.id==='chat-find'){chatFind=t.value;$('chat-rows').innerHTML=chatRows();return}
+ if(t.id==='chat-tag-filter'){chatTag=t.value;$('chat-rows').innerHTML=chatRows();return}
  if(t.form?.matches('[data-chat-write]')){chatDrafts[activeInboxAccountId()+'::'+openChat.id]=t.value;return}
  if(!chatFlow)return;
  if('flowName' in d)chatFlow.name=t.value;
  else if('flowWords' in d)chatFlow.trigger.words=t.value.split(',').map(w=>w.trim()).filter(Boolean);
- else if(d.step&&d.key){const s=chatFlow.steps[d.step],to=d.option?s.options[d.option]:s;to[d.key]=d.key==='minutes'?Number(t.value):t.value}
+ else if('flowTags' in d)chatFlow.trigger.tags=t.value.split(',').map(w=>w.trim()).filter(Boolean);
+ else if('flowReqTags' in d)chatFlow.trigger.requireTags=t.value.split(',').map(w=>w.trim()).filter(Boolean);
+ else if('flowExcTags' in d)chatFlow.trigger.excludeTags=t.value.split(',').map(w=>w.trim()).filter(Boolean);
+ else if(d.stage!==undefined&&d.key){
+  const tr=chatFlow.trigger;
+  if(!Array.isArray(tr.stages)||!tr.stages.length)tr.stages=[{minutes:tr.minutes||30,text:''}];
+  const st=tr.stages[Number(d.stage)];if(!st)return;
+  if(d.key==='minutes'){st.minutes=Number(t.value);if(Number(d.stage)===0)tr.minutes=st.minutes}
+  else if(d.key==='templateName'){const v=t.value.trim();if(v)st.template={name:v,languageCode:st.template?.languageCode||'en_US',category:st.template?.category||'utility'};else delete st.template}
+  else st[d.key]=t.value;
+ }
+ else if(d.path!==undefined&&d.key){
+  const step=getStepRef(chatFlow.steps,d.path);if(!step)return;
+  if(d.rule!==undefined){
+   step.rules=chatCondRulesOf(step);
+   const r=step.rules[Number(d.rule)];if(r)r[d.key]=t.value;
+  }else if(d.option!==undefined){
+   const o=step.options?.[Number(d.option)];if(o)o[d.key]=t.value;
+  }else{
+   step[d.key]=d.key==='minutes'?Number(t.value):t.value;
+  }
+ }
 });
 document.addEventListener('change',async e=>{
  const t=e.target,d=t.dataset||{};
- if('flowStart' in d){chatFlow.trigger={...chatFlow.trigger,kind:t.value,...(t.value==='away'&&!chatFlow.trigger.from&&{from:'09:00',to:'18:00',days:[1,2,3,4,5]})};return render()}
+ if(t.id==='chat-tag-filter'){chatTag=t.value;$('chat-rows').innerHTML=chatRows();return}
+ if('flowStart' in d){
+  chatFlow.trigger={
+   ...chatFlow.trigger,kind:t.value,
+   ...(t.value==='away'&&!chatFlow.trigger.from&&{from:'09:00',to:'18:00',days:[1,2,3,4,5]}),
+   ...(t.value==='inactive'&&!chatFlow.trigger.stages?.length&&{minutes:chatFlow.trigger.minutes||30,stages:[{minutes:chatFlow.trigger.minutes||30,text:''}]}),
+   ...(t.value==='tag'&&!chatFlow.trigger.tags?.length&&{tags:[]})
+  };
+  return render();
+ }
  if(d.chatAdd){if(t.value){chatFlow.steps.splice(Number(d.chatAdd),0,chatNew(t.value));render()}return}
+ if(d.branchAdd){if(t.value){const arr=getBranchArr(chatFlow.steps,d.branchAdd);if(Array.isArray(arr))arr.push(chatNew(t.value));render()}return}
+ if(d.path!==undefined&&d.key&&t.tagName==='SELECT'){
+  const step=getStepRef(chatFlow.steps,d.path);
+  if(step){
+   if(d.rule!==undefined){step.rules=chatCondRulesOf(step);const r=step.rules[Number(d.rule)];if(r)r[d.key]=t.value}
+   else if(d.option!==undefined){const o=step.options?.[Number(d.option)];if(o)o[d.key]=t.value}
+   else step[d.key]=t.value;
+   if(d.key==='source')render();
+  }
+  return;
+ }
  if(d.flowHour){chatFlow.trigger[d.flowHour]=t.value;return}
  if(d.flowDay){const day=Number(d.flowDay),{trigger}=chatFlow;trigger.days=t.checked?[...trigger.days,day].sort():trigger.days.filter(x=>x!==day);return}
  if(t.id==='chat-file'){
@@ -537,7 +723,7 @@ document.addEventListener('change',async e=>{
  if(!('chatAuto' in d)&&!d.flowOn)return;
  e.stopImmediatePropagation();
  try{
-  if(d.flowOn&&t.checked&&/\[[^\]]+\]/.test(inboxInfo.flows.find(f=>f.id===d.flowOn).steps.flatMap(s=>[s.text,...(s.options||[]).map(o=>o.reply)]).join(' ')))throw Error('Edit it first: replace the text in [brackets] with your own.');
+  if(d.flowOn&&t.checked&&/\[[^\]]+\]/.test(collectStepTexts(inboxInfo.flows.find(f=>f.id===d.flowOn).steps).join(' ')))throw Error('Edit it first: replace the text in [brackets] with your own.');
   await inboxRequest(d.flowOn?{action:'switch-flow',id:d.flowOn,on:t.checked}:{action:'auto',on:t.checked});
   notify(d.flowOn?(t.checked?'On.'+(inboxInfo.auto?'':' Switch on "Answer automatically" too.'):'Off.'):t.checked?'People who write to this account now get automatic replies.':'Automatic replies are off.');
  }catch(err){t.checked=!t.checked;notify(err.message)}
@@ -590,14 +776,32 @@ document.addEventListener('submit',async e=>{
    }else if(kind==='send-template'){
     await waRequest({action:'send-template',accountId:d.id,to:el.to.value,templateName:el.templateName.value,languageCode:el.languageCode.value,category:el.category.value,caption:el.caption.value});
     $('workspace-dialog').close();await loadSelectedInbox(true);notify('Template sent via Meta Cloud API.');
+   }else if(kind==='create-tag'){
+    const accId=activeInboxAccountId();
+    const res=await waRequest({action:'create-tag',accountId:accId,name:el.name.value,color:el.color.value,description:el.description.value});
+    inboxInfo.tagCatalog=res.tags||[];await loadSelectedInbox(false);openTagManagerDialog();notify('Tag created.');
+   }else if(kind==='update-tag'){
+    const accId=activeInboxAccountId();
+    const res=await waRequest({action:'update-tag',accountId:accId,tagId:d.id,name:el.name.value,color:el.color.value,description:el.description.value});
+    inboxInfo.tagCatalog=res.tags||[];await loadSelectedInbox(true);openTagManagerDialog();notify('Tag updated.');
    }
   }catch(err){if(alert)alert.textContent=err.message;else notify(err.message)}
   finally{if(b)b.disabled=false}
   return;
  }
 
- const kind=['chatWrite','chatTry','chatNew','chatLink'].find(k=>k in d);if(!kind)return;
+ const kind=['chatWrite','chatTry','chatNew','chatLink','chatTag'].find(k=>k in d);if(!kind)return;
  e.preventDefault();e.stopImmediatePropagation();
+ if(kind==='chatTag'){
+  const tag=form.elements.tag?.value?.trim()||'';if(!tag)return;
+  const accId=activeInboxAccountId();
+  try{
+   const tags=[...new Set([...(openChat?.tags||[]),tag])];
+   const {chat}=await inboxRequest({action:'set-tags',id:openChat.id,tags},accId);
+   form.reset();drawChat(chat);if($('chat-rows'))$('chat-rows').innerHTML=chatRows();
+  }catch(err){notify(err.message)}
+  return;
+ }
  const text=form.elements.text.value.trim(),b=e.submitter||form.querySelector('[type=submit]'),alert=form.querySelector('[role=alert]')||$('chat-error');
  const accId=activeInboxAccountId();
  const file=kind==='chatWrite'&&chatFile?.chat===openChat.id&&chatFile?.accountId===accId?chatFile:null;
