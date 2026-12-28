@@ -154,6 +154,21 @@ test('customer tags enforce per-contact and global limits and reject invalid nam
  await s.box.handle({action:'set-tags',id:A,tags:many});
  await assert.rejects(s.box.handle({action:'set-tags',id:A,tags:[...many,'One more']}),/20 tags/);
 });
+test('inactivity follow-ups validate their delay and survive restart without firing early',async()=>{
+ const s=setup();await s.flow({name:'Quiet lead',trigger:{kind:'inactive',minutes:10},steps:[{type:'say',text:'Still interested?'}]});
+ await s.say('Hello');s.clock(9*60000);await s.box.tick();assert.equal(s.sent.length,0);
+ s.clock(2*60000);s.reopen();await s.box.tick();assert.deepEqual(s.texts(),['Still interested?']);
+ const bad={name:'Too soon',trigger:{kind:'inactive',minutes:4},steps:[{type:'say',text:'Hi'}]};assert.throws(()=>validateFlow(bad),/5 minutes/);
+});
+test('a new customer reply resets inactivity and STOP or manual takeover cancels follow-ups',async()=>{
+ const s=setup();await s.flow({name:'Quiet lead',trigger:{kind:'inactive',minutes:10},steps:[{type:'say',text:'Checking in.'}]});
+ await s.say('Hello');s.clock(8*60000);await s.say('One more question');s.clock(9*60000);await s.box.tick();assert.equal(s.sent.length,0);
+ s.clock(2*60000);await s.box.tick();assert.deepEqual(s.texts(),['Checking in.']);
+ const stopped=setup();await stopped.flow({name:'Quiet lead',trigger:{kind:'inactive',minutes:10},steps:[{type:'say',text:'Checking in.'}]});
+ await stopped.say('Hello');await stopped.say('STOP');stopped.clock(11*60000);await stopped.box.tick();assert.equal(stopped.sent.length,0);
+ const handed=setup();await handed.flow({name:'Quiet lead',trigger:{kind:'inactive',minutes:10},steps:[{type:'say',text:'Checking in.'}]});
+ await handed.say('Hello');await handed.box.handle({action:'send',id:A,text:'I will take it from here'});handed.clock(11*60000);await handed.box.tick();assert.equal(handed.sent.length,1);
+});
 const HOUR=()=>3600000;
 test('two machines cannot answer each other for ever, and a refused reply is shown',async()=>{
  const s=setup();await s.flow({name:'Loop',trigger:{kind:'words',words:['hi']},steps:[{type:'say',text:'hi'}]});

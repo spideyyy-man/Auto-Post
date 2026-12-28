@@ -50,13 +50,15 @@ function cleanSteps(list,depth=0,budget={count:0}){
 }
 export function validateFlow(f){
  const kind=f?.trigger?.kind;
- if(!['words','new','any','every','away'].includes(kind))fail('Choose what starts the automation.');
+ if(!['words','new','any','every','away','inactive'].includes(kind))fail('Choose what starts the automation.');
  const {from,to,days}=f.trigger,clock=/^([01]\d|2[0-3]):[0-5]\d$/;
+ const minutes=Number(f.trigger.minutes);
+ if(kind==='inactive'&&(!Number.isInteger(minutes)||minutes<5||minutes>10080))fail('An inactivity follow-up must wait 5 minutes to 7 days.');
  if(kind==='away'&&(!clock.test(from)||!clock.test(to)||from>=to||!Array.isArray(days)||days.some(d=>!Number.isInteger(d)||d<0||d>6)))fail('Enter opening hours, with the closing time after the opening time.');
  const list=kind==='words'?[...new Set((Array.isArray(f.trigger.words)?f.trigger.words:[]).map(w=>String(w).trim().toLowerCase()).filter(Boolean))]:[];
  if(kind==='words'&&(!list.length||list.length>20||list.some(w=>w.length>60)))fail('Enter 1 to 20 words that start it.');
  if(!Array.isArray(f.steps)||!f.steps.length||f.steps.length>20)fail('An automation needs 1 to 20 steps.');
- return {name:words(f.name,60,'The name'),trigger:{kind,...(list.length&&{words:list}),...(kind==='away'&&{from,to,days:[...new Set(days)].sort()})},steps:cleanSteps(f.steps)};
+ return {name:words(f.name,60,'The name'),trigger:{kind,...(list.length&&{words:list}),...(kind==='away'&&{from,to,days:[...new Set(days)].sort()}),...(kind==='inactive'&&{minutes})},steps:cleanSteps(f.steps)};
 }
 // Whole words only, so "hi" does not start on "this".
 const said=(text,word)=>new RegExp('(^|[^\\p{L}\\p{N}])'+word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^\\p{L}\\p{N}])','iu').test(text);
@@ -240,6 +242,7 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
   const known=Object.hasOwn(data.chats,entry.chat)&&data.chats[entry.chat].messages.length>0,chat=open(entry.chat);
   if(entry.name)chat.name=entry.name;
   if(!add(chat,{id:entry.id,me:entry.me,text:entry.text,at:entry.at,...(entry.media&&{media:entry.media})}))return;
+  if(fresh&&!entry.me){chat.lastInboundAt=entry.at;chat.lastInboundId=entry.id;}
   save();
   if(!fresh)return;
   live&&=entry.at>=now()-300000;
@@ -265,7 +268,19 @@ export function createInbox({read=()=>null,write=()=>{},send,download=async()=>f
   start(chat,entry.text,!known);await advance(chat);
  }
  // Continues after waits, also those that ended while the app was closed.
- const tick=()=>data.auto?Promise.all(Object.values(data.chats).filter(c=>c.run?.until&&c.run.until<=now()).map(advance)):null;
+ const tick=async()=>{
+  if(!data.auto)return;
+  const chats=Object.values(data.chats);
+  await Promise.all(chats.filter(c=>c.run?.until&&c.run.until<=now()).map(advance));
+  for(const chat of chats){
+   if(chat.run||chat.stopped||chat.pausedUntil>now()||!chat.lastInboundAt)continue;
+   const due=data.flows.filter(f=>f.on&&f.trigger.kind==='inactive'&&now()-chat.lastInboundAt>=f.trigger.minutes*60000&&chat.inactiveRan?.[f.id]!==chat.lastInboundId);
+   if(!due.length)continue;
+   chat.inactiveRan??={};for(const flow of due)chat.inactiveRan[flow.id]=chat.lastInboundId;
+   const flow=due[0];chat.ran[flow.id]=now();chat.run={flow:flow.id,name:flow.name,steps:structuredClone(flow.steps),i:0,text:chat.messages.filter(m=>!m.me).at(-1)?.text??''};
+   save();await advance(chat);
+  }
+ };
  function learn(contacts){
   for(const c of contacts??[]){
    const lid=[c?.lid,c?.id].find(x=>/@lid$/.test(x??'')),phone=digits(c?.phoneNumber)||digits(c?.id);
