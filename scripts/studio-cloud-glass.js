@@ -17,6 +17,7 @@ function followLamp(){
  spot.on=Math.hypot(spot.tx-spot.x,spot.ty-spot.y)>.5;if(spot.on)requestAnimationFrame(followLamp);
 }
 window.addEventListener('pointermove',e=>{
+ if(typeof side!=='undefined'&&side&&!sidePinned()&&side.classList.contains('expanded')&&!side.matches(':hover')&&!byKeys())setSideExpanded(false);
  if(e.pointerType!=='mouse'||!skyOn||!canMove())return void(lamp&&(lamp.style.opacity=0));
  if(lamp.style.opacity!=='0.5'){spot.x=e.clientX;spot.y=e.clientY;lamp.style.opacity='0.5'}
  spot.tx=e.clientX;spot.ty=e.clientY;if(!spot.on){spot.on=true;requestAnimationFrame(followLamp)}
@@ -49,9 +50,10 @@ function setSideExpanded(on){
 function setSide(small){
  // Backward-compatible helper: small=true -> unpinned/collapsed; small=false -> pinned/expanded.
  const pinned=!small;
+ clearTimeout(sideCollapseTimer);sideCollapseTimer=0;
  document.documentElement.dataset.sidePinned=pinned?'true':'false';
  document.documentElement.dataset.side=pinned?'wide':'small';
- if(pinned)side?.classList.remove('expanded');
+ side?.classList.remove('expanded');
  try{localStorage.setItem('cos-side-pin',pinned?'1':'0');localStorage.setItem('cos-side',pinned?'wide':'small')}catch{}
  updateSideToggle();
  glide();
@@ -76,10 +78,10 @@ if(side?.querySelector?.('.brand')){
   if(e.pointerType==='touch'||sidePinned()||innerWidth<=1050)return;
   clearTimeout(sideCollapseTimer);
   // Short grace delay prevents accidental collapse when moving across submenu gaps.
-  sideCollapseTimer=setTimeout(()=>{if(!side.matches(':hover')&&!side.contains(document.activeElement))setSideExpanded(false)},180);
+  sideCollapseTimer=setTimeout(()=>{if(!side.matches(':hover')&&!(byKeys()&&side.contains(document.activeElement)))setSideExpanded(false)},180);
  });
- side.addEventListener('focusin',()=>{if(!sidePinned()&&innerWidth>1050)setSideExpanded(true)});
- side.addEventListener('focusout',e=>{if(!sidePinned()&&innerWidth>1050&&!side.contains(e.relatedTarget)){clearTimeout(sideCollapseTimer);sideCollapseTimer=setTimeout(()=>{if(!side.contains(document.activeElement)&&!side.matches(':hover'))setSideExpanded(false)},100)}});
+ side.addEventListener('focusin',()=>{if(byKeys()&&!sidePinned()&&innerWidth>1050)setSideExpanded(true)});
+ side.addEventListener('focusout',e=>{if(!sidePinned()&&innerWidth>1050&&!side.contains(e.relatedTarget)){clearTimeout(sideCollapseTimer);sideCollapseTimer=setTimeout(()=>{if(!side.matches(':hover')&&!(byKeys()&&side.contains(document.activeElement)))setSideExpanded(false)},100)}});
  side.addEventListener('pointerover',e=>{
   const item=e.target.closest('.nav,.nav-sub');if(!item||e.pointerType!=='mouse')return leave();
   // The first item appears in place; after that the highlight slides.
@@ -89,8 +91,8 @@ if(side?.querySelector?.('.brand')){
   const r=item.getBoundingClientRect();tip.textContent=item.getAttribute('aria-label')||item.textContent.trim();
   tip.style.transform='translate('+(r.right+14)+'px,'+(r.top+r.height/2-16)+'px)';tip.style.opacity='1';
  });
- side.addEventListener('click',e=>{leave();if(e.target.closest('.nav,.nav-sub')&&!sidePinned()&&innerWidth>1050)setSideExpanded(false)});
- document.addEventListener('pointerdown',e=>{if(!sidePinned()&&side.classList.contains('expanded')&&!side.contains(e.target))setSideExpanded(false)});
+ side.addEventListener('click',e=>{leave();const navBtn=e.target.closest('.nav,.nav-sub');if(navBtn&&!sidePinned()&&innerWidth>1050){setSideExpanded(false);if(e.detail)navBtn.blur?.()}});
+ document.addEventListener('pointerdown',e=>{if(!sidePinned()&&side.classList.contains('expanded')&&!side.contains(e.target))setSideExpanded(false)},true);
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!sidePinned()&&side.classList.contains('expanded')&&!document.querySelector('dialog[open]'))setSideExpanded(false)});
 }
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'&&innerWidth>1050&&!document.querySelector('dialog[open]')){e.preventDefault();setSide(!sideSmall())}});
@@ -135,10 +137,12 @@ render=()=>{
 /* Windows open out of the button that was pressed. */
 const showBeforeGlass=sheet?.showModal;
 if(showBeforeGlass)sheet.showModal=()=>{
+ if(!sidePinned())setSideExpanded(false);
  showBeforeGlass();
  const from=!byKeys()&&lastPress,box=sheet.getBoundingClientRect();
  if(from)sheet.style.setProperty('--from',(from.left+from.width/2-sheet.offsetLeft)+'px '+(from.top+from.height/2-sheet.offsetTop)+'px');else sheet.style.removeProperty('--from');
 };
+sheet?.addEventListener?.('close',()=>{if(!sidePinned())setSideExpanded(false)});
 
 /* Search: pages as before, then posts, plans, accounts and things to do. */
 function searchAll(text){

@@ -8,7 +8,7 @@ import { DEFAULT_WORKSPACE_ID, openAgencyDb } from './db.mjs';
 import { createCreditManager } from './credits.mjs';
 import { createBaileysProvider } from './provider-baileys.mjs';
 import { createMetaCloudProvider } from './provider-meta.mjs';
-import { createInbox, entryOf } from './inbox.mjs';
+import { createInbox, entryOf, tryFlow } from './inbox.mjs';
 import { fileStore } from './core.mjs';
 
 const fail = (message, code = 400) => {
@@ -1396,8 +1396,26 @@ export function createManagerHttpHandlers(manager, workspaceId = DEFAULT_WORKSPA
       return { groups: await manager.baileys.groups(row.id) };
     },
     'POST /inbox': async body => {
-      const row = manager.resolveDefaultAccount(workspaceId, body?.accountId || null);
-      if (!row) fail('No WhatsApp account exists yet. Add an account first.', 404);
+      if (body?.accountId) {
+        const row = manager.requireAccount(workspaceId, body.accountId);
+        const box = manager.inboxFor(row);
+        const result = await box.handle(body);
+        return { accountId: row.id, ...result };
+      }
+      const row = manager.resolveDefaultAccount(workspaceId, null);
+      if (!row) {
+        const action = body?.action;
+        const emptyStats = { scheduled: 0, processing: 0, sent: 0, failed: 0, cancelled: 0 };
+        if (action === 'view') {
+          return { accountId: null, auto: false, flows: [], replies: [], tags: [], tagCatalog: [], chats: [], executions: [], followupStats: emptyStats };
+        }
+        if (action === 'tags') return { accountId: null, tags: [], tagCatalog: [] };
+        if (action === 'contacts') return { accountId: null, contacts: [] };
+        if (action === 'executions') return { accountId: null, executions: [] };
+        if (action === 'followups') return { accountId: null, followups: [], stats: emptyStats };
+        if (action === 'try') return { accountId: null, ...(await tryFlow(body.flow, body.messages)) };
+        fail('No WhatsApp account exists yet. Add an account first.', 404);
+      }
       const box = manager.inboxFor(row);
       const result = await box.handle(body);
       return { accountId: row.id, ...result };

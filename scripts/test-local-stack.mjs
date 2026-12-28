@@ -22,8 +22,16 @@ const register=await fetch(postiz+'/api/auth/register',{method:'POST',headers:{'
 assert.ok(register.ok,'register '+register.status+' '+await register.clone().text());
 const cookie=register.headers.getSetCookie().find(c=>c.startsWith('auth='));
 assert.ok(cookie,'no sign-in cookie');
-const self=await (await fetch(postiz+'/api/user/self',{headers:{cookie:cookie.split(';')[0]}})).json();
-assert.ok(self.publicApi,'no API key');
+let self=null;
+for(let attempt=0;attempt<5;attempt++){
+ const r=await fetch(postiz+'/api/user/self',{headers:{cookie:cookie.split(';')[0]}});
+ if(r.ok){
+  const text=await r.text();
+  try{self=JSON.parse(text);break}catch{}
+ }else if(r.status!==502&&r.status!==503)throw Error('user/self failed with HTTP '+r.status);
+ await new Promise(done=>setTimeout(done,1000));
+}
+assert.ok(self?.publicApi,'no API key');
 sql(`INSERT INTO "Integration" ("id","internalId","organizationId","name","providerIdentifier","type","token","disabled","updatedAt") SELECT 'ci-channel','ci-channel',"id",'Synthetic channel','linkedin','social','not-a-provider-token',false,CURRENT_TIMESTAMP FROM "Organization";`);
 
 await call('/api/postiz',{action:'connect',key:'0'.repeat(64)},502);

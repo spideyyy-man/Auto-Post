@@ -213,6 +213,16 @@ test('backward-compatible legacy HTTP routes keep working beside new agency rout
     assert.equal(st0.status, 200);
     assert.equal(st0.body.status, 'unlinked');
 
+    // Clean install with 0 accounts: read-only inbox view works; explicit unknown account & mutating send return 404.
+    const emptyView = await call('POST', '/inbox', { action: 'view' });
+    assert.equal(emptyView.status, 200);
+    assert.equal(emptyView.body.accountId, null);
+    assert.ok(Array.isArray(emptyView.body.flows) && emptyView.body.flows.length === 0);
+    const badAccView = await call('POST', '/inbox', { action: 'view', accountId: 'acc_nonexistent' });
+    assert.equal(badAccView.status, 404);
+    const emptySend = await call('POST', '/inbox', { action: 'send', id: '919876543210', text: 'hi' });
+    assert.equal(emptySend.status, 404);
+
     const linked = await call('POST', '/link', {});
     assert.equal(linked.status, 200);
     assert.ok(linked.body.defaultAccountId);
