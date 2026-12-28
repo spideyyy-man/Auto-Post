@@ -228,14 +228,26 @@ function waDashboardView({ overview, selectorHtml, activityFilter, loading, erro
     }).join('') + '</ul>' : empty('No matching activity yet.')) + '</section>';
 }
 
-function waIdentityBanner(account, selectorHtml) {
-  if (!account) return '<section class="card wa-identity">' + selectorHtml + '<button type="button" class="primary" data-act="wa-add-open">＋ Add WhatsApp Account</button></section>';
+function waIdentityBanner(account, selectorHtml, opts = {}) {
+  const compact = Boolean(opts && opts.compact);
+  if (!account) {
+    return compact
+      ? '<div class="wa-identity wa-identity-compact">' + selectorHtml + '<button type="button" class="primary wa-compact-btn" data-act="wa-add-open">＋ Add Account</button></div>'
+      : '<section class="card wa-identity">' + selectorHtml + '<button type="button" class="primary" data-act="wa-add-open">＋ Add WhatsApp Account</button></section>';
+  }
   const al = account.allocation || {};
   const warn = al.warningState === 'exhausted'
     ? '<p class="chat-note wa-warn-banner"><strong>Allocation exhausted.</strong> Sending is paused until credits or allocation are increased. <button type="button" class="flat" data-act="wa-alloc-open" data-id="' + esc(account.id) + '">Manage allocation</button></p>'
     : al.warningState === 'low'
       ? '<p class="chat-note wa-warn-banner"><strong>Usage warning:</strong> ' + al.utilizationPct + '% of allocation used (' + esc(waAllocSummary(account)) + ').</p>'
       : '';
+  if (compact) {
+    return '<div class="wa-identity wa-identity-compact">' + selectorHtml +
+      '<div class="row wa-identity-meta">' +
+      '<span class="tag wa-alloc-pill' + (al.warningState === 'exhausted' ? ' error' : al.warningState === 'low' ? ' warn' : '') + '">' + esc(waAllocSummary(account)) + '</span>' +
+      (account.provider === 'meta_cloud' && account.status === 'open' ? '<button type="button" class="wa-compact-btn" data-act="wa-template-open" data-id="' + esc(account.id) + '">Template</button>' : '') +
+      '</div></div>' + warn;
+  }
   return '<section class="card wa-identity"><div class="row between wa-identity-row">' + selectorHtml +
     '<div class="row wa-identity-meta">' + waProviderBadge(account.provider) + waStatusBadge(account.status) +
     '<span class="tag' + (al.warningState === 'exhausted' ? ' error' : al.warningState === 'low' ? ' warn' : '') + '">' + esc(waAllocSummary(account)) + '</span>' +
