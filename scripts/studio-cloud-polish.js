@@ -94,11 +94,45 @@ render=()=>{renderBeforeTidy();tidy();if(tidied&&tidied!==page)window.scrollTo?.
 const sheet=$('workspace-dialog'),showSheet=sheet?.showModal?.bind(sheet);
 if(showSheet)sheet.showModal=()=>{if(dialogContext?.kind!=='inbox')sheet.classList.remove('panel');showSheet()};
 
-// Arrow keys move through what the search found.
+// Arrow keys move through what the search found, tabs navigate via ARIA pattern, and Escape closes menus.
 document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){
+  // Only the disclosure holding focus; dialogs handle their own Escape.
+  const d=e.target?.closest?.('details[open]');
+  if(d&&!d.closest('dialog')){d.open=false;d.querySelector('summary')?.focus?.()}
+  return;
+ }
+ const tab=e.target?.closest?.('[role="tab"]');
+ if(tab&&['ArrowRight','ArrowLeft','Home','End'].includes(e.key)){
+  const list=tab.closest?.('[role="tablist"]');
+  const tabs=list?[...list.querySelectorAll('[role="tab"]:not([disabled])')]:[];
+  if(tabs.length>1){
+   e.preventDefault();
+   const idx=tabs.indexOf(tab);
+   let next=idx;
+   if(e.key==='ArrowRight')next=(idx+1)%tabs.length;
+   else if(e.key==='ArrowLeft')next=(idx-1+tabs.length)%tabs.length;
+   else if(e.key==='Home')next=0;
+   else if(e.key==='End')next=tabs.length-1;
+   tabs[next]?.focus?.();
+   return;
+  }
+ }
  if(!['ArrowDown','ArrowUp'].includes(e.key)||!$('command-search')?.isConnected||!sheet?.open)return;
  const items=[...sheet.querySelectorAll('.command-list button:not(.hidden)')];if(!items.length)return;
  e.preventDefault();
  const at=items.indexOf(document.activeElement),step=e.key==='ArrowDown'?1:-1;
  items[at<0?(step>0?0:items.length-1):(at+step+items.length)%items.length].focus();
+});
+document.addEventListener('click',e=>{
+ const tab=e.target?.closest?.('#view [role="tab"]');
+ if(!tab)return;
+ const testId=tab.getAttribute?.('data-testid');
+ const id=tab.id;
+ queueMicrotask(()=>{
+  const cur=document.activeElement;
+  if(cur&&cur!==document.body&&cur!==document.documentElement&&cur.isConnected)return;
+  const target=testId?document.querySelector?.('#view [data-testid="'+testId+'"]'):(id?document.getElementById?.(id):null);
+  target?.focus?.();
+ });
 });

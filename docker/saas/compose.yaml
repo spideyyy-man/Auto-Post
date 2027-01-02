@@ -1,0 +1,90 @@
+# Reproducible production multi-tenant Content OS SaaS stack.
+# Separate API server and independently deployable background workers backed by PostgreSQL, Redis/BullMQ, and S3-compatible storage.
+name: content-os-saas
+services:
+  postgres:
+    image: docker.io/library/postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cos_saas}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-cos_saas}
+    volumes:
+      - saas-pg:/var/lib/postgresql/data
+      - ../../scripts/sql/saas/001_multi_tenant_core.sql:/docker-entrypoint-initdb.d/01-core.sql:ro
+      - ../../scripts/sql/saas/002_whatsapp_crm_messaging.sql:/docker-entrypoint-initdb.d/02-crm.sql:ro
+      - ../../scripts/sql/saas/003_automations_campaigns_ai_billing.sql:/docker-entrypoint-initdb.d/03-features.sql:ro
+      - ../../scripts/sql/saas/004_rls_policies.sql:/docker-entrypoint-initdb.d/04-rls.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cos_saas} -d ${POSTGRES_DB:-cos_saas}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: docker.io/library/redis:7.2-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - saas-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: ../..
+      dockerfile: docker/saas/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    env_file: [.env]
+    environment:
+      PORT: "4600"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-cos_saas}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-cos_saas}
+      REDIS_URL: redis://redis:6379
+    ports: ["127.0.0.1:4600:4600"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4600/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  worker-automation:
+    build:
+      context: ../..
+      dockerfile: docker/saas/Dockerfile
+    restart: unless-stopped
+    command: ["node", "saas/workers/worker-runner.mjs"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    env_file: [.env]
+    environment:
+      WORKER_ROLE: automation,scheduler,ai
+      WORKER_HEALTH_PORT: "3030"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-cos_saas}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-cos_saas}
+      REDIS_URL: redis://redis:6379
+
+  worker-campaign:
+    build:
+      context: ../..
+      dockerfile: docker/saas/Dockerfile
+    restart: unless-stopped
+    command: ["node", "saas/workers/worker-runner.mjs"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    env_file: [.env]
+    environment:
+      WORKER_ROLE: campaign,whatsapp,billing
+      WORKER_HEALTH_PORT: "3031"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-cos_saas}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-cos_saas}
+      REDIS_URL: redis://redis:6379
+
+volumes:
+  saas-pg:
+  saas-redis:

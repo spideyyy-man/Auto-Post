@@ -42,3 +42,13 @@ echo 'Durable quota policy, permissions, rollover and parallel reservations pass
 psql -X -v ON_ERROR_STOP=1 -f scripts/sql/cos-preview-publisher.sql
 psql -X -v ON_ERROR_STOP=1 -f scripts/sql/test-cos-preview-publisher.sql
 echo 'Publisher settings and ledger isolation passed.'
+psql -X -v ON_ERROR_STOP=1 -f scripts/sql/saas/001_multi_tenant_core.sql
+psql -X -v ON_ERROR_STOP=1 -f scripts/sql/saas/002_whatsapp_crm_messaging.sql
+psql -X -v ON_ERROR_STOP=1 -f scripts/sql/saas/003_automations_campaigns_ai_billing.sql
+psql -X -v ON_ERROR_STOP=1 -f scripts/sql/saas/004_rls_policies.sql
+psql -X -v ON_ERROR_STOP=1 -f scripts/sql/saas/005_linkedin_unified_platform.sql
+psql -X -v ON_ERROR_STOP=1 -f scripts/sql/saas/006_linkedin_rls.sql
+psql -X -v ON_ERROR_STOP=1 -f scripts/sql/saas/007_instagram_automation_studio.sql
+psql -X -v ON_ERROR_STOP=1 -f scripts/sql/saas/008_instagram_rls.sql
+psql -X -v ON_ERROR_STOP=1 -f scripts/sql/saas/test-saas-migrations.sql
+echo 'Multi-tenant SaaS migrations and RLS cross-tenant isolation passed.'

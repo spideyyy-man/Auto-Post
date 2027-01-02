@@ -21,11 +21,47 @@
     {
       "source": "/api/publisher",
       "destination": "/api/preview"
+    },
+    {
+      "source": "/api/whatsapp",
+      "destination": "/api/preview"
+    },
+    {
+      "source": "/api/inbox",
+      "destination": "/api/preview"
+    },
+    {
+      "source": "/api/saas/:path*",
+      "destination": "/api/preview"
+    },
+    {
+      "source": "/webhooks/meta",
+      "destination": "/api/preview"
+    },
+    {
+      "source": "/webhooks/meta/:accountId",
+      "destination": "/api/preview"
+    },
+    {
+      "source": "/webhooks/razorpay",
+      "destination": "/api/preview"
+    },
+    {
+      "source": "/webhooks/linkedin",
+      "destination": "/api/preview"
+    },
+    {
+      "source": "/webhooks/instagram",
+      "destination": "/api/preview"
+    },
+    {
+      "source": "/health",
+      "destination": "/api/preview"
     }
   ],
   "functions": {
     "api/preview.mjs": {
-      "includeFiles": "scripts/{content-os-experience-v2.html,studio-cloud-*.js,studio-cloud-theme.css}"
+      "includeFiles": "{scripts/{content-os-experience-v2.html,studio-cloud-*.js,studio-cloud-theme.css},saas/**/*.mjs,workers/whatsapp/{conditions,provider-meta}.mjs}"
     }
   },
   "outputDirectory": "cloud-preview-static"

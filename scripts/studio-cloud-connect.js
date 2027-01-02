@@ -1,7 +1,8 @@
 // Loaded after studio-cloud-post.js: Postiz and WhatsApp in the app on this computer.
 let postizInfo={connected:false,channels:[],map:{},sent:{}},waInfo={available:false,status:'unavailable'},waGroups=[];
 async function connectRequest(route,body){
- const r=await fetch(route,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{});
+ const headers={...(body?{'content-type':'application/json'}:{}),...(typeof STUDIO_TOKEN==='string'&&STUDIO_TOKEN&&STUDIO_TOKEN!=='local'?{'Authorization':'Bearer '+STUDIO_TOKEN}:{}),...(typeof SAAS_WORKSPACE_ID==='string'&&SAAS_WORKSPACE_ID?{'X-Workspace-Id':SAAS_WORKSPACE_ID}:{})};
+ const r=await fetch(route,{method:body?'POST':'GET',headers,...(body?{body:JSON.stringify(body)}:{})});
  const data=await r.json();if(!r.ok)throw Error(data.error||'Request failed.');
  return data;
 }

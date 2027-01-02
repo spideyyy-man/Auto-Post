@@ -171,7 +171,7 @@ function runFound(kind,id,from){
 const searchBeforeGlass=openSearch;
 openSearch=()=>{
  searchBeforeGlass();
- $('dialog-title').textContent='Search everything';$('dialog-title').nextElementSibling?.remove();
+ $('dialog-title').textContent='Search everything';document.querySelector('#dialog-content > p.muted')?.remove();
  const box=$('command-search');box.placeholder='Pages, posts, plans, accounts, themes';box.setAttribute('aria-label','Search everything');
  box.insertAdjacentHTML('afterend','<p id="command-none" class="muted" role="status" style="margin:var(--space-3) 0 0"></p>');
  document.querySelector('#dialog-content .command-list').insertAdjacentHTML('afterend','<div id="command-results" class="command-list"></div>');

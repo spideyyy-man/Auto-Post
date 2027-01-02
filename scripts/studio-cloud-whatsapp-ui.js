@@ -70,9 +70,9 @@ function waAccountSelectorHtml({ accounts, selectedId, allowAll, searchQuery, op
       : '<strong>No WhatsApp account</strong><small>Add one to begin</small>';
   const q = String(searchQuery || '').trim().toLowerCase();
   const filtered = accounts.filter(a => !q || (a.clientName + ' ' + a.displayName + ' ' + a.phoneNumber + ' ' + a.provider).toLowerCase().includes(q));
-  const menuHtml = open ? '<div class="wa-picker-menu" role="listbox" aria-label="Choose WhatsApp account">' +
-    '<input type="search" id="wa-picker-search" placeholder="Search accounts or numbers…" aria-label="Search WhatsApp accounts" value="' + esc(searchQuery || '') + '">' +
-    '<div class="wa-picker-list">' +
+  const menuHtml = open ? '<div class="wa-picker-menu" role="region" aria-label="WhatsApp account selector" data-testid="wa-account-menu">' +
+    '<input type="search" id="wa-picker-search" placeholder="Search accounts or numbers…" aria-label="Search WhatsApp accounts" data-testid="wa-picker-search" value="' + esc(searchQuery || '') + '">' +
+    '<div class="wa-picker-list" role="listbox" aria-label="Choose WhatsApp account">' +
     (allowAll ? '<button type="button" role="option" class="wa-picker-item' + (selectedId === 'all' ? ' active' : '') + '" data-act="wa-pick" data-id="all" aria-selected="' + (selectedId === 'all') + '"><span><strong>All Accounts</strong><small>Agency-wide overview (' + accounts.length + ' accounts)</small></span></button>' : '') +
     (filtered.map(a => {
       const badge = (a.stats?.unreadCount || 0) + (a.stats?.needsCount || 0);
@@ -188,7 +188,7 @@ function waDashboardView({ overview, selectorHtml, activityFilter, loading, erro
     '<div class="row"><button type="button" class="primary" data-act="wa-wallet-topup-open">Add credits</button><button type="button" data-act="wa-wallet-realloc-open">Reallocate unused</button><button type="button" data-act="wa-wallet-pricing-open">Pricing</button><button type="button" class="flat" data-act="wa-wallet-tx-open">Transactions</button></div></div></section>' +
     '<section class="card stack"><div class="row between"><h3>WhatsApp Accounts</h3><small>' + accounts.length + ' registered</small></div>' +
     '<div class="tablewrap" tabindex="0" role="region" aria-label="WhatsApp accounts"><table class="wa-table"><thead><tr>' +
-    '<th>Business / Client</th><th>Number</th><th>Provider</th><th>Status</th><th>Sent</th><th>Received</th><th>Credits used</th><th>Allocation</th><th>Remaining</th><th>Automations</th><th>Actions</th>' +
+    '<th scope="col">Business / Client</th><th scope="col">Number</th><th scope="col">Provider</th><th scope="col">Status</th><th scope="col">Sent</th><th scope="col">Received</th><th scope="col">Credits used</th><th scope="col">Allocation</th><th scope="col">Remaining</th><th scope="col">Automations</th><th scope="col">Actions</th>' +
     '</tr></thead><tbody>' + accountRows + '</tbody></table></div></section>' +
     '<div class="two wa-analytics-grid">' +
     '<section class="card stack"><div class="row between"><h3>Daily Message Activity (14 days)</h3><div class="legend"><span><i class="wa-lg-sent"></i>Sent</span><span><i class="wa-lg-recv"></i>Received</span></div></div>' +
@@ -328,7 +328,7 @@ function waExecutionsHtml(executions, statusFilter = 'all') {
     '</div>';
   if (!rows.length) return filters + empty(allRows.length ? 'No executions match this status.' : 'No automation runs recorded for this account yet.');
   const toneOf = s => s === 'completed' ? 'good' : s === 'failed' ? 'error' : s === 'handoff' || s === 'stopped' ? 'warn' : 'neutral';
-  return filters + '<div class="tablewrap" tabindex="0" role="region" aria-label="Automation execution history"><table class="wa-table"><thead><tr><th>Workflow</th><th>Chat</th><th>Trigger</th><th>Status</th><th>Sent</th><th>Retries</th><th>Credits</th><th>Detail & Trace</th><th>Time</th></tr></thead><tbody>' +
+  return filters + '<div class="tablewrap" tabindex="0" role="region" aria-label="Automation execution history"><table class="wa-table"><thead><tr><th scope="col">Workflow</th><th scope="col">Chat</th><th scope="col">Trigger</th><th scope="col">Status</th><th scope="col">Sent</th><th scope="col">Retries</th><th scope="col">Credits</th><th scope="col">Detail & Trace</th><th scope="col">Time</th></tr></thead><tbody>' +
     rows.slice(0, 40).map(e => '<tr><td><strong>' + esc(e.flowName) + '</strong></td><td>' + esc(e.chatId) + '</td><td>' + esc(e.triggerKind || '-') + '</td><td><span class="tag ' + toneOf(e.status) + '">' + esc(e.status) + '</span></td><td>' + waNum(e.messagesSent) + '</td><td>' + waNum(e.retryCount) + '</td><td>' + waNum(e.creditsUsed) + ' cr</td><td>' + (e.detail ? '<div>' + esc(e.detail) + '</div>' : '') + waTraceHtml(e.trace) + '</td><td>' + esc(chatTime(e.startedAt)) + '</td></tr>').join('') +
     '</tbody></table></div>';
 }
@@ -347,7 +347,7 @@ function waFollowupsHtml(followups, stats = {}, filter = 'all') {
     '</div>';
   if (!rows.length) return strip + filters + empty(allRows.length ? 'No follow-ups match this filter.' : 'No inactivity follow-ups scheduled for this account yet.');
   const toneOf = s => s === 'sent' ? 'good' : s === 'failed' ? 'error' : s === 'scheduled' || s === 'processing' ? 'warn' : 'neutral';
-  return strip + filters + '<div class="tablewrap" tabindex="0" role="region" aria-label="Inactivity follow-up queue"><table class="wa-table"><thead><tr><th>Workflow</th><th>Chat</th><th>Stage</th><th>Status</th><th>Scheduled for</th><th>Note / Reason</th><th>Action</th></tr></thead><tbody>' +
+  return strip + filters + '<div class="tablewrap" tabindex="0" role="region" aria-label="Inactivity follow-up queue"><table class="wa-table"><thead><tr><th scope="col">Workflow</th><th scope="col">Chat</th><th scope="col">Stage</th><th scope="col">Status</th><th scope="col">Scheduled for</th><th scope="col">Note / Reason</th><th scope="col">Action</th></tr></thead><tbody>' +
     rows.slice(0, 40).map(j => '<tr><td><strong>' + esc(j.flowName) + '</strong></td><td>' + esc(j.chatId) + '</td><td>' + (Number(j.stageIndex || 0) + 1) + ' / ' + Number(j.totalStages || 1) + ' <small>(' + esc(j.delayMinutes) + 'm)</small></td><td><span class="tag ' + toneOf(j.status) + '">' + esc(j.status) + '</span></td><td>' + esc(chatTime(j.scheduledAt)) + '</td><td>' + esc(j.errorDetail || j.cancelReason || (j.executedAt ? 'Sent ' + chatTime(j.executedAt) : '—')) + '</td><td>' +
       ((j.status === 'scheduled' || (j.status === 'failed' && j.nextRetryAt)) ? '<button type="button" class="flat" data-act="wa-followup-cancel" data-id="' + esc(j.id) + '">Cancel</button>' : '—') +
       '</td></tr>').join('') +

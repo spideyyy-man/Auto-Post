@@ -514,11 +514,11 @@ export function createInbox({
    }
   }finally{busy.delete(chat.id);save()}
  }
- async function answered(chat,text){
+ async function answered(chat,text,selectedOptionId=''){
   // Not asking while it replies, so a second quick answer is not taken twice.
   const run=chat.run,asked=run.asking,s=run.steps[run.i];delete run.asking;delete run.text;
   const plain=text.trim().toLowerCase();
-  const pick=s.options.length?s.options[Number(plain.replace(/\D+$/,''))-1]??s.options.find(o=>o.label.toLowerCase()===plain)??s.options.find(o=>said(text,o.label)):null;
+  const pick=s.options.length?(selectedOptionId?s.options.find(o=>o.id&&String(o.id)===String(selectedOptionId)):null)??s.options[Number(plain.replace(/\D+$/,''))-1]??s.options.find(o=>o.label.toLowerCase()===plain)??s.options.find(o=>said(text,o.label)):null;
   if(s.options.length&&!pick){
    if(++run.tries>2)return hand(chat,'Did not choose an answer.','handoff');
    if((await say(chat,'Please reply with a number from 1 to '+s.options.length+'.'))===true)run.asking=asked;
@@ -552,6 +552,7 @@ export function createInbox({
  // the app was closed, still count as unread and can still say stop; the first sync is only shown.
  async function receive(entry,live,fresh=live){
   if(!entry)return;
+  if(entry.selectedOptionId)entry.selectedOptionId=String(entry.selectedOptionId).slice(0,200);
   if(entry.lid&&/^\d+$/.test(entry.chat)){
    data.phones[entry.lid]=entry.chat;
    const hidden=data.chats[entry.lid];
@@ -590,7 +591,7 @@ export function createInbox({
   // An unanswered question is dropped after a day.
   if(chat.run?.asking<now()-DAY)chat.run=null;
   if(chat.run?.asking){
-   return void await answered(chat,entry.text);
+   return void await answered(chat,entry.text,entry.selectedOptionId||'');
   }
   if(chat.run){
    // After a question, a second quick message is the same answer, not a new one.

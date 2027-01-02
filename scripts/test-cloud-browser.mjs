@@ -231,7 +231,11 @@ try{
   const [download]=await Promise.all([local.waitForEvent('download'),local.click('#view .media-strip a')]);
   assert.equal(download.suggestedFilename(),'dot.png');
   await local.close();
- }finally{child.kill();fs.rmSync(dir,{recursive:true,force:true})}
+ }finally{
+  // Windows keeps the SQLite file locked until the server has exited.
+  if(child.exitCode===null){const gone=new Promise(done=>child.once('exit',done));child.kill();await gone}
+  fs.rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200});
+ }
  assert.deepEqual(errors,[]);
 }catch(e){
  for(const context of browser.contexts())for(const page of context.pages())await page.screenshot({path:'browser-evidence/failure.png',fullPage:true});

@@ -9,8 +9,18 @@ const copy=(dir,wanted)=>{
  fs.mkdirSync(path.join(out,dir),{recursive:true});
  for(const name of fs.readdirSync(path.join(root,dir)))if(wanted.test(name))fs.copyFileSync(path.join(root,dir,name),path.join(out,dir,name));
 };
+const copyTree=(relDir,wanted)=>{
+ const src=path.join(root,relDir);if(!fs.existsSync(src))return;
+ for(const entry of fs.readdirSync(src,{withFileTypes:true})){
+  if(entry.name==='node_modules')continue;
+  const sub=path.join(relDir,entry.name);
+  if(entry.isDirectory())copyTree(sub,wanted);
+  else if(wanted.test(entry.name)){fs.mkdirSync(path.join(out,relDir),{recursive:true});fs.copyFileSync(path.join(root,sub),path.join(out,sub))}
+ }
+};
 copy('scripts',/^(studio-.*\.(mjs|js|css|html)|content-os-.*\.html|mcp-.*\.mjs|start-local\.mjs)$/);
 copy('workers/whatsapp',/\.mjs$/);
+copyTree('saas',/\.(mjs|json)$/);
 
 // With these set, everyone who installs the app signs in to YouTube with one press. Google treats a desktop client as public.
 const {COS_GOOGLE_CLIENT_ID:clientId,COS_GOOGLE_CLIENT_SECRET:clientSecret}=process.env;

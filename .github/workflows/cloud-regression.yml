@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test scripts/test-cloud-regression.mjs scripts/test-cloud-intelligence.mjs scripts/test-cloud-workflow.mjs scripts/test-cloud-integration.mjs scripts/test-cloud-connectors.mjs scripts/test-cloud-publisher.mjs scripts/test-cloud-posting.mjs scripts/test-cloud-ai.mjs scripts/test-cloud-mcp.mjs scripts/test-cloud-growth.mjs scripts/test-cloud-features.mjs scripts/test-cloud-plan.mjs scripts/test-local-brands.mjs scripts/test-local-posting.mjs scripts/test-local-connect.mjs scripts/test-local-review.mjs scripts/test-whatsapp-inbox.mjs scripts/test-whatsapp-multi-account.mjs scripts/test-whatsapp-credits.mjs scripts/test-whatsapp-meta.mjs scripts/test-whatsapp-e2e.mjs scripts/test-whatsapp-automation-advanced.mjs
+      - run: node --test scripts/test-cloud-regression.mjs scripts/test-cloud-intelligence.mjs scripts/test-cloud-workflow.mjs scripts/test-cloud-integration.mjs scripts/test-cloud-connectors.mjs scripts/test-cloud-publisher.mjs scripts/test-cloud-posting.mjs scripts/test-cloud-ai.mjs scripts/test-cloud-mcp.mjs scripts/test-cloud-growth.mjs scripts/test-cloud-features.mjs scripts/test-cloud-plan.mjs scripts/test-local-brands.mjs scripts/test-local-posting.mjs scripts/test-local-connect.mjs scripts/test-local-review.mjs scripts/test-whatsapp-inbox.mjs scripts/test-whatsapp-multi-account.mjs scripts/test-whatsapp-credits.mjs scripts/test-whatsapp-meta.mjs scripts/test-whatsapp-e2e.mjs scripts/test-whatsapp-automation-advanced.mjs scripts/test-saas-auth-tenancy.mjs scripts/test-saas-whatsapp-interactive.mjs scripts/test-saas-automations-workers.mjs scripts/test-saas-campaigns-ai.mjs scripts/test-saas-billing-razorpay.mjs scripts/test-saas-cloud-e2e.mjs scripts/test-saas-linkedin-core.mjs scripts/test-saas-linkedin-workflows.mjs scripts/test-saas-linkedin-e2e.mjs scripts/test-saas-instagram-core.mjs scripts/test-saas-instagram-automations.mjs scripts/test-saas-automation-studio.mjs scripts/test-saas-unified-e2e.mjs
       - name: Verify durable quota using isolated PostgreSQL
         env:
           PGHOST: localhost
@@ -49,6 +49,7 @@ jobs:
       - run: npm install --no-save --no-package-lock playwright@1
       - run: npx playwright install --with-deps chromium
       - run: node scripts/test-cloud-browser.mjs
+      - run: node scripts/test-computer-use.mjs
       - run: node scripts/tour-cloud-ui.mjs
         if: always()
         timeout-minutes: 20

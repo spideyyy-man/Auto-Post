@@ -41,3 +41,6 @@ dashboard.html
 PROJECT_AUDIT.html
 cloudflared-manifest.json
 *-review.json
+
+# Browser test screenshots
+browser-evidence/

@@ -58,7 +58,7 @@ const inboxRequest=async(body,explicitAccountId)=>{
  return data;
 };
 async function loadWaOverview(forceRender=false){
- if(!window.cosLocal||!waInfo.available)return null;
+ if(!(window.cosLocal||window.cosSaas)||!waInfo.available)return null;
  waOverviewLoading=true;waOverviewError='';
  try{
   const data=await waRequest({action:'overview',accountId:chatTab==='dashboard'?waSelectedId:'all'});
@@ -313,7 +313,7 @@ function linkTab(){
 function dashboardTab(){
  return waDashboardView({overview:waOverview,selectorHtml:waSelectorHtml(true),activityFilter:waActivityFilter,loading:waOverviewLoading,error:waOverviewError});
 }
-const waTabsBar=()=>'<div class="seg chat-tabs" role="group" aria-label="WhatsApp sections">'+[['dashboard','Dashboard'],['chats','Chat'],['flows','Automation'],['link','Link']].map(([k,n])=>button('chat-tab',k,n,k===chatTab?'selected':'','id="chat-tab-'+k+'" aria-pressed="'+(k===chatTab)+'"')).join('')+'</div>';
+const waTabsBar=()=>'<div class="seg chat-tabs" role="tablist" aria-label="WhatsApp sections">'+[['dashboard','Dashboard'],['chats','Chat'],['flows','Automation'],['link','Link']].map(([k,n])=>button('chat-tab',k,n,k===chatTab?'selected':'','id="chat-tab-'+k+'" role="tab" aria-selected="'+(k===chatTab)+'" aria-current="'+(k===chatTab?'true':'false')+'" data-testid="wa-tab-'+k+'"')).join('')+'</div>';
 const whatsappPage=()=>{
  if(chatTab==='chats'){
   const acc=waSelectedAccount(true);
@@ -413,7 +413,7 @@ function openPricingDialog(){
 }
 function openTransactionsDialog(){
  const txs=waOverview?.wallet?.transactions||[];
- openDialog(closeHead('Wallet Transaction History')+(txs.length?'<div class="tablewrap"><table class="wa-table"><thead><tr><th>Kind</th><th>Account</th><th>Delta</th><th>Balance</th><th>Category</th><th>Detail</th><th>Time</th></tr></thead><tbody>'+
+ openDialog(closeHead('Wallet Transaction History')+(txs.length?'<div class="tablewrap"><table class="wa-table"><thead><tr><th scope="col">Kind</th><th scope="col">Account</th><th scope="col">Delta</th><th scope="col">Balance</th><th scope="col">Category</th><th scope="col">Detail</th><th scope="col">Time</th></tr></thead><tbody>'+
   txs.map(t=>'<tr><td><span class="tag '+(t.creditsDelta>0?'good':t.creditsDelta<0?'warn':'neutral')+'">'+esc(t.kind)+'</span></td><td>'+esc(t.accountName||'Agency wallet')+'</td><td>'+(t.creditsDelta>0?'+':'')+waNum(t.creditsDelta)+' cr</td><td>'+waNum(t.balanceAfter)+' cr</td><td>'+esc(t.messageCategory||'—')+'</td><td>'+esc(t.detail)+'</td><td>'+esc(chatTime(t.createdAt))+'</td></tr>').join('')+'</tbody></table></div>':empty('No credit transactions yet.')),'wa-wallet');
 }
 function openAccountSettingsDialog(id){
@@ -471,7 +471,7 @@ function drawNavCounts(){
  if(n)item.insertAdjacentHTML('beforeend','<b class="nav-count" aria-hidden="true">'+(n>99?'99+':n)+'</b>');
  // Inject nested WhatsApp submenu (Dashboard, Chat, Automation, Link) inside #nav right under WhatsApp.
  document.querySelector('#nav .nav-sub-group')?.remove();
- if(window.cosLocal){
+ if(window.cosLocal||window.cosSaas){
   const subs=[['dashboard','Dashboard'],['chats','Chat'],['flows','Automation'],['link','Link']];
   item.insertAdjacentHTML('afterend','<div class="nav-sub-group" role="group" aria-label="WhatsApp sections">'+
    subs.map(([k,label])=>'<button type="button" class="nav-sub'+(page==='WhatsApp'&&chatTab===k?' active':'')+'" data-wa-nav="'+k+'" '+(page==='WhatsApp'&&chatTab===k?'aria-current="page"':'')+'><span>'+label+'</span></button>').join('')+'</div>');
@@ -482,7 +482,7 @@ render=()=>{renderBeforeChats();if(document.body){if(page==='WhatsApp')document.
 
 let chatBusy=false,chatSeen='';
 async function watchChats(){
- if(chatBusy||!window.cosLocal||!studioReady||!waInfo.available||(document.hidden&&!waAccounts.some(a=>a.status==='open')))return;
+ if(chatBusy||!(window.cosLocal||window.cosSaas)||!studioReady||!waInfo.available||(document.hidden&&!waAccounts.some(a=>a.status==='open')))return;
  chatBusy=true;
  try{
   if(page==='WhatsApp'&&chatTab==='dashboard'){await loadWaOverview(true);drawNavCounts();return}
@@ -541,7 +541,7 @@ function waHome(){
  return '<section class="card stack"><div class="row between"><h2>'+(list.length===1?'1 person is':list.length+' people are')+' waiting on '+esc(acc.displayName)+'</h2><button type="button" data-act="wa-open-chats" data-id="'+esc(acc.id)+'">Open chats</button></div><div class="wa-waiting">'+list.slice(0,3).map(c=>'<button type="button" class="chat-row" data-act="chat-go" data-id="'+esc(c.id)+'"><span class="chat-face" aria-hidden="true">'+esc([...c.name.replace(/^\+/,'')][0]?.toUpperCase()||'?')+'</span><span class="chat-line"><strong>'+esc(c.name)+'</strong><small>'+esc(c.needs||c.last)+'</small></span><span class="chat-side"><small>'+esc(chatTime(c.at))+'</small></span></button>').join('')+'</div></section>';
 }
 const overviewBeforeChats=overview;
-overview=()=>(window.cosLocal?'<div id="wa-home">'+waHome()+'</div>':'')+overviewBeforeChats();
+overview=()=>((window.cosLocal||window.cosSaas)?'<div id="wa-home">'+waHome()+'</div>':'')+overviewBeforeChats();
 const editFlow=f=>{chatFlow=structuredClone(f);chatTry={sent:[],lines:[]};render()};
 
 async function switchWaTab(nextTab,targetAccountId){
@@ -685,6 +685,18 @@ document.addEventListener('click',async e=>{
 },true);
 
 document.addEventListener('click',e=>{if(waPickerOpen&&!e.target.closest('.wa-picker')){waPickerOpen=false;render()}});
+document.addEventListener('keydown',e=>{
+ if(!waPickerOpen)return;
+ const picker=document.querySelector?.('.wa-picker');
+ if(e.key==='Escape'){waPickerOpen=false;render();document.querySelector?.('[data-act="wa-picker-toggle"]')?.focus?.();return}
+ if(['ArrowDown','ArrowUp'].includes(e.key)&&picker?.contains?.(document.activeElement)){
+  const opts=[...picker.querySelectorAll('[role="option"]')];
+  if(!opts.length)return;
+  e.preventDefault();
+  const idx=opts.indexOf(document.activeElement),step=e.key==='ArrowDown'?1:-1;
+  opts[idx<0?(step>0?0:opts.length-1):(idx+step+opts.length)%opts.length]?.focus?.();
+ }
+});
 document.addEventListener('input',e=>{
  const t=e.target,d=t.dataset||{};
  if(t.id==='wa-picker-search'){
@@ -876,13 +888,13 @@ window.addEventListener('hashchange',applyWaHash);
 skies.WhatsApp=['✆',()=>['Dashboard','Chats','Automations','Meta Cloud','Baileys']];
 const studioBeforeChats=window.startCloudStudio;
 window.startCloudStudio=async()=>{
- if(window.cosLocal&&!names.WhatsApp){
+ if((window.cosLocal||window.cosSaas)&&!names.WhatsApp){
   pages.splice(pages.findIndex(p=>p[0]==='Workflows')+1,0,['WhatsApp','✆','Manage agency WhatsApp accounts, chats, automations, and credits.']);
   names.WhatsApp='WhatsApp';routeNames.WhatsApp='whatsapp';
   glyphs.WhatsApp='<path d="M4 20l1.3-4A8 8 0 1 1 8 19z"/><path d="M8.5 11h7M8.5 14h4"/>';
  }
  const result=await studioBeforeChats();
- if(window.cosLocal&&waInfo.available){
+ if((window.cosLocal||window.cosSaas)&&typeof waInfo==='object'&&waInfo.available){
   const m=/^#whatsapp\/(dashboard|chats|flows|link)$/.exec(location.hash||'');if(m)chatTab=m[1];
   await loadWaOverview(false);
   await loadSelectedInbox(false);

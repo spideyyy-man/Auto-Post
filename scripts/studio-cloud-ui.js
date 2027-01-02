@@ -9,20 +9,29 @@ render=()=>{
  $('create').hidden=page==='Create Post';
  const nav=$('nav');
  for(const b of nav.querySelectorAll?.('.nav[data-page]')||[])if(!bottomTabs.includes(b.dataset.page))b.classList.add('nav-extra');
- nav.insertAdjacentHTML?.('beforeend','<button type="button" class="nav nav-more'+(bottomTabs.includes(page)?'':' active')+'" data-act="more" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><em>More</em></button>');
+ nav.insertAdjacentHTML?.('beforeend','<button type="button" class="nav nav-more'+(bottomTabs.includes(page)?'':' active')+'" data-act="more" data-testid="btn-nav-more" aria-label="More pages" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><em>More</em></button>');
  const foot=document.querySelector('.bottom');
- if(foot)foot.innerHTML=window.cosLocal?'<strong><span class="localdot"></span>On this computer</strong><small>Data stays here</small>':'<strong><span class="localdot"></span>Private workspace</strong><small>Signed in</small>';
+ if(foot)foot.innerHTML=window.cosLocal?'<strong><span class="localdot" aria-hidden="true"></span>On this computer</strong><small>Data stays here</small>':'<strong><span class="localdot" aria-hidden="true"></span>Private workspace</strong><small>Signed in</small>';
 };
+let dialogOpener=null;
 function openDialog(html,kind){
+ dialogOpener=captureFocus();
  dialogContext={kind};$('dialog-content').innerHTML=html;
- $('workspace-dialog').classList.toggle('panel',kind==='inbox');
- if(!$('workspace-dialog').open)$('workspace-dialog').showModal();
+ const dlg=$('workspace-dialog');
+ dlg.classList.toggle('panel',kind==='inbox');
+ if(!dlg.open)dlg.showModal();
+ const target=dlg.querySelector?.('input:not([type=hidden]):not([disabled]),textarea:not([disabled]),select:not([disabled]),[data-dialog-close],#dialog-title');
+ if(target&&typeof target.focus==='function'){if(target.id==='dialog-title')target.tabIndex=-1;target.focus({preventScroll:true})}
 }
 // Kept until the window has faded out, so the side panel does not jump to the middle while closing.
-$('workspace-dialog').addEventListener('close',()=>setTimeout(()=>{const d=$('workspace-dialog');if(!d.open)d.classList.remove('panel','instant')},160));
-const closeHead=title=>'<div class="row between"><h2 id="dialog-title">'+title+'</h2><button type="button" data-dialog-close>Close</button></div>';
+$('workspace-dialog').addEventListener('close',()=>{
+ setTimeout(()=>{const d=$('workspace-dialog');if(!d.open)d.classList.remove('panel','instant')},160);
+ const opener=dialogOpener;dialogOpener=null;
+ setTimeout(()=>{if(document.activeElement===document.body||!document.activeElement){if(opener)restoreFocus(opener);if(document.activeElement===document.body)$('heading')?.focus?.({preventScroll:true})}},0);
+});
+const closeHead=title=>'<div class="row between"><h2 id="dialog-title" tabindex="-1">'+title+'</h2><button type="button" data-dialog-close aria-label="Close dialog" data-testid="dialog-close">Close</button></div>';
 function openMore(){
- openDialog(closeHead('More')+'<div class="command-list">'+pages.filter(([p])=>!bottomTabs.includes(p)).map(([p])=>'<button data-command-page="'+esc(p)+'">'+glyph(p)+esc(names[p])+'</button>').join('')+'<button type="button" data-act="find-page">Find a page</button></div>','more');
+ openDialog(closeHead('More')+'<div class="command-list" role="navigation" aria-label="More pages">'+pages.filter(([p])=>!bottomTabs.includes(p)).map(([p])=>'<button type="button" data-command-page="'+esc(p)+'" data-testid="more-nav-'+esc(p)+'">'+glyph(p)+esc(names[p])+'</button>').join('')+'<button type="button" data-act="find-page" data-testid="more-find-page">Find a page</button></div>','more');
 }
 function openInbox(){
  const today=dayKey(Date.now()),list=state.notifications;
@@ -64,7 +73,7 @@ function composerExtras(d){
  let html='';
  if(step===1&&d.mode==='shared'){
   const {r,text,link,variants,comment,media}=editorValues(d),names=[...new Set([...d.targets.map(id=>acct(id)?.platform).filter(Boolean),...Object.keys(variants)])];
-  html+='<div class="stack editor"><label>Post text<textarea id="post-text" rows="7" maxlength="10000" placeholder="Write your post">'+esc(text)+'</textarea></label><div class="row counts" id="post-counts">'+countTags({text,variants},d.targets)+'</div>'+snippetPicker('hashtags','post-text')+commentField('post-comment',comment)+variantFields(names,variants)+mediaField(media)+'<label>Media or page link (optional)<input id="post-link" type="url" maxlength="500" placeholder="https://" value="'+esc(link)+'"></label>'+chatLinkButton('post-link')+'<div class="row"><button type="button" data-act="save-post">'+(r?'Save changes':'Save post')+'</button>'+(r?'<small>Saving changes updates this content everywhere; plans that use it need a new review.</small>':'<small>Continue also saves it to your library.</small>')+'</div>'+aiPanel(d)+'<div id="post-preview">'+previews({text,link,variants,media},d.targets)+'</div></div>';
+  html+='<div class="stack editor"><label>Post text<textarea id="post-text" data-testid="composer-post-text" rows="7" maxlength="10000" placeholder="Write your post">'+esc(text)+'</textarea></label><div class="row counts" id="post-counts">'+countTags({text,variants},d.targets)+'</div>'+snippetPicker('hashtags','post-text')+commentField('post-comment',comment)+variantFields(names,variants)+mediaField(media)+'<label>Media or page link (optional)<input id="post-link" data-testid="composer-post-link" type="url" maxlength="500" placeholder="https://" value="'+esc(link)+'"></label>'+chatLinkButton('post-link')+'<div class="row"><button type="button" data-act="save-post" data-testid="btn-save-post">'+(r?'Save changes':'Save post')+'</button>'+(r?'<small>Saving changes updates this content everywhere; plans that use it need a new review.</small>':'<small>Continue also saves it to your library.</small>')+'</div>'+aiPanel(d)+'<div id="post-preview">'+previews({text,link,variants,media},d.targets)+'</div></div>';
  }else{
   const shown=d.mode==='shared'?[[postRef(d.shared),d.targets]]:d.targets.map(id=>[postRef(d.individual[id]),[id]]);
   html+=shown.filter(([r])=>r).map(([r,ids])=>'<div class="stack">'+previews(r,ids)+'<div class="row counts">'+countTags(r,ids)+smallButton('edit-cloud-reference',r.text?'Edit post':'Write post','data-id="'+esc(r.id)+'"')+'</div></div>').join('');

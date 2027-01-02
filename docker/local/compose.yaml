@@ -17,7 +17,7 @@ services:
       COS_WA_TOKEN: ${WA_TOKEN:?run start.cmd or start.sh}
       COS_MCP_SCRIPT: ${COS_ROOT:-.}/scripts/mcp-server.mjs
     ports: ["127.0.0.1:4600:4600"]
-    volumes: ["../../scripts:/app/scripts:ro","../../data:/app/data"]
+    volumes: ["../../scripts:/app/scripts:ro","../../saas:/app/saas:ro","../../workers/whatsapp:/app/workers/whatsapp:ro","../../data:/app/data"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     healthcheck:

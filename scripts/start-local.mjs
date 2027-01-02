@@ -10,6 +10,8 @@ import {createMediaHandler} from './studio-cloud-media.mjs';
 import {copyDays,createBrands,dailyCopy,readCopy,seal,unseal} from './studio-local-brands.mjs';
 import {createPosting} from './studio-local-posting.mjs';
 import {createConnections} from './studio-local-connect.mjs';
+import {createSaasApp} from '../saas/service.mjs';
+import {createSaasRouter} from '../saas/router.mjs';
 
 const port=Number(process.env.COS_LOCAL_PORT||4600);
 const file=process.env.COS_LOCAL_DATA||fileURLToPath(new URL('../data/local-workspace.json',import.meta.url));
@@ -27,6 +29,14 @@ const aiStore={
 const mcp={script:process.env.COS_MCP_SCRIPT||fileURLToPath(new URL('./mcp-server.mjs',import.meta.url)),...(port!==4600&&{port}),...(process.env.COS_DESKTOP&&{command:process.env.COS_MCP_COMMAND||process.execPath})};
 const brands=createBrands(file),served=new Map(),posting=createPosting({brands});
 const connections=createConnections({brands,posting,waFile:path.join(path.dirname(file),'whatsapp-settings.json')});
+let localSaasRouter=null;
+const getLocalSaasRouter=async()=>{
+ if(!localSaasRouter){
+  const saasApp=await createSaasApp({dataDir:path.dirname(file),localMode:true,env:process.env});
+  localSaasRouter=createSaasRouter(saasApp);
+ }
+ return localSaasRouter;
+};
 // Read once, so a damaged data file stops the start instead of showing an empty workspace.
 brands.workspace('main');
 // Stands in for Supabase sign-in and storage, one per brand.
@@ -174,6 +184,19 @@ http.createServer(async(req,res)=>{
     if(!Object.hasOwn(actions,b.action))return json(400,{error:'Unknown action.'});
     return json(200,await actions[b.action]());
    }catch(e){const known=[400,402,403,404,409,429,502,503].includes(e.code);return json(known?e.code:400,{error:known?e.message:'Request failed.'})}
+  }
+  if(route==='/health'||route.startsWith('/api/saas/')||route==='/webhooks/razorpay'||route==='/webhooks/linkedin'||route==='/webhooks/instagram'){
+   const saasReq=new Request('http://'+req.headers.host+rawUrl,{method:req.method,headers:req.headers,body:chunks.length&&!['GET','HEAD'].includes(req.method)?Buffer.concat(chunks):undefined});
+   const saasRes=await (await getLocalSaasRouter())(saasReq);
+   if(saasRes){
+    res.writeHead(saasRes.status,Object.fromEntries(saasRes.headers));
+    if(saasRes.headers.get('content-type')?.includes('text/event-stream')&&saasRes.body){
+     const reader=saasRes.body.getReader();req.on('close',()=>reader.cancel().catch(()=>{}));
+     while(true){const {value,done}=await reader.read();if(done)break;res.write(value)}
+     return res.end();
+    }
+    return res.end(Buffer.from(await saasRes.arrayBuffer()));
+   }
   }
   if(route==='/api/backup'&&req.method==='GET')return json(200,ws.row,{'Content-Disposition':'attachment; filename="content-os-backup'+(brand==='main'?'':'-'+brand)+'.json"'});
   if(route==='/api/copies'&&req.method==='GET')return json(200,{days:copyDays(ws)});

@@ -204,7 +204,7 @@ export function createMetaCloudProvider({
     return { ok: true, mediaId: String(json.id) };
   }
 
-  async function sendMessage({ phoneNumberId, accessToken, to, text = '', file, template, key, store = new Map() }) {
+  async function sendMessage({ phoneNumberId, accessToken, to, text = '', file, template, interactive, key, store = new Map() }) {
     if (typeof key !== 'string' || !/^[\w-]{8,100}$/.test(key)) {
       return reply(400, 'blocked', 'An Idempotency-Key header of 8 to 100 characters is required.');
     }
@@ -215,13 +215,14 @@ export function createMetaCloudProvider({
     if (!phoneNumberId || !accessToken) {
       return reply(503, 'blocked', 'Meta Cloud API credentials are incomplete.');
     }
-    if (!template && !file && (!String(text).trim() || String(text).length > 3000)) {
+    if (!template && !interactive && !file && (!String(text).trim() || String(text).length > 3000)) {
       return reply(400, 'blocked', 'Send {to, text} with up to 3000 characters.');
     }
 
     const hashParts = [recipient, String(text || '')];
     if (file) hashParts.push(digest(file.bytes).toString('hex'));
     if (template) hashParts.push(JSON.stringify(template));
+    if (interactive) hashParts.push(JSON.stringify(interactive));
     const hash = digest(JSON.stringify(hashParts)).toString('hex');
 
     const prior = store.get(key);
@@ -262,6 +263,24 @@ export function createMetaCloudProvider({
       if (String(text).trim() && kind !== 'audio') body.caption = String(text).trim();
       if (kind === 'document' && file.name) body.filename = file.name;
       payload = { messaging_product: 'whatsapp', recipient_type: 'individual', to: recipient, type: kind, [kind]: body };
+    } else if (interactive && typeof interactive === 'object') {
+      if (interactive.type === 'location' && interactive.location) {
+        payload = {
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: recipient,
+          type: 'location',
+          location: interactive.location
+        };
+      } else {
+        payload = {
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: recipient,
+          type: 'interactive',
+          interactive: interactive.type === 'interactive' && interactive.interactive ? interactive.interactive : interactive
+        };
+      }
     } else {
       payload = {
         messaging_product: 'whatsapp',
@@ -334,9 +353,25 @@ export function createMetaCloudProvider({
           const type = String(m?.type || '');
           let text = '';
           let media = null;
+          let selectedOptionId = '';
+          let selectedOptionTitle = '';
           if (type === 'text') text = String(m?.text?.body || '').slice(0, 4000);
-          else if (type === 'interactive') text = String(m?.interactive?.button_reply?.title || m?.interactive?.list_reply?.title || '').slice(0, 4000);
-          else if (type === 'button') text = String(m?.button?.text || '').slice(0, 4000);
+          else if (type === 'interactive') {
+            const br = m?.interactive?.button_reply;
+            const lr = m?.interactive?.list_reply;
+            text = String(br?.title || lr?.title || '').slice(0, 4000);
+            if (br?.id || lr?.id) {
+              selectedOptionId = String(br?.id || lr?.id || '').slice(0, 200);
+              selectedOptionTitle = text.slice(0, 200);
+            }
+          }
+          else if (type === 'button') {
+            text = String(m?.button?.text || '').slice(0, 4000);
+            if (m?.button?.payload) {
+              selectedOptionId = String(m.button.payload).slice(0, 200);
+              selectedOptionTitle = text.slice(0, 200);
+            }
+          }
           else if (['image', 'video', 'audio', 'document', 'sticker'].includes(type)) {
             const labelMap = { image: 'Photo', video: 'Video', audio: 'Voice message', document: 'Document', sticker: 'Sticker' };
             const obj = m?.[type] || {};
@@ -367,7 +402,8 @@ export function createMetaCloudProvider({
               text,
               at: Number(m?.timestamp) * 1000 || now(),
               name: contacts.get(from) || '',
-              ...(media && { media })
+              ...(media && { media }),
+              ...(selectedOptionId && { selectedOptionId, selectedOptionTitle })
             }
           });
         }
