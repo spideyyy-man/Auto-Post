@@ -29,7 +29,7 @@ async function startCdpBrowser(chromePath) {
     `--remote-debugging-port=${port}`, `--user-data-dir=${userDataDir}`, 'about:blank'
   ], { stdio: 'ignore' });
   let wsUrl = '';
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 200; i++) {
     await new Promise(r => setTimeout(r, 150));
     try {
       const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
@@ -158,7 +158,7 @@ test('Unified Instagram + Automation Studio + 4-Channel Inbox browser E2E', { ti
   assert.ok(chrome, 'Chrome executable is required for E2E screenshot QA');
   const shotDir = process.env.SAAS_E2E_SCREENSHOT_DIR || '';
   if (shotDir) fs.mkdirSync(shotDir, { recursive: true });
-  const cdp = await startCdpBrowser(chrome);
+  const cdp = await startCdpBrowser(chrome).catch(async e => { server.close(); await app.close(); throw e; });
   const pageErrors = [];
   cdp.on('Runtime.exceptionThrown', e => pageErrors.push(e.exceptionDetails?.text || 'exception'));
 

@@ -32,7 +32,7 @@ async function startCdpBrowser(chromePath) {
     `--remote-debugging-port=${port}`, `--user-data-dir=${userDataDir}`, 'about:blank'
   ], { stdio: 'ignore' });
   let wsUrl = '';
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 200; i++) {
     await new Promise(r => setTimeout(r, 150));
     try {
       const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
