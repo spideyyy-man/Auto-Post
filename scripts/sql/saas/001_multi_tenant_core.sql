@@ -130,7 +130,7 @@ BEGIN
     ON CONFLICT (id) DO NOTHING;
 
     INSERT INTO public.saas_workspaces(id, name, slug, owner_user_id, status, plan_code)
-    VALUES (v_ws_id, 'Content OS Workspace', 'legacy-' || pg_catalog.substring(v_ws_id FROM 11 FOR 12), v_rec.owner_id, 'active', 'starter')
+    VALUES (v_ws_id, 'Content OS Workspace', 'legacy-' || pg_catalog.substring(v_ws_id, 11, 12), v_rec.owner_id, 'active', 'starter')
     ON CONFLICT (id) DO NOTHING;
 
     INSERT INTO public.saas_workspace_members(workspace_id, user_id, role, status)
